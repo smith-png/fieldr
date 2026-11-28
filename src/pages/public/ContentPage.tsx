@@ -160,7 +160,7 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
           </div>
 
           {isLoading ? (
-            <div className="space-y-4">
+            <div className="space-y-4 min-h-[70dvh]">
               <SkeletonText width="w-3/4" className="h-4" />
               <SkeletonText width="w-1/2" className="h-4" />
               <SkeletonText width="w-2/3" className="h-4" />
