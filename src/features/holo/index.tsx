@@ -5,6 +5,12 @@ import { getSiteSettings } from '../../lib/data/site';
 import { FIELDR_MARK_PATH } from './logoMask';
 import { createStarfieldController, type StarfieldController } from './energyRelease';
 import { HOLO_GLITTER_SETTING_KEY, clampHoloGlitter } from './glitterSettings';
+import {
+  DEFAULT_HOLO_PULSATE,
+  HOLO_PULSATE_SETTING_KEY,
+  clampHoloPulsate,
+  type HoloPulsateSettings,
+} from './pulsateSettings';
 import { createRenderer } from './renderer';
 
 const FALLBACK_CHARGE_DURATION_MS = 1600;
@@ -49,6 +55,7 @@ interface FallbackCardProps {
   onBurstRelease: (element: HTMLElement, strength: number) => void;
   onChargeChange: (charge: number) => void;
   onCardElementChange: (element: HTMLElement | null) => void;
+  pulsate: HoloPulsateSettings;
 }
 
 function GraphiteFallbackCard({
@@ -56,12 +63,17 @@ function GraphiteFallbackCard({
   onBurstRelease,
   onChargeChange,
   onCardElementChange,
+  pulsate,
 }: FallbackCardProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [sheen, setSheen] = useState({ x: 50, y: 38, active: false });
   const [chargeLevel, setChargeLevel] = useState(0);
-  const [burstRing, setBurstRing] = useState<{ key: number; strength: number } | null>(null);
+  const [burstRing, setBurstRing] = useState<{
+    key: number;
+    strength: number;
+    durationMs: number;
+  } | null>(null);
   const [burstExpanding, setBurstExpanding] = useState(false);
 
   const chargeRef = useRef(0);
@@ -135,6 +147,146 @@ function GraphiteFallbackCard({
     onChargeChange(chargeLevel);
   }, [chargeLevel, onChargeChange]);
 
+  const triggerFallbackBurst = useCallback(
+    (strength: number, durationMs: number) => {
+      if (prefersReducedMotion()) return;
+      if (cardRef.current) {
+        onBurstRelease(cardRef.current, strength);
+      }
+      if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
+      if (burstRafRef.current !== null) window.cancelAnimationFrame(burstRafRef.current);
+      setBurstExpanding(false);
+      setBurstRing({ key: Date.now(), strength, durationMs });
+      burstRafRef.current = window.requestAnimationFrame(() => {
+        burstRafRef.current = window.requestAnimationFrame(() => {
+          setBurstExpanding(true);
+        });
+      });
+      burstTimerRef.current = window.setTimeout(() => {
+        setBurstRing(null);
+        setBurstExpanding(false);
+      }, durationMs + 80);
+    },
+    [onBurstRelease],
+  );
+
+  // Auto-pulsate loop for fallback card: single rAF, pauses on hidden tab, skips under reduced motion.
+  useEffect(() => {
+    if (!pulsate.enabled) return;
+
+    stopChargeLoop();
+    activePointerIdRef.current = null;
+    modeRef.current = 'idle';
+    chargeRef.current = 0;
+    setChargeLevel(0);
+    setSheen((prev) => ({ ...prev, active: false }));
+
+    const motionQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+
+    type FallbackPhase = 'charge' | 'hold' | 'release' | 'rest';
+    let phase: FallbackPhase = 'charge';
+    let elapsedMs = 0;
+    let loopRafId: number | null = null;
+    let lastMs = 0;
+    let cancelled = false;
+
+    const stopAutoLoop = () => {
+      if (loopRafId !== null) {
+        window.cancelAnimationFrame(loopRafId);
+        loopRafId = null;
+      }
+    };
+
+    const stepAuto = (now: number) => {
+      loopRafId = null;
+      if (cancelled || document.visibilityState !== 'visible' || motionQuery?.matches) return;
+
+      const dtMs = lastMs > 0 ? Math.min(Math.max(1, now - lastMs), 50) : 16;
+      lastMs = now;
+      elapsedMs += dtMs;
+
+      if (phase === 'charge') {
+        const raw = Math.min(1, elapsedMs / pulsate.chargeDurationMs);
+        chargeRef.current = raw;
+        setChargeLevel(raw * (0.45 + 0.55 * raw));
+        if (elapsedMs >= pulsate.chargeDurationMs) {
+          phase = 'hold';
+          elapsedMs = 0;
+          chargeRef.current = 1;
+          setChargeLevel(1);
+        }
+      } else if (phase === 'hold') {
+        if (elapsedMs >= pulsate.holdDurationMs) {
+          phase = 'release';
+          elapsedMs = 0;
+          chargeRef.current = 0;
+          setChargeLevel(0);
+          triggerFallbackBurst(1, pulsate.releaseDurationMs);
+        }
+      } else if (phase === 'release') {
+        if (elapsedMs >= pulsate.releaseDurationMs) {
+          phase = 'rest';
+          elapsedMs = 0;
+        }
+      } else {
+        if (elapsedMs >= pulsate.restDurationMs) {
+          phase = 'charge';
+          elapsedMs = 0;
+        }
+      }
+
+      if (!cancelled && document.visibilityState === 'visible' && !motionQuery?.matches) {
+        loopRafId = window.requestAnimationFrame(stepAuto);
+      }
+    };
+
+    const syncAutoLoop = () => {
+      if (cancelled || document.visibilityState !== 'visible' || motionQuery?.matches) {
+        stopAutoLoop();
+        if (motionQuery?.matches) {
+          chargeRef.current = 0;
+          setChargeLevel(0);
+          phase = 'charge';
+          elapsedMs = 0;
+        }
+        return;
+      }
+      if (loopRafId === null) {
+        lastMs = 0;
+        loopRafId = window.requestAnimationFrame(stepAuto);
+      }
+    };
+
+    document.addEventListener('visibilitychange', syncAutoLoop);
+    if (motionQuery && typeof motionQuery.addEventListener === 'function') {
+      motionQuery.addEventListener('change', syncAutoLoop);
+    }
+
+    syncAutoLoop();
+
+    return () => {
+      cancelled = true;
+      stopAutoLoop();
+      document.removeEventListener('visibilitychange', syncAutoLoop);
+      if (motionQuery && typeof motionQuery.removeEventListener === 'function') {
+        motionQuery.removeEventListener('change', syncAutoLoop);
+      }
+      chargeRef.current = 0;
+      setChargeLevel(0);
+    };
+  }, [
+    pulsate.chargeDurationMs,
+    pulsate.enabled,
+    pulsate.holdDurationMs,
+    pulsate.releaseDurationMs,
+    pulsate.restDurationMs,
+    stopChargeLoop,
+    triggerFallbackBurst,
+  ]);
+
   const updateSheen = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -146,15 +298,17 @@ function GraphiteFallbackCard({
 
   const handlePointerMove = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (pulsate.enabled) return;
       if (!event.isPrimary) return;
       onFirstInteraction();
       updateSheen(event);
     },
-    [onFirstInteraction, updateSheen],
+    [onFirstInteraction, pulsate.enabled, updateSheen],
   );
 
   const handleCardPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (pulsate.enabled) return;
       if (!event.isPrimary) return;
       onFirstInteraction();
       updateSheen(event);
@@ -171,7 +325,7 @@ function GraphiteFallbackCard({
       modeRef.current = 'charging';
       runChargeLoop();
     },
-    [onFirstInteraction, runChargeLoop, updateSheen],
+    [onFirstInteraction, pulsate.enabled, runChargeLoop, updateSheen],
   );
 
   const releaseCardCapture = useCallback((pointerId: number | null) => {
@@ -189,6 +343,7 @@ function GraphiteFallbackCard({
 
   const handleCardPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (pulsate.enabled) return;
       if (!event.isPrimary) return;
       if (activePointerIdRef.current !== null && event.pointerId !== activePointerIdRef.current) {
         return;
@@ -205,31 +360,17 @@ function GraphiteFallbackCard({
         chargeRef.current = 0;
         setChargeLevel(0);
 
-        if (storedCharge >= FALLBACK_BURST_THRESHOLD && !prefersReducedMotion()) {
-          if (cardRef.current) {
-            onBurstRelease(cardRef.current, storedCharge);
-          }
-          if (burstTimerRef.current !== null) window.clearTimeout(burstTimerRef.current);
-          if (burstRafRef.current !== null) window.cancelAnimationFrame(burstRafRef.current);
-          setBurstExpanding(false);
-          setBurstRing({ key: Date.now(), strength: storedCharge });
-          burstRafRef.current = window.requestAnimationFrame(() => {
-            burstRafRef.current = window.requestAnimationFrame(() => {
-              setBurstExpanding(true);
-            });
-          });
-          burstTimerRef.current = window.setTimeout(() => {
-            setBurstRing(null);
-            setBurstExpanding(false);
-          }, FALLBACK_BURST_DURATION_MS + 80);
+        if (storedCharge >= FALLBACK_BURST_THRESHOLD) {
+          triggerFallbackBurst(storedCharge, FALLBACK_BURST_DURATION_MS);
         }
       }
     },
-    [onBurstRelease, releaseCardCapture, stopChargeLoop],
+    [pulsate.enabled, releaseCardCapture, stopChargeLoop, triggerFallbackBurst],
   );
 
   const handleCardCancel = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (pulsate.enabled) return;
       if (!event.isPrimary) return;
       releaseCardCapture(activePointerIdRef.current);
       activePointerIdRef.current = null;
@@ -241,10 +382,11 @@ function GraphiteFallbackCard({
       }
       setSheen((prev) => ({ ...prev, active: false }));
     },
-    [releaseCardCapture, runChargeLoop],
+    [pulsate.enabled, releaseCardCapture, runChargeLoop],
   );
 
   const handleStageLeave = useCallback(() => {
+    if (pulsate.enabled) return;
     setSheen((prev) => ({ ...prev, active: false }));
     const card = cardRef.current;
     const pid = activePointerIdRef.current;
@@ -260,7 +402,7 @@ function GraphiteFallbackCard({
       modeRef.current = 'draining';
       runChargeLoop();
     }
-  }, [runChargeLoop]);
+  }, [pulsate.enabled, runChargeLoop]);
 
   const outlineAlpha = 0.55 + chargeLevel * 0.42;
 
@@ -326,7 +468,7 @@ function GraphiteFallbackCard({
                 burstExpanding ? (2.2 + burstRing.strength * 1.4).toFixed(2) : '0.35'
               })`,
               opacity: burstExpanding ? 0 : Math.min(0.95, 0.4 + burstRing.strength * 0.55),
-              transition: `transform ${FALLBACK_BURST_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${FALLBACK_BURST_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+              transition: `transform ${burstRing.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${burstRing.durationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
             }}
           />
         )}
@@ -374,12 +516,18 @@ export function HoloPage() {
   const mainRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const starfieldRef = useRef<StarfieldController | null>(null);
+  const rendererRef = useRef<ReturnType<typeof createRenderer> | null>(null);
   const [fallback, setFallback] = useState<boolean>(() => !hasWebGpuSupport());
   const [debugError, setDebugError] = useState<string | null>(() =>
     !hasWebGpuSupport() ? 'WebGPU is not available in this browser.' : null,
   );
   const [debugMode] = useState<boolean>(() => isDebugEnabled());
   const [hintPhase, setHintPhase] = useState<'move' | 'charge' | 'hidden'>('move');
+  const [pulsateSettings, setPulsateSettings] = useState<HoloPulsateSettings>(() => ({
+    ...DEFAULT_HOLO_PULSATE,
+  }));
+  const pulsateRef = useRef<HoloPulsateSettings>(pulsateSettings);
+  pulsateRef.current = pulsateSettings;
   const hintShownRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
 
@@ -424,12 +572,15 @@ export function HoloPage() {
     let active = true;
     void getSiteSettings()
       .then((site) => {
-        if (active) {
-          starfield.setSettings(clampHoloGlitter(site?.[HOLO_GLITTER_SETTING_KEY]));
-        }
+        if (!active) return;
+        starfield.setSettings(clampHoloGlitter(site?.[HOLO_GLITTER_SETTING_KEY]));
+        const nextPulsate = clampHoloPulsate(site?.[HOLO_PULSATE_SETTING_KEY]);
+        pulsateRef.current = nextPulsate;
+        setPulsateSettings(nextPulsate);
+        rendererRef.current?.setPulsate(nextPulsate);
       })
       .catch(() => {
-        // Keep DEFAULT_HOLO_GLITTER if settings cannot be fetched.
+        // Keep defaults if settings cannot be fetched.
       });
 
     return () => {
@@ -499,7 +650,9 @@ export function HoloPage() {
       onFirstInteraction: handleFirstInteraction,
       onBurstRelease: handleWebGpuBurstRelease,
       onChargeChange: handleChargeChange,
+      pulsate: pulsateRef.current,
     });
+    rendererRef.current = renderer;
     void renderer.ready.catch((cause: unknown) => {
       if (!mounted) return;
       console.error('Holographic card initialization failed:', cause);
@@ -508,6 +661,9 @@ export function HoloPage() {
     });
     return () => {
       mounted = false;
+      if (rendererRef.current === renderer) {
+        rendererRef.current = null;
+      }
       renderer.dispose();
     };
   }, [fallback, handleChargeChange, handleFirstInteraction, handleWebGpuBurstRelease]);
@@ -523,6 +679,7 @@ export function HoloPage() {
           onBurstRelease={handleFallbackBurstRelease}
           onChargeChange={handleChargeChange}
           onCardElementChange={handleFallbackCardElementChange}
+          pulsate={pulsateSettings}
         />
       ) : (
         <canvas
@@ -565,20 +722,26 @@ export function HoloPage() {
           }}
           className="pointer-events-none fixed inset-x-4 z-10 text-center font-mono text-[10px] tracking-[0.2em] text-white/40 uppercase"
         >
-          {hintPhase === 'charge' ? 'HOLD TO CHARGE' : 'Best viewed in a WebGPU-capable browser'}
+          {pulsateSettings.enabled
+            ? 'Best viewed in a WebGPU-capable browser'
+            : hintPhase === 'charge'
+              ? 'HOLD TO CHARGE'
+              : 'Best viewed in a WebGPU-capable browser'}
         </p>
       ) : (
-        <p
-          aria-hidden={hintPhase === 'hidden'}
-          style={{
-            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
-          }}
-          className={`pointer-events-none fixed inset-x-4 z-10 text-center font-mono text-[10px] tracking-[0.2em] text-white/35 transition-opacity duration-500 motion-reduce:transition-none ${
-            hintPhase === 'hidden' ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
-          {hintPhase === 'charge' ? 'HOLD TO CHARGE' : 'MOVE TO REVEAL'}
-        </p>
+        !pulsateSettings.enabled && (
+          <p
+            aria-hidden={hintPhase === 'hidden'}
+            style={{
+              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.25rem)',
+            }}
+            className={`pointer-events-none fixed inset-x-4 z-10 text-center font-mono text-[10px] tracking-[0.2em] text-white/35 transition-opacity duration-500 motion-reduce:transition-none ${
+              hintPhase === 'hidden' ? 'opacity-0' : 'opacity-100'
+            }`}
+          >
+            {hintPhase === 'charge' ? 'HOLD TO CHARGE' : 'MOVE TO REVEAL'}
+          </p>
+        )
       )}
     </main>
   );

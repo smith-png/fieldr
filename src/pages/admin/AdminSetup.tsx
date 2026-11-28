@@ -58,6 +58,7 @@ import {
 import FooterMark from '../../components/layout/FooterMark'
 import { normalizeConfettiFallSpeed } from '../../components/projector/ProjectorConfetti'
 import { AdminHoloGlitterCard } from '../../components/admin/AdminHoloGlitterCard'
+import { AdminHoloPulsateCard } from '../../components/admin/AdminHoloPulsateCard'
 
 const SecuredSequence = lazyWithRetry(() =>
   import('../../components/projector/SecuredSequence').then((m) => ({
@@ -2182,6 +2183,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
             <PhotoOptimizerCard />
           </Suspense>
           <AdminHoloGlitterCard />
+          <AdminHoloPulsateCard />
         </div>
       )}
 

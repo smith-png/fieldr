@@ -1,11 +1,17 @@
 import { frame, init, surface, type Gpu } from 'vgpu';
 import { waitForBrandFonts } from './logoMask';
+import {
+  DEFAULT_HOLO_PULSATE,
+  clampHoloPulsate,
+  type HoloPulsateSettings,
+} from './pulsateSettings';
 import { createScene } from './scene';
 
 export interface CreateRendererOptions {
   onFirstInteraction?: () => void;
   onBurstRelease?: (strength: number) => void;
   onChargeChange?: (charge: number) => void;
+  pulsate?: HoloPulsateSettings;
 }
 
 const IDLE_DELAY_MS = 1500;
@@ -61,6 +67,15 @@ export function createRenderer(
   let disposed = false;
   let gpu: Gpu | undefined;
   let removeInput = () => {};
+  let applyPulsate = (_next: HoloPulsateSettings) => {};
+  let pendingPulsate: HoloPulsateSettings = clampHoloPulsate(options?.pulsate);
+
+  const setPulsate = (next: HoloPulsateSettings) => {
+    pendingPulsate = clampHoloPulsate(next);
+    if (!disposed) {
+      applyPulsate(pendingPulsate);
+    }
+  };
 
   const dispose = () => {
     if (disposed) return;
@@ -123,10 +138,17 @@ export function createRenderer(
     let shimmerTime = 0;
     let burstElapsed = -1;
     let burstStrength = 0;
+    let burstDurationSec = BURST_TOTAL_SEC;
     let hapticTickAccumSec = 0;
     let echo1HapticFired = false;
     let echo2HapticFired = false;
     let lastReportedCharge = 0;
+
+    // Auto-pulsate loop state (reuses the exact same charge/max-hold/release animation)
+    type PulsatePhase = 'charge' | 'hold' | 'release' | 'rest';
+    let pulsateConfig: HoloPulsateSettings = pendingPulsate;
+    let pulsatePhase: PulsatePhase = 'charge';
+    let pulsateElapsed = 0;
 
     const reportCharge = (nextCharge: number) => {
       if (
@@ -187,6 +209,7 @@ export function createRenderer(
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      if (pulsateConfig.enabled) return;
       if (!event.isPrimary) return;
       isPointerDown = true;
       activePointerId = event.pointerId;
@@ -219,6 +242,7 @@ export function createRenderer(
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      if (pulsateConfig.enabled) return;
       if (!event.isPrimary) return;
       if (event.pointerType === 'mouse') {
         isMouseHovering = true;
@@ -227,6 +251,7 @@ export function createRenderer(
     };
 
     const onPointerUp = (event: PointerEvent) => {
+      if (pulsateConfig.enabled) return;
       if (!event.isPrimary) return;
       if (activePointerId !== null && event.pointerId !== activePointerId) return;
 
@@ -247,6 +272,7 @@ export function createRenderer(
         if (storedCharge >= BURST_THRESHOLD) {
           burstElapsed = 0;
           burstStrength = storedCharge;
+          burstDurationSec = BURST_TOTAL_SEC;
           echo1HapticFired = false;
           echo2HapticFired = false;
           if (!motion.matches) {
@@ -263,6 +289,7 @@ export function createRenderer(
     };
 
     const onPointerCancel = (event: PointerEvent) => {
+      if (pulsateConfig.enabled) return;
       if (!event.isPrimary) return;
       releaseCapture(activePointerId);
       activePointerId = null;
@@ -273,6 +300,7 @@ export function createRenderer(
     };
 
     const onPointerLeave = () => {
+      if (pulsateConfig.enabled) return;
       // While captured, dragging outside the canvas keeps charging until pointerup.
       if (
         activePointerId !== null &&
@@ -290,6 +318,7 @@ export function createRenderer(
     };
 
     const onLostPointerCapture = () => {
+      if (pulsateConfig.enabled) return;
       activePointerId = null;
       if (isCharging) {
         isPointerDown = false;
@@ -309,10 +338,32 @@ export function createRenderer(
     });
 
     // Visibility & off-screen pausing with dynamic 60fps active / ~30fps idle rate
-    let isDocumentVisible = typeof document === 'undefined' ? true : !document.hidden;
+    let isDocumentVisible =
+      typeof document === 'undefined' ? true : document.visibilityState === 'visible';
     let isCanvasVisible = true;
     let rafId: number | null = null;
     let lastRenderMs: number | undefined;
+
+    const resetAnimationState = () => {
+      releaseCapture(activePointerId);
+      activePointerId = null;
+      isPointerDown = false;
+      isMouseHovering = false;
+      pointerTargetHover = 0;
+      isCharging = false;
+      isDraining = false;
+      rawCharge = 0;
+      charge = 0;
+      burstElapsed = -1;
+      burstStrength = 0;
+      burstDurationSec = BURST_TOTAL_SEC;
+      hapticTickAccumSec = 0;
+      echo1HapticFired = false;
+      echo2HapticFired = false;
+      pulsatePhase = 'charge';
+      pulsateElapsed = 0;
+      reportCharge(0);
+    };
 
     const stopLoop = () => {
       if (rafId !== null) {
@@ -326,14 +377,20 @@ export function createRenderer(
       if (disposed || !isDocumentVisible || !isCanvasVisible) return;
 
       const reduced = motion.matches;
-      const isPointerActive = isPointerDown || (isMouseHovering && pointerTargetHover > 0.001);
+      const pulsateActive = pulsateConfig.enabled && !reduced;
+      const isPointerActive =
+        !pulsateConfig.enabled &&
+        (isPointerDown || (isMouseHovering && pointerTargetHover > 0.001));
       const isChargeOrBurstActive =
-        isCharging || isDraining || charge > 0.001 || burstElapsed >= 0;
+        (pulsateActive && pulsatePhase !== 'rest') ||
+        isCharging ||
+        isDraining ||
+        charge > 0.001 ||
+        burstElapsed >= 0;
       const isIdle =
         !reduced &&
         !isPointerActive &&
-        !isChargeOrBurstActive &&
-        now - lastInputMs >= IDLE_DELAY_MS;
+        (pulsateActive || (!isChargeOrBurstActive && now - lastInputMs >= IDLE_DELAY_MS));
 
       const isLowPowerIdle =
         !isPointerActive && !isChargeOrBurstActive && rippleElapsed < 0 && (isIdle || reduced);
@@ -365,8 +422,83 @@ export function createRenderer(
         idleBlend += (targetIdleBlend - idleBlend) * (1 - Math.exp(-idleBlendRate * dt));
       }
 
-      // Update hold-to-charge, cancel-drain, integrated shader phases, Android haptics, and release burst
-      if (isCharging) {
+      // Update charge/release state: auto-pulsate loop or manual hold-to-charge
+      if (pulsateActive) {
+        const chargeSec = pulsateConfig.chargeDurationMs / 1000;
+        const holdSec = pulsateConfig.holdDurationMs / 1000;
+        const releaseSec = pulsateConfig.releaseDurationMs / 1000;
+        const restSec = pulsateConfig.restDurationMs / 1000;
+
+        pulsateElapsed += dt;
+
+        if (pulsatePhase === 'charge') {
+          isCharging = true;
+          isDraining = false;
+          rawCharge = clamp(pulsateElapsed / chargeSec, 0, 1);
+          charge = easeInCharge(rawCharge);
+          chargeTime += dt;
+          shimmerTime += dt;
+          const stage3Blend = smoothstep(0.7, 1, charge);
+          heartbeatPhase += dt * (1.2 + 1.2 * stage3Blend);
+          ripplePhase += dt * (0.85 + 1.95 * smoothstep(0.25, 1, charge));
+
+          if (pulsateElapsed >= chargeSec) {
+            pulsatePhase = 'hold';
+            pulsateElapsed = 0;
+            rawCharge = 1;
+            charge = 1;
+          }
+        } else if (pulsatePhase === 'hold') {
+          isCharging = true;
+          isDraining = false;
+          rawCharge = 1;
+          charge = 1;
+          chargeTime += dt;
+          shimmerTime += dt;
+          heartbeatPhase += dt * 2.4;
+          ripplePhase += dt * 2.8;
+
+          if (pulsateElapsed >= holdSec) {
+            pulsatePhase = 'release';
+            pulsateElapsed = 0;
+            isCharging = false;
+            rawCharge = 0;
+            charge = 0;
+            reportCharge(0);
+            burstElapsed = 0;
+            burstStrength = 1;
+            burstDurationSec = releaseSec;
+            echo1HapticFired = true;
+            echo2HapticFired = true;
+            options?.onBurstRelease?.(1);
+          }
+        } else if (pulsatePhase === 'release') {
+          isCharging = false;
+          isDraining = false;
+          rawCharge = 0;
+          charge = 0;
+
+          if (pulsateElapsed >= releaseSec) {
+            pulsatePhase = 'rest';
+            pulsateElapsed = 0;
+            burstElapsed = -1;
+            burstStrength = 0;
+          }
+        } else {
+          // Rest phase between pulses
+          isCharging = false;
+          isDraining = false;
+          rawCharge = 0;
+          charge = 0;
+          burstElapsed = -1;
+          burstStrength = 0;
+
+          if (pulsateElapsed >= restSec) {
+            pulsatePhase = 'charge';
+            pulsateElapsed = 0;
+          }
+        }
+      } else if (isCharging) {
         lastInputMs = now;
         rawCharge = clamp(rawCharge + dt / CHARGE_DURATION_SEC, 0, 1);
         charge = easeInCharge(rawCharge);
@@ -408,7 +540,8 @@ export function createRenderer(
       let currentBurstTime = 0;
       if (burstElapsed >= 0) {
         burstElapsed += dt;
-        if (!reduced) {
+        const activeBurstDuration = Math.max(0.1, burstDurationSec);
+        if (!reduced && !pulsateActive) {
           if (!echo1HapticFired && burstElapsed >= BURST_ECHO1_AT_SEC) {
             echo1HapticFired = true;
             vibrateAndroid(15);
@@ -418,7 +551,7 @@ export function createRenderer(
             vibrateAndroid(15);
           }
         }
-        if (burstElapsed >= BURST_TOTAL_SEC) {
+        if (burstElapsed >= activeBurstDuration) {
           burstElapsed = -1;
           burstStrength = 0;
           burstProgress = 0;
@@ -426,8 +559,8 @@ export function createRenderer(
           echo1HapticFired = false;
           echo2HapticFired = false;
         } else {
-          burstProgress = clamp(burstElapsed / BURST_TOTAL_SEC, 0, 1);
-          currentBurstTime = burstElapsed;
+          burstProgress = clamp(burstElapsed / activeBurstDuration, 0, 1);
+          currentBurstTime = burstProgress * BURST_TOTAL_SEC;
         }
       }
 
@@ -518,10 +651,26 @@ export function createRenderer(
     };
 
     const onVisibilityChange = () => {
-      isDocumentVisible = !document.hidden;
+      isDocumentVisible = document.visibilityState === 'visible';
       syncLoop();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+
+    const onMotionChange = () => {
+      if (motion.matches && pulsateConfig.enabled) {
+        resetAnimationState();
+      }
+      syncLoop();
+    };
+    if (typeof motion.addEventListener === 'function') {
+      motion.addEventListener('change', onMotionChange);
+    }
+
+    applyPulsate = (next: HoloPulsateSettings) => {
+      pulsateConfig = clampHoloPulsate(next);
+      resetAnimationState();
+      syncLoop();
+    };
 
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== 'undefined') {
@@ -539,6 +688,7 @@ export function createRenderer(
 
     removeInput = () => {
       stopLoop();
+      applyPulsate = () => {};
       releaseCapture(activePointerId);
       activePointerId = null;
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -548,10 +698,15 @@ export function createRenderer(
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('lostpointercapture', onLostPointerCapture);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (typeof motion.removeEventListener === 'function') {
+        motion.removeEventListener('change', onMotionChange);
+      }
       observer?.disconnect();
       unsubscribeResize();
     };
 
+    // Ensure any pulsate setting received while initializing is applied immediately
+    pulsateConfig = pendingPulsate;
     syncLoop();
   })().catch((error: unknown) => {
     if (disposed) return;
@@ -559,5 +714,5 @@ export function createRenderer(
     throw error;
   });
 
-  return { ready, dispose };
+  return { ready, dispose, setPulsate };
 }
