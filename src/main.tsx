@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import {initRegistrationStatusStore} from './lib/registrationStatusStore';
 import {installPreloadErrorHandler} from './lib/lazyWithRetry';
+import {prefetchPageContentForPath} from './lib/pageContent';
 
 const LEGACY_SW_CLEANUP_KEY = 'fieldr_legacy_sw_cleaned_v1';
 
@@ -62,5 +63,6 @@ async function cleanupLegacyServiceWorkers(): Promise<void> {
 installPreloadErrorHandler();
 void cleanupLegacyServiceWorkers();
 initRegistrationStatusStore();
+prefetchPageContentForPath(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -7,7 +7,7 @@ import { NavigationMenu } from '../../components/layout/NavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import FooterMark, { type FlameColor } from '../../components/layout/FooterMark'
 import { CreditsSection } from '../../components/credits/CreditsSection'
-import { MarkdownContent } from '../../components/common/MarkdownContent'
+import { MarkdownLite } from '../../components/common/MarkdownLite'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_CARD,
@@ -16,7 +16,7 @@ import {
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
 import { SkeletonText } from '../../components/ui'
-import { getSiteSettings } from '../../lib/data/site'
+import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import {
   isQueryFresh,
@@ -25,6 +25,14 @@ import {
   shouldRevalidateQuery
 } from '../../lib/queryCache'
 import type { PageContentSetting } from '../../types'
+
+// The full markdown renderer is large, so it loads after the page has painted.
+// MarkdownLite shows the same text in the meantime.
+const MarkdownContent = lazy(() =>
+  import('../../components/common/MarkdownContent').then((m) => ({
+    default: m.MarkdownContent
+  }))
+)
 
 interface ContentPageProps {
   pageKey: 'help_page' | 'about_page'
@@ -43,10 +51,16 @@ function getCachedPageContent(pageKey: 'help_page' | 'about_page'): {
   }
   if (publicCache.siteSettings.loaded) {
     const val = (publicCache.siteSettings.value[pageKey] as PageContentSetting | undefined) ?? null
-    return {
-      hasCache: true,
-      value: val
+    if (val) {
+      return {
+        hasCache: true,
+        value: val
+      }
     }
+  }
+  const stored = readStoredPageContent(pageKey)
+  if (stored) {
+    return { hasCache: true, value: stored }
   }
   return { hasCache: false, value: null }
 }
@@ -88,23 +102,9 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
 
     async function loadData() {
       try {
-        const settings = await getSiteSettings()
-
-        publicCache.siteSettings = { loaded: true, value: settings }
-        const helpVal = (settings.help_page as PageContentSetting | undefined) ?? null
-        const aboutVal = (settings.about_page as PageContentSetting | undefined) ?? null
-        const prevPageVal = publicCache.pageContent.get(pageKey)
-        const nextPageVal = (settings[pageKey] as PageContentSetting | undefined) ?? null
-
-        publicCache.pageContent.set('help_page', helpVal)
-        publicCache.pageContent.set('about_page', aboutVal)
-        setCachedQuery('public:contentPage:help_page', helpVal)
-        setCachedQuery('public:contentPage:about_page', aboutVal)
-
-        if (
-          mounted &&
-          (!cached.hasCache || hasDataChanged(prevPageVal ?? null, nextPageVal))
-        ) {
+        const nextPageVal = await fetchPageContent(pageKey)
+        const prevPageVal = cached.value
+        if (mounted && (!cached.hasCache || hasDataChanged(prevPageVal ?? null, nextPageVal))) {
           setContent(nextPageVal)
         }
       } catch (err) {
@@ -166,7 +166,9 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
               <SkeletonText width="w-2/3" className="h-4" />
             </div>
           ) : content?.body ? (
-            <MarkdownContent content={content.body} />
+            <Suspense fallback={<MarkdownLite content={content.body} />}>
+              <MarkdownContent content={content.body} />
+            </Suspense>
           ) : (
             <div className="py-8">
               <p className="text-lg text-muted font-syne font-semibold">
