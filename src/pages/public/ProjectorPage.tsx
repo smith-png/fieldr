@@ -53,6 +53,7 @@ import {
   useAutoSlideshow
 } from '../../hooks/useAutoSlideshow'
 import { useProjectorTheme } from '../../hooks/useTheme'
+import { ConnectionDot } from '../../components/layout/ConnectionDot'
 import { getInitials } from '../../lib/utils'
 import type {
   AuctionSettings,
@@ -2006,6 +2007,8 @@ export const ProjectorPage: React.FC = () => {
           {isFullscreen ? <ArrowsIn size={18} weight="bold" /> : <ArrowsOut size={18} weight="bold" />}
         </button>
       </div>
+
+      <ConnectionDot />
 
       {/* Main Auditorium Projection Screen Canvas */}
       <main className="flex-1 flex flex-col items-center justify-center p-8 sm:p-12 md:p-16 lg:p-20 relative z-10 w-full h-full max-w-[1920px] mx-auto">

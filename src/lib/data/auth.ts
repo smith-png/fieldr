@@ -4,13 +4,14 @@ import { supabase } from './client'
 import type { AuthService } from './types'
 
 const roleCacheByUserId = new Map<string, UserRole>()
-const inFlightRoleByUserId = new Map<string, Promise<UserRole>>()
+const inFlightRoleByUserId = new Map<string, Promise<UserRole | null>>()
 
+// Returns null when the account has no profile row, so it is never given a role by default.
 async function fetchUserRole(
   userId: string,
   options?: { force?: boolean }
-): Promise<UserRole> {
-  if (!supabase) return 'projector'
+): Promise<UserRole | null> {
+  if (!supabase) return null
 
   if (!options?.force) {
     const cached = roleCacheByUserId.get(userId)
@@ -31,8 +32,8 @@ async function fetchUserRole(
       throw new AppError(profileError.message || 'Failed to load user profile')
     }
 
-    const role: UserRole = (profile?.role as UserRole) || 'projector'
-    roleCacheByUserId.set(userId, role)
+    const role = (profile?.role as UserRole | undefined) || null
+    if (role) roleCacheByUserId.set(userId, role)
     return role
   })().finally(() => {
     inFlightRoleByUserId.delete(userId)
@@ -60,6 +61,7 @@ export async function getUserFromSession(
   if (!sessionUser?.id) return null
 
   const role = await fetchUserRole(sessionUser.id, { force: options?.forceRoleRefresh })
+  if (!role) return null
   return {
     id: sessionUser.id,
     email: sessionUser.email || '',
@@ -86,11 +88,19 @@ const supabaseAuthService: AuthService = {
       throw new AppError(error?.message || 'Authentication failed')
     }
 
-    let role: UserRole = 'projector'
+    let role: UserRole | null
     try {
       role = await fetchUserRole(data.user.id)
     } catch {
-      role = 'projector'
+      clearCachedUserRole(data.user.id)
+      await supabase.auth.signOut()
+      throw new AppError('Could not verify your account. Check your connection and try again.')
+    }
+
+    if (!role) {
+      clearCachedUserRole(data.user.id)
+      await supabase.auth.signOut()
+      throw new AppError('Your account has no access yet. Contact the admin.')
     }
 
     return {

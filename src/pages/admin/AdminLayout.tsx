@@ -10,6 +10,7 @@ import { ADMIN_NAV_TABS, AdminNav } from '../../components/admin/AdminNav'
 import { BrandMark } from '../../components/layout/BrandMark'
 import { Button } from '../../components/ui'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
+import { ConnectionBanner } from '../../components/layout/ConnectionBanner'
 import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { useAuth } from '../../lib/AuthContext'
 import { triggerConfetti } from '../../lib/data'
@@ -133,6 +134,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   return (
     <div className="relative min-h-dvh bg-bg text-text font-sans flex flex-col md:flex-row antialiased selection:bg-accent-bright selection:text-on-accent">
+      <ConnectionBanner />
       <style>{`
         @keyframes fieldrConfettiCooldownBar {
           0% {
