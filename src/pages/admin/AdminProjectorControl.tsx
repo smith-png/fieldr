@@ -69,7 +69,6 @@ import {
 } from '../../components/projector/idleStyleSettings'
 import { Button, Dialog, Spinner } from '../../components/ui'
 import {
-  ADMIN_CARD_HEADER,
   ADMIN_CARD_TITLE,
   ADMIN_DIALOG_CLASS,
   ADMIN_INPUT,
@@ -1238,16 +1237,17 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
   return (
     <div className={ADMIN_PAGE_WRAPPER}>
       <header className={ADMIN_PAGE_HEADER}>
-        <h1 className={ADMIN_PAGE_TITLE}>Projector Command Studio</h1>
+        <h1 className={`${ADMIN_PAGE_TITLE} min-w-0`}>Projector control</h1>
 
         <a
           href="/projector"
           target="_blank"
           rel="noopener noreferrer"
-          className="min-h-[42px] px-5 py-2 rounded-full bg-btn-bg text-btn-fg font-medium text-sm hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 self-start sm:self-auto shrink-0"
+          title="Open fullscreen projector in a new tab"
+          className="min-h-[42px] px-5 py-2 rounded-full bg-btn-bg text-btn-fg font-medium text-sm hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap shrink-0"
         >
           <Television size={18} weight="regular" />
-          <span>Open Fullscreen Projector</span>
+          <span>Open projector</span>
         </a>
       </header>
 
@@ -1255,17 +1255,17 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
       {isAuctionModeOnStage && (
         <div
           role="alert"
-          className="p-5 rounded-3xl bg-error/10 border border-error/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+          className="p-4 sm:p-5 rounded-3xl bg-error/10 border border-error/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
         >
-          <div className="flex items-center gap-3 text-text">
+          <div className="flex items-center gap-3 text-text min-w-0">
             <Warning size={20} weight="regular" className="text-error shrink-0" />
-            <span>
+            <span className="min-w-0">
               An auction is on stage:{' '}
               <strong className="font-semibold">{auctionStagePlayerName}</strong>. Broadcasting a
               scene will replace it.
             </span>
           </div>
-          <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface border border-error/30 font-mono text-xs uppercase tracking-wider text-error font-medium shrink-0 self-start sm:self-auto">
+          <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface border border-error/30 font-mono text-xs uppercase tracking-wider text-error font-medium whitespace-nowrap shrink-0 self-start sm:self-auto">
             Stage Guard · {projectorState.mode}
           </span>
         </div>
@@ -1273,12 +1273,12 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
       {/* Module 1: Idle & Live Announcement */}
       <section
-        className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+        className={`bg-surface border rounded-3xl p-5 sm:p-6 space-y-4 transition-colors min-w-0 ${
           isIdleLive ? 'border-accent-bright' : 'border-border'
         }`}
       >
-        <div className={ADMIN_CARD_HEADER}>
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
+          <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
                 isIdleLive
@@ -1289,11 +1289,14 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               <Broadcast size={20} weight="regular" />
             </div>
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-              <h2 className={ADMIN_CARD_TITLE}>Idle Screen</h2>
+              <h2 className={`${ADMIN_CARD_TITLE} min-w-0`}>Idle screen</h2>
               {isIdleLive && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                <span
+                  title="Live on stage"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0"
+                >
                   <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
-                  <span>Live on stage</span>
+                  <span>Live</span>
                 </span>
               )}
             </div>
@@ -1305,31 +1308,33 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             size="md"
             disabled={isUpdating || isIdleLive}
             onClick={() =>
-              executeOrConfirm('Idle Screen', () =>
+              executeOrConfirm('Idle screen', () =>
                 performSwitchScene(PROJECTOR_MODES.IDLE)
               )
             }
-            className="rounded-full px-5 self-start sm:self-auto shrink-0"
+            className="rounded-full px-5 whitespace-nowrap shrink-0"
           >
-            {isIdleLive ? 'Currently Active' : 'Broadcast Scene'}
+            {isIdleLive ? 'Active' : 'Broadcast'}
           </Button>
         </div>
 
         {/* Broadcast Message Style & Auction Ticker Well */}
-        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
-          <div className="space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <span className={`${ADMIN_LABEL} block`}>Broadcast message style</span>
-                <p className="text-xs text-muted">Takes effect within about 30 seconds</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
+        <div className={`${ADMIN_WELL} p-4 space-y-3.5`}>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span
+                title="Takes effect within about 30 seconds"
+                className={`${ADMIN_LABEL} min-w-0`}
+              >
+                Broadcast style
+              </span>
+              <div className="flex items-center gap-2 min-w-0 max-w-full">
                 {isIdleStyleSaving && <Spinner size="sm" />}
                 <PillRadioGroup
                   options={IDLE_STYLE_OPTIONS}
                   value={idleStyle}
                   onChange={(next) => void handleIdleStyleChange(next)}
-                  ariaLabel="Broadcast message style"
+                  ariaLabel="Broadcast style"
                   disabled={isBoardSettingBusy}
                 />
               </div>
@@ -1341,24 +1346,25 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             )}
           </div>
 
-          <div className="pt-4 border-t border-border space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <span className={`${ADMIN_LABEL} block`}>Auction ticker (prototype)</span>
-                <p className="text-xs text-muted">
-                  Shows a single-line dot-matrix strip at the bottom of the live auction scene. Takes effect within about 30 seconds.
-                </p>
-              </div>
+          <div className="pt-3.5 border-t border-border space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span
+                title="Shows a single-line dot-matrix strip at the bottom of the live auction scene. Takes effect within about 30 seconds."
+                className={`${ADMIN_LABEL} min-w-0`}
+              >
+                Auction ticker
+              </span>
               <div className="flex items-center gap-2 shrink-0">
                 {isTickerSaving && <Spinner size="sm" />}
                 <button
                   type="button"
                   role="switch"
                   aria-checked={auctionTicker}
-                  aria-label="Auction ticker (prototype)"
+                  aria-label="Auction ticker"
+                  title="Shows a single-line dot-matrix strip at the bottom of the live auction scene"
                   disabled={isBoardSettingBusy}
                   onClick={() => void handleAuctionTickerToggle()}
-                  className="inline-flex items-center gap-2.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface border border-border hover:border-text/30 transition-colors shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-2.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface border border-border hover:border-text/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span
                     className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
@@ -1386,31 +1392,28 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
         </div>
 
         {/* Broadcast Message Well */}
-        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="idle-broadcast-message-input" className={ADMIN_LABEL}>
-                Broadcast Announcement
-              </label>
-              <div className="flex items-center gap-2 shrink-0">
-                {idleStyle === 'board' && broadcastInput.trim().length > 110 && (
-                  <span
-                    title="Estimate based on character length"
-                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-[11px] font-mono"
-                  >
-                    Will scroll (est.)
-                  </span>
-                )}
-                <span className="text-xs font-mono text-muted tabular-nums">
-                  {broadcastInput.length}/200
+        <div className={`${ADMIN_WELL} p-4 space-y-3`}>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="idle-broadcast-message-input"
+              title="Long messages scroll automatically on the Dot Board"
+              className={`${ADMIN_LABEL} min-w-0`}
+            >
+              Broadcast message
+            </label>
+            <div className="flex items-center gap-2 shrink-0">
+              {idleStyle === 'board' && broadcastInput.trim().length > 110 && (
+                <span
+                  title="Long messages scroll automatically on the Dot Board (estimate based on character length)"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-[11px] font-mono whitespace-nowrap shrink-0"
+                >
+                  Will scroll
                 </span>
-              </div>
+              )}
+              <span className="text-xs font-mono text-muted tabular-nums whitespace-nowrap shrink-0">
+                {broadcastInput.length}/200
+              </span>
             </div>
-            {idleStyle === 'board' && (
-              <p className="text-xs text-muted">
-                Long messages scroll automatically on the Dot Board.
-              </p>
-            )}
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -1429,8 +1432,8 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   void handleAnnounceBroadcast()
                 }
               }}
-              placeholder="Announcement for the projector idle screen..."
-              className={`${ADMIN_INPUT} flex-1 bg-surface`}
+              placeholder="Message for idle screen..."
+              className={`${ADMIN_INPUT} flex-1 min-w-0 bg-surface`}
             />
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1441,7 +1444,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 isLoading={isBroadcastPending && Boolean(broadcastInput.trim())}
                 disabled={!broadcastInput.trim() || isBroadcastPending || !activeSeason}
                 onClick={() => void handleAnnounceBroadcast()}
-                className="rounded-full px-5"
+                className="rounded-full px-5 whitespace-nowrap"
               >
                 Announce
               </Button>
@@ -1452,7 +1455,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 isLoading={isBroadcastPending && !broadcastInput.trim()}
                 disabled={!activeBroadcastMessage || isBroadcastPending || !activeSeason}
                 onClick={() => void handleClearBroadcast()}
-                className="rounded-full"
+                className="rounded-full whitespace-nowrap"
               >
                 Clear
               </Button>
@@ -1465,40 +1468,42 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             </div>
           )}
 
-          <div className="flex items-baseline gap-2.5 text-xs pt-3 border-t border-border">
-            <span className="font-mono uppercase tracking-wider text-muted shrink-0">
+          <div className="flex items-baseline gap-2.5 text-xs pt-3 border-t border-border min-w-0">
+            <span className="font-mono uppercase tracking-wider text-muted whitespace-nowrap shrink-0">
               Live now:
             </span>
             <span
-              className={
-                activeBroadcastMessage
-                  ? 'text-text font-medium break-words'
-                  : 'text-muted'
-              }
+              className={`min-w-0 break-words ${
+                activeBroadcastMessage ? 'text-text font-medium' : 'text-muted'
+              }`}
             >
-              {activeBroadcastMessage || 'No broadcast active'}
+              {activeBroadcastMessage || 'None'}
             </span>
           </div>
         </div>
 
         {/* Broadcast Image Well (ephemeral, idle scene only) */}
-        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
+        <div className={`${ADMIN_WELL} p-4 space-y-3`}>
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <ImageSquare size={16} weight="regular" className="text-muted shrink-0" />
-              <label htmlFor="idle-broadcast-image-input" className={ADMIN_LABEL}>
-                Broadcast Image
+              <label
+                htmlFor="idle-broadcast-image-input"
+                title="Shown on idle screen only. Not saved."
+                className={`${ADMIN_LABEL} min-w-0`}
+              >
+                Broadcast image
               </label>
             </div>
-            <span className="text-xs font-mono text-muted">
-              {isSelectedSeasonActive
-                ? 'Idle screen only · Not saved'
-                : 'Available only for the active season'}
-            </span>
+            {!isSelectedSeasonActive && (
+              <span className="text-xs font-mono text-error whitespace-nowrap shrink-0">
+                Active season only
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_180px] gap-3">
-            <div className="space-y-3 min-w-0">
+            <div className="space-y-2.5 min-w-0">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <input
                   ref={imageInputRef}
@@ -1507,7 +1512,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   accept={LOCAL_PROJECTOR_IMAGE_ACCEPT}
                   disabled={!isSelectedSeasonActive || isImageBusy}
                   onChange={(e) => void handleSelectProjectorImage(e)}
-                  className={`${ADMIN_INPUT} flex-1 bg-surface file:mr-3 file:py-1 file:px-3 file:rounded-full file:border file:border-border file:bg-surface-2 file:text-xs file:font-medium file:text-text hover:file:border-accent-bright disabled:opacity-50 disabled:cursor-not-allowed`}
+                  className={`${ADMIN_INPUT} flex-1 min-w-0 bg-surface file:mr-3 file:py-1 file:px-3 file:rounded-full file:border file:border-border file:bg-surface-2 file:text-xs file:font-medium file:text-text hover:file:border-accent-bright disabled:opacity-50 disabled:cursor-not-allowed`}
                 />
                 <div className="sm:w-40 shrink-0">
                   <label htmlFor="idle-broadcast-image-duration" className="sr-only">
@@ -1518,7 +1523,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     value={imageDuration}
                     disabled={!isSelectedSeasonActive || isImageBusy}
                     onChange={(e) => setImageDuration(e.target.value as BroadcastImageDurationKey)}
-                    className={`${ADMIN_SELECT} bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
+                    className={`${ADMIN_SELECT} w-full bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
                     {PROJECTOR_IMAGE_DURATION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1535,9 +1540,9 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     htmlFor="idle-broadcast-image-caption"
                     className="text-xs font-mono uppercase tracking-wider text-muted"
                   >
-                    Caption (optional)
+                    Caption
                   </label>
-                  <span className="text-xs font-mono text-muted tabular-nums">
+                  <span className="text-xs font-mono text-muted tabular-nums whitespace-nowrap shrink-0">
                     {imageCaption.length}/{PROJECTOR_IMAGE_CAPTION_MAX}
                   </span>
                 </div>
@@ -1551,20 +1556,23 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     setImageCaption(e.target.value.slice(0, PROJECTOR_IMAGE_CAPTION_MAX))
                     if (imageError) setImageError(null)
                   }}
-                  placeholder="Optional caption shown below the image..."
+                  placeholder="Optional caption..."
                   className={`${ADMIN_INPUT} bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
                 />
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface p-2 min-h-[104px]">
+            <div
+              title="JPG, PNG, WebP, GIF, or AVIF"
+              className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface p-2 min-h-[104px] min-w-0"
+            >
               {isCheckingImage ? (
                 <div className="flex items-center gap-2 text-xs font-mono text-muted">
                   <Spinner size="sm" />
-                  <span>Checking image...</span>
+                  <span>Checking...</span>
                 </div>
               ) : imagePreviewUrl && selectedImageFile ? (
-                <div className="w-full space-y-1.5">
+                <div className="w-full space-y-1.5 min-w-0">
                   <div className="w-full h-24 rounded-lg bg-black/90 border border-border/60 overflow-hidden flex items-center justify-center">
                     <img
                       src={imagePreviewUrl}
@@ -1576,16 +1584,16 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                       className="max-w-full max-h-full object-contain"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted px-0.5">
-                    <span className="truncate">{selectedImageFile.name}</span>
-                    <span className="shrink-0 tabular-nums">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted px-0.5 min-w-0">
+                    <span className="truncate min-w-0">{selectedImageFile.name}</span>
+                    <span className="shrink-0 tabular-nums whitespace-nowrap">
                       {formatImageFileSize(selectedImageFile.size)}
                     </span>
                   </div>
                 </div>
               ) : (
                 <span className="text-xs font-mono text-muted text-center px-2">
-                  JPG, PNG, WebP, GIF, or AVIF preview
+                  No image
                 </span>
               )}
             </div>
@@ -1604,37 +1612,56 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border">
-            <span className="text-xs text-muted">
-              {!isSelectedSeasonActive
-                ? 'Hidden automatically when leaving Idle.'
-                : localProjectorConnected === true
-                ? 'Local projector connected: sending original quality'
-                : localProjectorConnected === false
-                ? 'No local projector found: sending compressed over the cloud'
-                : 'Checking for local projector...'}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              {isSelectedSeasonActive && localProjectorConnected === true && (
+                <span
+                  title="Local projector connected: sending original quality"
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-mono font-medium whitespace-nowrap shrink-0"
+                >
+                  Local
+                </span>
+              )}
+              {isSelectedSeasonActive && localProjectorConnected === false && (
+                <span
+                  title="No local projector found: sending compressed over the cloud"
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-muted text-xs font-mono font-medium whitespace-nowrap shrink-0"
+                >
+                  Cloud
+                </span>
+              )}
+              {isSelectedSeasonActive && localProjectorConnected === null && (
+                <span
+                  title="Checking for local projector..."
+                  className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-muted text-xs font-mono whitespace-nowrap shrink-0"
+                >
+                  Checking
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-2 shrink-0">
               <Button
                 type="button"
                 variant={isIdleLive ? 'primary' : 'secondary'}
                 size="md"
+                title="Send image to projector"
                 isLoading={isImageSending}
                 disabled={!isSelectedSeasonActive || !selectedImageFile || isImageBusy}
                 onClick={() => void handleSendProjectorImage()}
-                className="rounded-full px-5"
+                className="rounded-full px-5 whitespace-nowrap"
               >
-                Send to projector
+                Send
               </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="md"
+                title="Clear image from projector"
                 isLoading={isImageClearing}
                 disabled={!isSelectedSeasonActive || isImageBusy}
                 onClick={() => void handleClearProjectorImage()}
-                className="rounded-full"
+                className="rounded-full whitespace-nowrap"
               >
-                Clear from projector
+                Clear
               </Button>
             </div>
           </div>
@@ -1642,15 +1669,15 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
       </section>
 
       {/* Two-Column Modules: Summary Screen + Credits */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         {/* Module 1B: Summary Screen (Dot Board) */}
         <section
-          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+          className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
             isSummaryLive ? 'border-accent-bright' : 'border-border'
           }`}
         >
-          <div className={ADMIN_CARD_HEADER}>
-            <div className="flex items-start gap-3.5 min-w-0">
+          <div className="flex flex-col gap-3 pb-4 border-b border-border">
+            <div className="flex items-center gap-3 min-w-0">
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
                   isSummaryLive
@@ -1660,29 +1687,26 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               >
                 <ChartBar size={20} weight="regular" />
               </div>
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                  <h2 className={ADMIN_CARD_TITLE}>Summary Screen</h2>
-                  {isSummaryLive && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
-                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
-                      <span>Live on stage</span>
-                    </span>
-                  )}
-                </div>
-                {isSummaryLive ? (
-                  <p className="text-xs font-mono text-muted">
-                    Summary Dot Board is live on the projector · Rotating every {summarySeconds}s
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted">
-                    Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board.
-                  </p>
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h2
+                  title="Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board."
+                  className={`${ADMIN_CARD_TITLE} min-w-0`}
+                >
+                  Summary screen
+                </h2>
+                {isSummaryLive && (
+                  <span
+                    title="Live on stage"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0"
+                  >
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                    <span>Live</span>
+                  </span>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {isSummaryLive && (
                 <Button
                   type="button"
@@ -1691,9 +1715,9 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   leftIcon={Stop}
                   disabled={isUpdating || !activeSeason}
                   onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
-                  className="rounded-full px-5"
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
                 >
-                  Return to Idle
+                  Return to idle
                 </Button>
               )}
               <Button
@@ -1702,28 +1726,29 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 size="md"
                 disabled={isUpdating || isSummaryLive || !activeSeason}
                 onClick={() =>
-                  executeOrConfirm('Summary Screen', () =>
+                  executeOrConfirm('Summary screen', () =>
                     performSwitchScene(PROJECTOR_MODES.SUMMARY)
                   )
                 }
-                className="rounded-full px-5"
+                className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
-                Show summary on projector
+                Show summary
               </Button>
             </div>
           </div>
 
-          <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-2.5`}>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <label htmlFor="summary-seconds-input" className={`${ADMIN_LABEL} block`}>
-                  Seconds per message
-                </label>
-                <p className="text-xs text-muted">
-                  {SUMMARY_SECONDS_RANGE.min} to {SUMMARY_SECONDS_RANGE.max} seconds (default{' '}
-                  {SUMMARY_SECONDS_RANGE.defaultValue}). Takes effect within about 30 seconds.
-                </p>
-              </div>
+          <div className={`${ADMIN_WELL} p-4 space-y-2`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label
+                htmlFor="summary-seconds-input"
+                title={`Default ${SUMMARY_SECONDS_RANGE.defaultValue} s. Takes effect within about 30 seconds.`}
+                className={`${ADMIN_LABEL} flex items-baseline gap-2 min-w-0`}
+              >
+                <span>Seconds per message</span>
+                <span className="text-xs font-mono text-muted whitespace-nowrap">
+                  {SUMMARY_SECONDS_RANGE.min}–{SUMMARY_SECONDS_RANGE.max} s
+                </span>
+              </label>
 
               <div className="flex items-center gap-2 shrink-0">
                 <input
@@ -1745,7 +1770,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                       void handleSaveSummarySeconds()
                     }
                   }}
-                  className={`${ADMIN_INPUT} w-24 text-center font-mono tabular-nums bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
+                  className={`${ADMIN_INPUT} w-20 text-center font-mono tabular-nums bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
                 />
                 <Button
                   type="button"
@@ -1757,7 +1782,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     summarySecondsInput.trim() === String(summarySeconds)
                   }
                   onClick={() => void handleSaveSummarySeconds()}
-                  className="rounded-full px-4"
+                  className="rounded-full px-4 whitespace-nowrap"
                 >
                   Save
                 </Button>
@@ -1773,12 +1798,12 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
         {/* Module 1C: Credits Screen */}
         <section
-          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+          className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
             isCreditsLive ? 'border-accent-bright' : 'border-border'
           }`}
         >
-          <div className={ADMIN_CARD_HEADER}>
-            <div className="flex items-start gap-3.5 min-w-0">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
                   isCreditsLive
@@ -1788,32 +1813,34 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               >
                 <UsersThree size={20} weight="regular" />
               </div>
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                  <h2 className={ADMIN_CARD_TITLE}>Credits</h2>
-                  {isCreditsLive && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
-                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
-                      <span>Live on stage</span>
-                    </span>
-                  )}
-                </div>
-                {isCreditsLive ? (
-                  <p className="text-xs font-mono text-muted">
-                    Credits roll is live on the projector
-                    {creditsCount !== null
-                      ? ` · ${creditsCount} ${creditsCount === 1 ? 'person' : 'people'}`
-                      : ''}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted">
-                    Full-screen cinematic credits roll on the projector.
-                  </p>
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h2
+                  title="Rolls through everyone in the credits list. Manage the list in Setup."
+                  className={`${ADMIN_CARD_TITLE} min-w-0`}
+                >
+                  Credits
+                </h2>
+                {creditsCount !== null && (
+                  <span
+                    title="Manage the credits list in Setup"
+                    className="text-xs font-mono text-muted tabular-nums whitespace-nowrap shrink-0"
+                  >
+                    {creditsCount} {creditsCount === 1 ? 'person' : 'people'}
+                  </span>
+                )}
+                {isCreditsLive && (
+                  <span
+                    title="Live on stage"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0"
+                  >
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                    <span>Live</span>
+                  </span>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {isCreditsLive && (
                 <Button
                   type="button"
@@ -1822,9 +1849,9 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   leftIcon={Stop}
                   disabled={isUpdating || !activeSeason}
                   onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
-                  className="rounded-full px-5"
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
                 >
-                  Return to Idle
+                  Return to idle
                 </Button>
               )}
               <Button
@@ -1833,40 +1860,29 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 size="md"
                 disabled={isUpdating || isCreditsLive || !activeSeason}
                 onClick={() =>
-                  executeOrConfirm('Credits Screen', () =>
+                  executeOrConfirm('Credits', () =>
                     performSwitchScene(PROJECTOR_MODES.CREDITS)
                   )
                 }
-                className="rounded-full px-5"
+                className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
-                Show credits on projector
+                Show credits
               </Button>
             </div>
-          </div>
-
-          <div className={`${ADMIN_WELL} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
-            <p className="text-xs text-muted">
-              Rolls through everyone in the credits list. Manage the list in Setup.
-            </p>
-            {creditsCount !== null && (
-              <span className="text-xs font-mono text-text tabular-nums shrink-0">
-                {creditsCount} {creditsCount === 1 ? 'person' : 'people'}
-              </span>
-            )}
           </div>
         </section>
       </div>
 
       {/* Two-Column Modules: Teams & Purses + Player Spotlight */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         {/* Module 2: Teams and Purses */}
         <section
-          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+          className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
             isCard2Live ? 'border-accent-bright' : 'border-border'
           }`}
         >
-          <div className={ADMIN_CARD_HEADER}>
-            <div className="flex items-start gap-3.5 min-w-0">
+          <div className="flex flex-col gap-3 pb-4 border-b border-border">
+            <div className="flex items-center gap-3 min-w-0">
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
                   isCard2Live
@@ -1876,11 +1892,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               >
                 <ShieldCheck size={20} weight="regular" />
               </div>
-              <div className="min-w-0 space-y-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className={ADMIN_CARD_TITLE}>Teams &amp; Purses</h2>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                  <h2 className={`${ADMIN_CARD_TITLE} min-w-0`}>Teams &amp; purses</h2>
                   {isCard2Live && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0">
                       <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
                       <span>{isTeamAutoLive ? 'Live · Auto' : 'Live · Single'}</span>
                     </span>
@@ -1888,34 +1904,30 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 </div>
 
                 {isCard2Live && isTeamAutoLive && (
-                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-bg border border-border font-mono text-xs text-accent-bright max-w-full">
-                    <span className="truncate">
-                      {projectorState.auto_sport} · {projectorState.auto_interval_seconds}s ·{' '}
-                      {runningAutoTeams.length}{' '}
-                      {runningAutoTeams.length === 1 ? 'team' : 'teams'} ({teamAnimation})
-                    </span>
-                  </div>
+                  <p className="font-mono text-xs text-accent-bright truncate">
+                    {projectorState.auto_sport} · {projectorState.auto_interval_seconds}s ·{' '}
+                    {runningAutoTeams.length}{' '}
+                    {runningAutoTeams.length === 1 ? 'team' : 'teams'} ({teamAnimation})
+                  </p>
                 )}
                 {isCard2Live && !isTeamAutoLive && liveTeam && (
-                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-bg border border-border font-mono text-xs text-accent-bright max-w-full">
-                    <span className="truncate">
-                      {liveTeam.name} ({liveTeam.short_code}) · {liveTeam.sport} ({teamAnimation})
-                    </span>
-                  </div>
+                  <p className="font-mono text-xs text-accent-bright truncate">
+                    {liveTeam.name} ({liveTeam.short_code}) · {liveTeam.sport} ({teamAnimation})
+                  </p>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap shrink-0 self-start sm:self-center">
+            <div className="flex flex-wrap items-center gap-2">
               {isCard2Live && (
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   leftIcon={Stop}
                   disabled={isUpdating}
                   onClick={() => executeOrConfirm('Stop Stage', handleStopAuto)}
-                  className="rounded-full"
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
                 >
                   Stop
                 </Button>
@@ -1923,36 +1935,36 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               <Button
                 type="button"
                 variant="primary"
-                size="sm"
+                size="md"
                 disabled={
                   isUpdating ||
                   (teamMode === 'single' && !selectedTeamId) ||
                   (teamMode === 'auto' && teamSportTeams.length === 0)
                 }
                 onClick={() =>
-                  executeOrConfirm('Teams and Purses', performBroadcastTeams)
+                  executeOrConfirm('Teams and purses', performBroadcastTeams)
                 }
-                className="rounded-full px-4"
+                className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
-                {isCard2Live ? 'Update Broadcast' : 'Broadcast Scene'}
+                {isCard2Live ? 'Update' : 'Broadcast'}
               </Button>
             </div>
           </div>
 
           {/* Grouped Controls */}
-          <div className="space-y-4">
-            <div className="space-y-2">
+          <div className="space-y-3.5 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               <span className={ADMIN_LABEL}>Sport</span>
               <PillRadioGroup
                 options={sportSegmentedOptions}
                 value={teamSport}
                 onChange={(val) => setTeamSport(val)}
-                ariaLabel="Teams and Purses Sport"
+                ariaLabel="Teams and purses sport"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
+            <div className="flex flex-wrap gap-3.5 min-w-0">
+              <div className="space-y-1.5 min-w-0 flex-[1_1_240px]">
                 <span className={ADMIN_LABEL}>Mode</span>
                 <PillRadioGroup
                   options={[
@@ -1961,11 +1973,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   ]}
                   value={teamMode}
                   onChange={(val) => setTeamMode(val as 'auto' | 'single')}
-                  ariaLabel="Teams and Purses Mode"
+                  ariaLabel="Teams and purses mode"
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5 min-w-0 flex-[1_1_200px]">
                 <span className={ADMIN_LABEL}>Animation</span>
                 <PillRadioGroup
                   options={[
@@ -1985,7 +1997,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                       // Ignore storage write errors in private/restricted browsers
                     }
                   }}
-                  ariaLabel="Teams and Purses Animation"
+                  ariaLabel="Teams and purses animation"
                 />
               </div>
             </div>
@@ -1993,12 +2005,12 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
           {/* Mode-specific detail panel */}
           {teamMode === 'single' ? (
-            <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-2.5`}>
+            <div className={`${ADMIN_WELL} p-4 space-y-2.5`}>
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="projector-team-select" className={ADMIN_LABEL}>
                   Team
                 </label>
-                <span className="text-xs font-mono text-muted tabular-nums">
+                <span className="text-xs font-mono text-muted tabular-nums whitespace-nowrap shrink-0">
                   {teamSportTeams.length} in {teamSport}
                 </span>
               </div>
@@ -2023,34 +2035,37 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             </div>
           ) : (
             <div
-              className={`${ADMIN_WELL} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+              className={`${ADMIN_WELL} p-4 flex flex-wrap items-center justify-between gap-3`}
             >
-              <div className="text-sm text-text">
+              <div className="text-sm text-text whitespace-nowrap">
                 {teamSportTeams.length}{' '}
                 {teamSportTeams.length === 1 ? 'team' : 'teams'} in {teamSport}
               </div>
 
-              <div className="flex items-center gap-3 self-end sm:self-center">
-                <span className="text-xs font-mono text-muted">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span
+                  title={`${PROJECTOR_AUTO_INTERVAL.MIN} to ${PROJECTOR_AUTO_INTERVAL.MAX} seconds`}
+                  className="text-xs font-mono text-muted whitespace-nowrap"
+                >
                   Interval ({PROJECTOR_AUTO_INTERVAL.MIN}–{PROJECTOR_AUTO_INTERVAL.MAX} s)
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     aria-label="Decrease seconds per team"
                     onClick={() => setTeamInterval((prev) => clampInterval(prev - 1))}
-                    className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
                   >
                     <Minus size={14} weight="regular" />
                   </button>
-                  <span className="font-mono text-sm font-semibold w-10 text-center text-text tabular-nums">
+                  <span className="font-mono text-sm font-semibold w-10 text-center text-text tabular-nums whitespace-nowrap">
                     {teamInterval}s
                   </span>
                   <button
                     type="button"
                     aria-label="Increase seconds per team"
                     onClick={() => setTeamInterval((prev) => clampInterval(prev + 1))}
-                    className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
                   >
                     <Plus size={14} weight="regular" />
                   </button>
@@ -2062,12 +2077,12 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
         {/* Module 3: Player Spotlight */}
         <section
-          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+          className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
             isCard3Live ? 'border-accent-bright' : 'border-border'
           }`}
         >
-          <div className={ADMIN_CARD_HEADER}>
-            <div className="flex items-start gap-3.5 min-w-0">
+          <div className="flex flex-col gap-3 pb-4 border-b border-border">
+            <div className="flex items-center gap-3 min-w-0">
               <div
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
                   isCard3Live
@@ -2077,11 +2092,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               >
                 <User size={20} weight="regular" />
               </div>
-              <div className="min-w-0 space-y-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className={ADMIN_CARD_TITLE}>Player Spotlight</h2>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                  <h2 className={`${ADMIN_CARD_TITLE} min-w-0`}>Player spotlight</h2>
                   {isCard3Live && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0">
                       <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
                       <span>{isPlayerAutoLive ? 'Live · Auto' : 'Live · Single'}</span>
                     </span>
@@ -2089,34 +2104,30 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 </div>
 
                 {isCard3Live && isPlayerAutoLive && (
-                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-bg border border-border font-mono text-xs text-accent-bright max-w-full">
-                    <span className="truncate">
-                      {projectorState.auto_sport} · {projectorState.auto_filter || 'all'} ·{' '}
-                      {projectorState.auto_interval_seconds}s ({playerAnimation})
-                    </span>
-                  </div>
+                  <p className="font-mono text-xs text-accent-bright truncate">
+                    {projectorState.auto_sport} · {projectorState.auto_filter || 'all'} ·{' '}
+                    {projectorState.auto_interval_seconds}s ({playerAnimation})
+                  </p>
                 )}
                 {isCard3Live && !isPlayerAutoLive && livePlayer && (
-                  <div className="inline-flex items-center px-3 py-1 rounded-full bg-bg border border-border font-mono text-xs text-accent-bright max-w-full">
-                    <span className="truncate">
-                      #{formatAthleteCode(livePlayer.athlete_code ?? livePlayer.player_code)}{' '}
-                      {livePlayer.name} · {livePlayer.sport} ({playerAnimation})
-                    </span>
-                  </div>
+                  <p className="font-mono text-xs text-accent-bright truncate">
+                    #{formatAthleteCode(livePlayer.athlete_code ?? livePlayer.player_code)}{' '}
+                    {livePlayer.name} · {livePlayer.sport} ({playerAnimation})
+                  </p>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap shrink-0 self-start sm:self-center">
+            <div className="flex flex-wrap items-center gap-2">
               {isCard3Live && (
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   leftIcon={Stop}
                   disabled={isUpdating}
                   onClick={() => executeOrConfirm('Stop Stage', handleStopAuto)}
-                  className="rounded-full"
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
                 >
                   Stop
                 </Button>
@@ -2124,36 +2135,36 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               <Button
                 type="button"
                 variant="primary"
-                size="sm"
+                size="md"
                 disabled={
                   isUpdating ||
                   (playerMode === 'single' && !matchedPlayer) ||
                   (playerMode === 'auto' && matchingFormAutoPlayers.length === 0)
                 }
                 onClick={() =>
-                  executeOrConfirm('Player Spotlight', performBroadcastPlayer)
+                  executeOrConfirm('Player spotlight', performBroadcastPlayer)
                 }
-                className="rounded-full px-4"
+                className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
-                {isCard3Live ? 'Update Broadcast' : 'Broadcast Player'}
+                {isCard3Live ? 'Update' : 'Broadcast'}
               </Button>
             </div>
           </div>
 
           {/* Grouped Controls */}
-          <div className="space-y-4">
-            <div className="space-y-2">
+          <div className="space-y-3.5 min-w-0">
+            <div className="space-y-1.5 min-w-0">
               <span className={ADMIN_LABEL}>Sport</span>
               <PillRadioGroup
                 options={sportSegmentedOptions}
                 value={playerSport}
                 onChange={(val) => setPlayerSport(val)}
-                ariaLabel="Player Spotlight Sport"
+                ariaLabel="Player spotlight sport"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
+            <div className="flex flex-wrap gap-3.5 min-w-0">
+              <div className="space-y-1.5 min-w-0 flex-[1_1_240px]">
                 <span className={ADMIN_LABEL}>Mode</span>
                 <PillRadioGroup
                   options={[
@@ -2162,11 +2173,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   ]}
                   value={playerMode}
                   onChange={(val) => setPlayerMode(val as 'auto' | 'single')}
-                  ariaLabel="Player Spotlight Mode"
+                  ariaLabel="Player spotlight mode"
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5 min-w-0 flex-[1_1_200px]">
                 <span className={ADMIN_LABEL}>Animation</span>
                 <PillRadioGroup
                   options={[
@@ -2182,7 +2193,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                       window.localStorage.setItem('fieldr_projector_player_animation', anim)
                     }
                   }}
-                  ariaLabel="Player Spotlight Animation"
+                  ariaLabel="Player spotlight animation"
                 />
               </div>
             </div>
@@ -2190,12 +2201,14 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
           {/* Mode-specific detail panel */}
           {playerMode === 'single' ? (
-            <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-3`}>
+            <div className={`${ADMIN_WELL} p-4 space-y-3`}>
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="projector-player-code-input" className={ADMIN_LABEL}>
                   Player ID
                 </label>
-                <span className="text-xs font-mono text-muted">Up to 6 digits</span>
+                <span className="text-xs font-mono text-muted whitespace-nowrap shrink-0">
+                  Max 6 digits
+                </span>
               </div>
 
               <div className="relative">
@@ -2215,7 +2228,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6)
                     setPlayerCodeInput(digitsOnly)
                   }}
-                  placeholder="Enter ID (e.g. 0001)"
+                  placeholder="e.g. 0001"
                   className={`${ADMIN_INPUT} bg-surface pl-10 pr-9 font-mono`}
                 />
                 {isLookingUpPlayer && (
@@ -2249,7 +2262,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono text-xs font-semibold text-accent-bright">
+                            <span className="font-mono text-xs font-semibold text-accent-bright whitespace-nowrap">
                               #
                               {formatAthleteCode(
                                 matchedPlayer.athlete_code ?? matchedPlayer.player_code
@@ -2267,7 +2280,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                       </div>
 
                       <span
-                        className={`px-2.5 py-0.5 rounded-full font-mono text-[11px] uppercase tracking-wider font-medium border ${
+                        className={`px-2.5 py-0.5 rounded-full font-mono text-[11px] uppercase tracking-wider font-medium border whitespace-nowrap shrink-0 ${
                           matchedPlayer.status === 'sold'
                             ? 'border-error/30 text-error bg-error/10'
                             : matchedPlayer.status === 'unsold'
@@ -2280,7 +2293,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                     </div>
                   ) : lookupResult.otherSports.length > 0 ? (
                     <div className="text-xs text-text flex items-center justify-between gap-3 flex-wrap">
-                      <span>
+                      <span className="min-w-0">
                         {formattedLookupCode} is registered for {lookupResult.otherSports[0]}.
                       </span>
                       <button
@@ -2288,7 +2301,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                         onClick={() =>
                           setPlayerSport(resolveSportName(lookupResult.otherSports[0]))
                         }
-                        className="h-7 px-3 rounded-full bg-surface-2 border border-border text-xs font-medium text-accent-bright hover:border-accent-bright transition-colors cursor-pointer"
+                        className="h-7 px-3 rounded-full bg-surface-2 border border-border text-xs font-medium text-accent-bright hover:border-accent-bright transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         Switch to {lookupResult.otherSports[0]}
                       </button>
@@ -2302,17 +2315,17 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               )}
             </div>
           ) : (
-            <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className={`${ADMIN_WELL} p-4 space-y-3.5`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <PillRadioGroup
                   options={AUTO_FILTER_OPTIONS}
                   value={playerAutoFilter}
                   onChange={(val) => setPlayerAutoFilter(val)}
-                  ariaLabel="Player Auto Filter"
+                  ariaLabel="Player auto filter"
                 />
 
                 <div className="flex items-center gap-2 text-xs font-mono shrink-0">
-                  <span className="text-text font-semibold tabular-nums">
+                  <span className="text-text font-semibold tabular-nums whitespace-nowrap">
                     {matchingFormAutoPlayers.length}{' '}
                     {matchingFormAutoPlayers.length === 1 ? 'player' : 'players'}
                   </span>
@@ -2322,12 +2335,15 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-xs font-mono text-muted">
+              <div className="pt-3.5 border-t border-border flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span
+                    title={`${PROJECTOR_AUTO_INTERVAL.MIN} to ${PROJECTOR_AUTO_INTERVAL.MAX} seconds`}
+                    className="text-xs font-mono text-muted whitespace-nowrap"
+                  >
                     Interval ({PROJECTOR_AUTO_INTERVAL.MIN}–{PROJECTOR_AUTO_INTERVAL.MAX} s)
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       aria-label="Decrease seconds per player"
@@ -2335,11 +2351,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                         setPlayerAutoInterval((prev) => clampInterval(prev - 1))
                       }
                       disabled={playerAutoInterval <= PROJECTOR_AUTO_INTERVAL.MIN}
-                      className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
                     >
                       <Minus size={14} weight="regular" />
                     </button>
-                    <span className="font-mono text-sm font-semibold w-10 text-center text-text tabular-nums">
+                    <span className="font-mono text-sm font-semibold w-10 text-center text-text tabular-nums whitespace-nowrap">
                       {playerAutoInterval}s
                     </span>
                     <button
@@ -2349,7 +2365,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                         setPlayerAutoInterval((prev) => clampInterval(prev + 1))
                       }
                       disabled={playerAutoInterval >= PROJECTOR_AUTO_INTERVAL.MAX}
-                      className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-surface border border-border flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
                     >
                       <Plus size={14} weight="regular" />
                     </button>
