@@ -23,6 +23,7 @@ import {
   ProjectorConfetti,
   normalizeConfettiFallSpeed
 } from '../../components/projector/ProjectorConfetti'
+import { CreditsScene } from '../../components/projector/CreditsScene'
 import { SecuredSequence } from '../../components/projector/SecuredSequence'
 import { SummaryScene } from '../../components/projector/SummaryScene'
 import { formatAthleteCode } from '../../lib/data/client'
@@ -2711,6 +2712,21 @@ export const ProjectorPage: React.FC = () => {
                 seasonName={activeSeason?.name}
                 secondsPerMessage={summarySeconds}
               />
+            </motion.div>
+          )}
+
+          {/* ================= SCENE 8: CREDITS ROLL ================= */}
+          {projectorState.mode === PROJECTOR_MODES.CREDITS && (
+            <motion.div
+              key="scene-credits"
+              variants={sceneVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed inset-0 w-screen h-screen overflow-hidden"
+            >
+              <CreditsScene seasonName={activeSeason?.name} />
             </motion.div>
           )}
         </AnimatePresence>

@@ -1,5 +1,6 @@
 import { logError } from '../../lib/logger'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowRight,
   ArrowsLeftRight,
@@ -10,7 +11,8 @@ import {
   PaperPlaneTilt,
   ShieldCheck,
   Television,
-  Users
+  Users,
+  X
 } from '@phosphor-icons/react'
 import { Button, EmptyState, ErrorState } from '../../components/ui'
 import {
@@ -39,6 +41,51 @@ interface OwnerAnnouncementRow {
 }
 
 const MAX_ANNOUNCEMENT_LENGTH = 200
+const MAX_DISMISSED_ANNOUNCEMENT_IDS = 100
+const DISMISSED_ANNOUNCEMENTS_KEY_PREFIX = 'fieldr_admin_dismissed_announcements_'
+
+function getDismissedAnnouncementsStorageKey(seasonId: string): string {
+  return `${DISMISSED_ANNOUNCEMENTS_KEY_PREFIX}${seasonId}`
+}
+
+function normalizeDismissedIds(ids: string[]): string[] {
+  const seen = new Set<string>()
+  const deduped: string[] = []
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue
+    const trimmed = raw.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    deduped.push(trimmed)
+  }
+  return deduped.slice(-MAX_DISMISSED_ANNOUNCEMENT_IDS)
+}
+
+function readDismissedAnnouncementIds(seasonId?: string | null): string[] {
+  if (!seasonId || typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(getDismissedAnnouncementsStorageKey(seasonId))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return normalizeDismissedIds(parsed.filter((item): item is string => typeof item === 'string'))
+  } catch {
+    return []
+  }
+}
+
+function writeDismissedAnnouncementIds(seasonId: string, ids: string[]): void {
+  if (!seasonId || typeof window === 'undefined') return
+  try {
+    const capped = normalizeDismissedIds(ids)
+    window.localStorage.setItem(
+      getDismissedAnnouncementsStorageKey(seasonId),
+      JSON.stringify(capped)
+    )
+  } catch {
+    // Ignore storage quota or access errors
+  }
+}
 
 function formatAnnouncementTime(isoString: string): string {
   const date = new Date(isoString)
@@ -75,12 +122,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const availablePlayers = safePlayers.filter((p) => p?.status === 'available')
 
   // Owner Announcements state
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const [announcementText, setAnnouncementText] = useState('')
   const [recentAnnouncements, setRecentAnnouncements] = useState<OwnerAnnouncementRow[]>([])
   const [isLoadingAnnouncements, setIsLoadingAnnouncements] = useState(false)
   const [announcementsError, setAnnouncementsError] = useState<string | null>(null)
   const [isSendingAnnouncement, setIsSendingAnnouncement] = useState(false)
   const [hidingAnnouncementId, setHidingAnnouncementId] = useState<string | null>(null)
+  const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState<string[]>(() =>
+    readDismissedAnnouncementIds(activeSeason?.id)
+  )
+  const [confirmDismissId, setConfirmDismissId] = useState<string | null>(null)
 
   const isMountedRef = useRef(true)
   const latestReqIdRef = useRef(0)
@@ -92,6 +144,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       isMountedRef.current = false
     }
   }, [])
+
+  useEffect(() => {
+    setDismissedAnnouncementIds(readDismissedAnnouncementIds(activeSeason?.id))
+    setConfirmDismissId(null)
+  }, [activeSeason?.id])
 
   const loadAnnouncements = useCallback(async () => {
     const reqId = ++latestReqIdRef.current
@@ -184,9 +241,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }
 
-  const handleHideAnnouncement = async (announcementId: string) => {
+  const dismissAnnouncements = useCallback(
+    (idsToDismiss: string[]) => {
+      if (!activeSeason?.id || idsToDismiss.length === 0) return
+      const seasonId = activeSeason.id
+      setDismissedAnnouncementIds((prev) => {
+        const next = normalizeDismissedIds([...prev, ...idsToDismiss])
+        writeDismissedAnnouncementIds(seasonId, next)
+        return next
+      })
+      setConfirmDismissId((prev) => (prev && idsToDismiss.includes(prev) ? null : prev))
+    },
+    [activeSeason?.id]
+  )
+
+  const handleHideAnnouncement = async (announcementId: string): Promise<boolean> => {
     if (!supabase || !activeSeason?.id || hidingAnnouncementId || announcementInFlightRef.current) {
-      return
+      return false
     }
 
     announcementInFlightRef.current = true
@@ -200,7 +271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       if (error) {
         toast.error(error.message || 'Could not hide announcement.')
-        return
+        return false
       }
 
       setRecentAnnouncements((prev) =>
@@ -208,15 +279,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           item.id === announcementId ? { ...item, is_active: false } : item
         )
       )
+      setConfirmDismissId((prev) => (prev === announcementId ? null : prev))
       toast.success('Announcement hidden.')
+      return true
     } catch (err) {
       logError('Failed to hide announcement:', err)
       toast.error('Could not hide announcement.')
+      return false
     } finally {
       announcementInFlightRef.current = false
       setHidingAnnouncementId(null)
     }
   }
+
+  const handleConfirmHideAndDismiss = async (announcementId: string) => {
+    const hidden = await handleHideAnnouncement(announcementId)
+    if (hidden) {
+      dismissAnnouncements([announcementId])
+    }
+  }
+
+  const dismissedAnnouncementIdSet = useMemo(
+    () => new Set(dismissedAnnouncementIds),
+    [dismissedAnnouncementIds]
+  )
+
+  const visibleAnnouncements = useMemo(
+    () => recentAnnouncements.filter((item) => !dismissedAnnouncementIdSet.has(item.id)),
+    [recentAnnouncements, dismissedAnnouncementIdSet]
+  )
+
+  const visibleHiddenIds = useMemo(
+    () => visibleAnnouncements.filter((item) => !item.is_active).map((item) => item.id),
+    [visibleAnnouncements]
+  )
 
   const trimmedAnnouncement = announcementText.trim()
   const canSendAnnouncement =
@@ -462,13 +558,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
               Recent announcements
             </span>
-            {isLoadingAnnouncements && (
-              <CircleNotch
-                size={14}
-                weight="regular"
-                className="text-muted animate-spin motion-reduce:animate-none"
-              />
-            )}
+            <div className="flex items-center gap-3">
+              {visibleHiddenIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => dismissAnnouncements(visibleHiddenIds)}
+                  disabled={Boolean(hidingAnnouncementId)}
+                  className="text-xs font-medium text-muted hover:text-text transition-colors disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                >
+                  Clear hidden
+                </button>
+              )}
+              {isLoadingAnnouncements && (
+                <CircleNotch
+                  size={14}
+                  weight="regular"
+                  className="text-muted animate-spin motion-reduce:animate-none"
+                />
+              )}
+            </div>
           </div>
 
           {announcementsError && recentAnnouncements.length === 0 ? (
@@ -483,57 +591,136 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
               No announcements sent for this season yet.
             </p>
+          ) : visibleAnnouncements.length === 0 ? (
+            <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
+              No recent announcements. Dismissed items are only hidden from this list.
+            </p>
           ) : (
-            <ul className="space-y-2">
-              {recentAnnouncements.map((item) => {
-                const isHiding = hidingAnnouncementId === item.id
-                return (
-                  <li
-                    key={item.id}
-                    className={`${ADMIN_WELL} px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      item.is_active ? '' : 'opacity-60'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-sm text-text break-words leading-snug">
-                        {item.message}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted tabular-nums">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full border ${
-                            item.is_active
-                              ? 'bg-accent/10 border-accent-bright/30 text-accent-bright font-medium'
-                              : 'bg-surface-2 border-border text-muted'
+            <ul>
+              <AnimatePresence initial={false}>
+                {visibleAnnouncements.map((item) => {
+                  const isHiding = hidingAnnouncementId === item.id
+                  const isConfirmingActiveDismiss = item.is_active && confirmDismissId === item.id
+                  return (
+                    <motion.li
+                      key={item.id}
+                      initial={false}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={
+                        prefersReducedMotion
+                          ? { opacity: 0, transition: { duration: 0.01 } }
+                          : {
+                              opacity: 0,
+                              height: 0,
+                              transition: { duration: 0.2, ease: 'easeOut' }
+                            }
+                      }
+                      className="overflow-hidden"
+                    >
+                      <div className="pb-2">
+                        <div
+                          className={`${ADMIN_WELL} px-4 py-3 ${
+                            item.is_active ? '' : 'opacity-60'
                           }`}
                         >
-                          {item.is_active ? 'Active' : 'Hidden'}
-                        </span>
-                        <span>{formatAnnouncementTime(item.created_at)}</span>
-                      </div>
-                    </div>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <p className="text-sm text-text break-words leading-snug">
+                                {item.message}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted tabular-nums">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full border ${
+                                    item.is_active
+                                      ? 'bg-accent/10 border-accent-bright/30 text-accent-bright font-medium'
+                                      : 'bg-surface-2 border-border text-muted'
+                                  }`}
+                                >
+                                  {item.is_active ? 'Active' : 'Hidden'}
+                                </span>
+                                <span>{formatAnnouncementTime(item.created_at)}</span>
+                              </div>
+                            </div>
 
-                    {item.is_active && (
-                      <button
-                        type="button"
-                        onClick={() => void handleHideAnnouncement(item.id)}
-                        disabled={Boolean(hidingAnnouncementId)}
-                        className="self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0"
-                      >
-                        {isHiding ? (
-                          <CircleNotch
-                            size={13}
-                            weight="regular"
-                            className="animate-spin motion-reduce:animate-none"
-                          />
-                        ) : (
-                          <EyeSlash size={13} weight="regular" />
-                        )}
-                        <span>Hide</span>
-                      </button>
-                    )}
-                  </li>
-                )
-              })}
+                            <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                              {item.is_active && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleHideAnnouncement(item.id)}
+                                  disabled={Boolean(hidingAnnouncementId)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                                >
+                                  {isHiding ? (
+                                    <CircleNotch
+                                      size={13}
+                                      weight="regular"
+                                      className="animate-spin motion-reduce:animate-none"
+                                    />
+                                  ) : (
+                                    <EyeSlash size={13} weight="regular" />
+                                  )}
+                                  <span>Hide</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (item.is_active) {
+                                    setConfirmDismissId((prev) =>
+                                      prev === item.id ? null : item.id
+                                    )
+                                  } else {
+                                    dismissAnnouncements([item.id])
+                                  }
+                                }}
+                                disabled={Boolean(hidingAnnouncementId)}
+                                aria-label="Dismiss from list"
+                                className="relative hit-44 w-8 h-8 rounded-full bg-surface-2 border border-border inline-flex items-center justify-center text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                              >
+                                <X size={14} weight="bold" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isConfirmingActiveDismiss && (
+                            <div className="mt-3 pt-2.5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <p className="text-xs text-muted">
+                                This is still visible to owners. Hide it and remove from list?
+                              </p>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDismissId(null)}
+                                  disabled={isHiding}
+                                  className="px-3 py-1 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text transition-colors disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleConfirmHideAndDismiss(item.id)}
+                                  disabled={Boolean(hidingAnnouncementId)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-btn-bg text-btn-fg text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                                >
+                                  {isHiding && (
+                                    <CircleNotch
+                                      size={12}
+                                      weight="regular"
+                                      className="animate-spin motion-reduce:animate-none"
+                                    />
+                                  )}
+                                  <span>Hide and remove</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </motion.li>
+                  )
+                })}
+              </AnimatePresence>
             </ul>
           )}
         </div>

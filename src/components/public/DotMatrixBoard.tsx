@@ -14,6 +14,12 @@ const POWER_ON_TEXT_DELAY_MS = 250
 const EXIT_CRUMBLE_MS = 300
 const EXIT_COLLAPSE_MS = 250
 const REDUCED_FADE_MS = 200
+const ROLL_START_HOLD_MS = 2000
+const ROLL_END_HOLD_MS = 2500
+const ROLL_MIN_DURATION_MS = 6000
+const ROLL_WORDS_PER_SEC = 2.2
+const REDUCED_PAGE_MIN_HOLD_MS = 4000
+const ROLL_MAX_SUPERSAMPLED_HEIGHT = 12000
 
 const RED = '#FF5A4F'
 const PROJECTOR_GREEN = 'rgb(40, 205, 150)'
@@ -66,6 +72,7 @@ export type DotMatrixTone = 'amber' | 'green' | 'red'
 export type DotMatrixVariant = 'page' | 'projector'
 export type DotMatrixPalette = 'page' | 'projector'
 export type DotMatrixShape = '16:9' | 'wide' | 'strip'
+export type DotMatrixLongTextMode = 'pages' | 'roll'
 
 export interface DotMatrixMessageInput {
   label?: string
@@ -85,6 +92,7 @@ export interface DotMatrixBoardProps {
   variant?: DotMatrixVariant
   palette?: DotMatrixPalette
   shape?: DotMatrixShape
+  longTextMode?: DotMatrixLongTextMode
   loop?: boolean
   ariaLabel?: string
 }
@@ -123,6 +131,18 @@ interface BoardMessage {
   tertiary?: string
   ariaText: string
   noTruncate?: boolean
+  roll?: boolean
+  holdMs?: number
+}
+
+interface RollData {
+  sourceKey: string
+  mask: Grid
+  cols: number
+  viewRows: number
+  maskRows: number
+  maxScrollRow: number
+  rollDurationMs: number
 }
 
 interface GridMetrics {
@@ -181,6 +201,22 @@ function measureCapRatio(ctx: CanvasRenderingContext2D, font: FontSpec): number 
 
 function normalizeUpper(text: string): string {
   return text.replace(/[–—·]/g, '-').replace(/\s+/g, ' ').trim().toUpperCase()
+}
+
+function countWords(text: string): number {
+  const clean = text.trim()
+  if (!clean) return 0
+  return clean.split(/\s+/).length
+}
+
+function computeReadingHoldMs(text: string): number {
+  const words = countWords(text)
+  return Math.max(REDUCED_PAGE_MIN_HOLD_MS, Math.round((words / ROLL_WORDS_PER_SEC) * 1000))
+}
+
+function computeRollDurationMs(text: string): number {
+  const words = countWords(text)
+  return Math.max(ROLL_MIN_DURATION_MS, Math.round((words / ROLL_WORDS_PER_SEC) * 1000))
 }
 
 function measureSupersampledWidth(
@@ -951,6 +987,223 @@ function rasterizeProjectorMessage(
   return downsampleSupersampledGrid(rctx, cols, rows)
 }
 
+function wrapProjectorRollLines(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  fontSize: number,
+  font: FontSpec,
+  spacing: string
+): string[] {
+  const clean = normalizeUpper(rawText)
+  if (!clean) return []
+  const words = clean.split(' ')
+  const lines: string[] = []
+  let currentLine = ''
+
+  const pushLongWord = (word: string) => {
+    let remaining = word
+    while (remaining.length > 0) {
+      if (measureSupersampledWidth(ctx, remaining, font, fontSize, spacing) <= maxW) {
+        currentLine = remaining
+        return
+      }
+      let lo = 1
+      let hi = remaining.length
+      let best = 1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        const chunk = remaining.slice(0, mid)
+        if (measureSupersampledWidth(ctx, chunk, font, fontSize, spacing) <= maxW) {
+          best = mid
+          lo = mid + 1
+        } else {
+          hi = mid - 1
+        }
+      }
+      lines.push(remaining.slice(0, best))
+      remaining = remaining.slice(best)
+    }
+    currentLine = ''
+  }
+
+  for (const word of words) {
+    if (!currentLine) {
+      if (measureSupersampledWidth(ctx, word, font, fontSize, spacing) <= maxW) {
+        currentLine = word
+      } else {
+        pushLongWord(word)
+      }
+    } else {
+      const candidate = `${currentLine} ${word}`
+      if (measureSupersampledWidth(ctx, candidate, font, fontSize, spacing) <= maxW) {
+        currentLine = candidate
+      } else {
+        lines.push(currentLine)
+        currentLine = ''
+        if (measureSupersampledWidth(ctx, word, font, fontSize, spacing) <= maxW) {
+          currentLine = word
+        } else {
+          pushLongWord(word)
+        }
+      }
+    }
+  }
+  if (currentLine) lines.push(currentLine)
+  return lines
+}
+
+function copyRollWindow(
+  roll: RollData,
+  scrollRow: number,
+  cols: number,
+  rows: number,
+  target: Grid
+): void {
+  const safeRow = Math.max(0, Math.floor(scrollRow))
+  const availableRows = Math.max(0, Math.min(rows, roll.maskRows - safeRow))
+  if (availableRows > 0) {
+    const start = safeRow * cols
+    const end = start + availableRows * cols
+    target.set(roll.mask.subarray(start, end), 0)
+  }
+  if (availableRows < rows) {
+    target.fill(0, availableRows * cols)
+  }
+}
+
+function rasterizeProjectorRoll(
+  message: BoardMessage,
+  cols: number,
+  rows: number,
+  offCanvas: HTMLCanvasElement
+): { firstFrame: Grid; rollData: RollData | null } {
+  const probeW = cols * RASTER_SUPERSAMPLE
+  const probeH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== probeW) offCanvas.width = probeW
+  if (offCanvas.height !== probeH) offCanvas.height = probeH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) {
+    return { firstFrame: new Uint8Array(cols * rows), rollData: null }
+  }
+
+  const maxW = cols * 0.9
+  const maxH = rows * 0.8
+  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
+  const visibleLines = getProjectorMaxLines(maxH, PROJECTOR_MIN_CAP_DOTS)
+  const maxCapByBlockH = maxH / (visibleLines + (visibleLines - 1) * PROJECTOR_LINE_GAP_RATIO)
+  const maxCapByLineLimit =
+    rows * (visibleLines === 1 ? PROJECTOR_MAX_SINGLE_LINE_RATIO : PROJECTOR_MAX_MULTI_LINE_RATIO)
+  const targetRollCapH = Math.min(
+    maxCapByBlockH,
+    maxCapByLineLimit,
+    Math.max(PROJECTOR_MIN_CAP_DOTS, rows * 0.19)
+  )
+  const rollCapH = Math.max(Math.min(PROJECTOR_MIN_CAP_DOTS, maxH), targetRollCapH)
+  const rollFontSize = rollCapH / mainCapRatio
+
+  const lines = wrapProjectorRollLines(
+    rctx,
+    message.primary,
+    maxW,
+    rollFontSize,
+    BOARD_MAIN_FONT,
+    BOARD_HEADLINE_SPACING
+  )
+
+  if (lines.length <= 1) {
+    return {
+      firstFrame: rasterizeProjectorMessage(message, cols, rows, offCanvas),
+      rollData: null
+    }
+  }
+
+  const baseLineGap = rollCapH * PROJECTOR_LINE_GAP_RATIO
+  const visibleBlockH = visibleLines * rollCapH + (visibleLines - 1) * baseLineGap
+  const topMargin = Math.max(2, Math.floor((rows - visibleBlockH) / 2))
+  const basePitch = Math.ceil(rollCapH + baseLineGap)
+  const cleanEdgePitch = Math.ceil((rows - topMargin) / visibleLines)
+  const maxSafePitch =
+    visibleLines > 1
+      ? Math.floor((rows - topMargin - Math.ceil(rollCapH) - 1) / (visibleLines - 1))
+      : rows - topMargin
+  const linePitch = Math.max(
+    basePitch,
+    Math.min(cleanEdgePitch, Math.max(basePitch, maxSafePitch))
+  )
+
+  // If all wrapped lines already fit statically on screen (e.g. a single broken long word), render centered without scrolling
+  if (lines.length <= visibleLines) {
+    const blockH = lines.length * rollCapH + (lines.length - 1) * baseLineGap
+    const startY = (rows - blockH) / 2
+    rctx.imageSmoothingEnabled = true
+    rctx.fillStyle = '#000000'
+    rctx.fillRect(0, 0, probeW, probeH)
+    rctx.fillStyle = '#FFFFFF'
+    rctx.textAlign = 'center'
+    const cx = cols / 2
+    for (let i = 0; i < lines.length; i++) {
+      const cy = startY + i * (rollCapH + baseLineGap) + rollCapH / 2
+      drawSupersampledCenteredText(
+        rctx,
+        lines[i],
+        cx * RASTER_SUPERSAMPLE,
+        cy * RASTER_SUPERSAMPLE,
+        BOARD_MAIN_FONT,
+        rollFontSize * RASTER_SUPERSAMPLE,
+        BOARD_HEADLINE_SPACING
+      )
+    }
+    return { firstFrame: downsampleSupersampledGrid(rctx, cols, rows), rollData: null }
+  }
+
+  const maxAllowedMaskRows = Math.max(rows, Math.floor(ROLL_MAX_SUPERSAMPLED_HEIGHT / RASTER_SUPERSAMPLE))
+  const rawMaskRows = topMargin + (lines.length - 1) * linePitch + Math.ceil(rollCapH) + 4
+  const maskRows = Math.max(rows, Math.min(rawMaskRows, maxAllowedMaskRows))
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = maskRows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+  rctx.textAlign = 'center'
+
+  const cx = cols / 2
+  let lastRenderedLineIdx = 0
+  for (let i = 0; i < lines.length; i++) {
+    const lineTop = topMargin + i * linePitch
+    if (lineTop + rollCapH > maskRows) break
+    lastRenderedLineIdx = i
+    drawSupersampledCenteredText(
+      rctx,
+      lines[i],
+      cx * RASTER_SUPERSAMPLE,
+      (lineTop + rollCapH / 2) * RASTER_SUPERSAMPLE,
+      BOARD_MAIN_FONT,
+      rollFontSize * RASTER_SUPERSAMPLE,
+      BOARD_HEADLINE_SPACING
+    )
+  }
+
+  const mask = downsampleSupersampledGrid(rctx, cols, maskRows)
+  const maxScrollRow = Math.max(0, lastRenderedLineIdx * linePitch)
+  const rollData: RollData = {
+    sourceKey: message.sourceKey,
+    mask,
+    cols,
+    viewRows: rows,
+    maskRows,
+    maxScrollRow,
+    rollDurationMs: computeRollDurationMs(message.primary)
+  }
+  const firstFrame: Grid = new Uint8Array(cols * rows)
+  copyRollWindow(rollData, 0, cols, rows, firstFrame)
+  return { firstFrame, rollData: maxScrollRow > 0 ? rollData : null }
+}
+
 function rasterizeStripMessage(
   message: BoardMessage,
   cols: number,
@@ -1141,6 +1394,8 @@ function expandMessagesForGrid(
   variant: DotMatrixVariant,
   shape: DotMatrixShape,
   isCustom: boolean,
+  longTextMode: DotMatrixLongTextMode,
+  reducedMotion: boolean,
   offCanvas: HTMLCanvasElement
 ): BoardMessage[] {
   if (shape === 'strip') return rawMessages
@@ -1181,6 +1436,64 @@ function expandMessagesForGrid(
       }
 
       const availMainH = Math.max(PROJECTOR_MIN_CAP_DOTS, maxH - labelSpace)
+
+      if (longTextMode === 'roll' && !labelText) {
+        const clean = normalizeUpper(msg.primary)
+        const words = clean ? clean.split(' ') : []
+        const maxLines = getProjectorMaxLines(availMainH, PROJECTOR_MIN_CAP_DOTS)
+        const fitsSinglePage =
+          words.length === 0 ||
+          canFitProjectorWordsInLines(
+            rctx,
+            words,
+            maxW,
+            availMainH,
+            PROJECTOR_MIN_CAP_DOTS,
+            BOARD_MAIN_FONT,
+            BOARD_HEADLINE_SPACING,
+            mainCapRatio,
+            maxLines
+          )
+
+        if (fitsSinglePage) {
+          expanded.push(msg)
+          continue
+        }
+
+        if (!reducedMotion) {
+          expanded.push({
+            ...msg,
+            roll: true
+          })
+          continue
+        }
+
+        const pages = paginateProjectorText(
+          rctx,
+          msg.primary,
+          maxW,
+          availMainH,
+          PROJECTOR_MIN_CAP_DOTS,
+          BOARD_MAIN_FONT,
+          BOARD_HEADLINE_SPACING,
+          mainCapRatio
+        )
+        if (pages.length <= 1) {
+          expanded.push(msg)
+        } else {
+          pages.forEach((pageText, pageIdx) => {
+            expanded.push({
+              ...msg,
+              id: `${msg.id}::p${pageIdx}`,
+              primary: pageText,
+              ariaText: pageText,
+              holdMs: computeReadingHoldMs(pageText)
+            })
+          })
+        }
+        continue
+      }
+
       const pages = paginateProjectorText(
         rctx,
         msg.primary,
@@ -2297,6 +2610,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   variant = 'page',
   palette = 'page',
   shape = '16:9',
+  longTextMode = 'pages',
   loop = true,
   ariaLabel,
 }) => {
@@ -2336,6 +2650,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     variant,
     palette,
     shape,
+    longTextMode,
     loop,
     powerAnimation,
     exiting: false,
@@ -2353,11 +2668,17 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       | 'blank'
       | 'scanning'
       | 'hold'
+      | 'roll'
       | 'dissolve'
       | 'tick'
       | 'exit-crumble',
     phaseStartMs: 0,
     holdRemainingMs: safeHoldMs,
+    rollData: null as RollData | null,
+    rollStage: 'none' as 'none' | 'hold-start' | 'scrolling' | 'hold-end',
+    rollRow: 0,
+    rollElapsedMs: 0,
+    rollStageStartMs: 0,
     lastScanMs: 0,
     lastStaticMs: 0,
     fromGrid: new Uint8Array(0) as Grid,
@@ -2385,18 +2706,24 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
 
   useEffect(() => {
     const st = stateRef.current
-    const visualChanged = st.variant !== variant || st.palette !== palette || st.shape !== shape
+    const visualChanged =
+      st.variant !== variant ||
+      st.palette !== palette ||
+      st.shape !== shape ||
+      st.longTextMode !== longTextMode ||
+      (st.reducedMotion !== prefersReducedMotion && longTextMode === 'roll')
     st.holdMs = safeHoldMs
     st.variant = variant
     st.palette = palette
     st.shape = shape
+    st.longTextMode = longTextMode
     st.loop = loop
     st.powerAnimation = powerAnimation
     st.reducedMotion = prefersReducedMotion
     if (visualChanged) {
       engineRef.current?.onConfigChange()
     }
-  }, [safeHoldMs, variant, palette, shape, loop, powerAnimation, prefersReducedMotion])
+  }, [safeHoldMs, variant, palette, shape, longTextMode, loop, powerAnimation, prefersReducedMotion])
 
   useEffect(() => {
     const st = stateRef.current
@@ -2517,8 +2844,47 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         st.variant,
         st.shape,
         st.isCustomMessages,
+        st.longTextMode,
+        st.reducedMotion,
         rasterCanvas
       )
+    }
+
+    const getCurrentHoldMs = (): number => {
+      return st.displayMessages[st.currentIdx]?.holdMs ?? st.holdMs
+    }
+
+    const buildMessageTarget = (
+      msg: BoardMessage,
+      m: GridMetrics
+    ): { grid: Grid; rollData: RollData | null } => {
+      if (msg.roll && !st.reducedMotion && st.variant === 'projector' && st.shape !== 'strip') {
+        if (
+          st.rollData &&
+          st.rollData.sourceKey === msg.sourceKey &&
+          st.rollData.cols === m.cols &&
+          st.rollData.viewRows === m.rows
+        ) {
+          const firstFrame: Grid = new Uint8Array(m.cols * m.rows)
+          copyRollWindow(st.rollData, 0, m.cols, m.rows, firstFrame)
+          return { grid: firstFrame, rollData: st.rollData }
+        }
+        const built = rasterizeProjectorRoll(msg, m.cols, m.rows, rasterCanvas)
+        return { grid: built.firstFrame, rollData: built.rollData }
+      }
+      return {
+        grid: rasterizeMessage(
+          msg,
+          m.cols,
+          m.rows,
+          st.variant,
+          st.shape,
+          Boolean(m.isPhonePage),
+          rasterCanvas,
+          probeCanvas
+        ),
+        rollData: null
+      }
     }
 
     const drawGrid = (lit: Grid, tone: Tone) => {
@@ -2674,21 +3040,71 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       }, Math.max(50, ms))
     }
 
+    const startRollEndHold = (alreadyElapsedMs = 0) => {
+      clearHold()
+      stopRaf()
+      if (st.exiting || !st.rollData) return
+      st.mode = 'roll'
+      st.rollStage = 'hold-end'
+      st.rollElapsedMs = Math.max(0, alreadyElapsedMs)
+      if (!st.visible || !st.inView) {
+        st.rollStageStartMs = 0
+        return
+      }
+      st.rollStageStartMs = performance.now()
+      const remaining = Math.max(50, ROLL_END_HOLD_MS - st.rollElapsedMs)
+      st.holdTimer = window.setTimeout(() => {
+        st.holdTimer = null
+        if (st.exiting || st.mode !== 'roll' || !st.rollData) return
+        if (st.displayMessages.length > 1) {
+          advanceToNext()
+        } else if (st.loop && st.displayMessages.length === 1) {
+          startTransitionTo(0, 'dissolve')
+        }
+      }, remaining)
+    }
+
+    const startRollScrolling = (alreadyElapsedMs = 0) => {
+      clearHold()
+      if (st.exiting || !st.rollData) return
+      st.mode = 'roll'
+      st.rollStage = 'scrolling'
+      st.rollElapsedMs = Math.max(0, alreadyElapsedMs)
+      if (!st.visible || !st.inView) {
+        st.rollStageStartMs = 0
+        return
+      }
+      st.rollStageStartMs = performance.now()
+      startRaf()
+    }
+
+    const startRollStartHold = (alreadyElapsedMs = 0) => {
+      clearHold()
+      stopRaf()
+      if (st.exiting || !st.rollData) return
+      st.mode = 'roll'
+      st.rollStage = 'hold-start'
+      st.rollRow = 0
+      st.rollElapsedMs = Math.max(0, alreadyElapsedMs)
+      if (!st.visible || !st.inView) {
+        st.rollStageStartMs = 0
+        return
+      }
+      st.rollStageStartMs = performance.now()
+      const remaining = Math.max(50, ROLL_START_HOLD_MS - st.rollElapsedMs)
+      st.holdTimer = window.setTimeout(() => {
+        st.holdTimer = null
+        if (st.exiting || st.mode !== 'roll' || !st.rollData) return
+        startRollScrolling(0)
+      }, remaining)
+    }
+
     const startTransitionTo = (nextIdx: number, kind: 'dissolve' | 'tick', startAtIn = false) => {
       if (st.exiting) return
       const m = st.metrics
       const nextMsg = st.displayMessages[nextIdx]
       if (!m || !nextMsg || !st.fontsReady) return
-      const nextGrid = rasterizeMessage(
-        nextMsg,
-        m.cols,
-        m.rows,
-        st.variant,
-        st.shape,
-        Boolean(m.isPhonePage),
-        rasterCanvas,
-        probeCanvas
-      )
+      const { grid: nextGrid, rollData: nextRollData } = buildMessageTarget(nextMsg, m)
       st.currentIdx = nextIdx
       st.currentId = nextMsg.id
       st.currentSourceKey = nextMsg.sourceKey
@@ -2699,19 +3115,24 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       setLiveText(nextMsg.ariaText)
       if (st.reducedMotion) {
         stopRaf()
+        clearHold()
         ensureBuffers(m.cols * m.rows)
+        st.rollData = null
+        st.rollStage = 'none'
+        st.rollRow = 0
+        st.rollElapsedMs = 0
         st.toGrid = nextGrid
         st.frameBuf.set(nextGrid)
         st.toTone = nextMsg.tone
         st.mode = 'hold'
         drawGrid(st.toGrid, st.toTone)
-        scheduleHold(st.holdMs)
+        scheduleHold(nextMsg.holdMs ?? st.holdMs)
         return
       }
       clearHold()
       ensureBuffers(m.cols * m.rows)
       st.fromGrid =
-        st.mode === 'dissolve' && st.frameBuf.length === nextGrid.length
+        (st.mode === 'dissolve' || st.mode === 'roll') && st.frameBuf.length === nextGrid.length
           ? new Uint8Array(st.frameBuf)
           : st.toGrid.length === nextGrid.length
             ? new Uint8Array(st.toGrid)
@@ -2719,6 +3140,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       st.fromTone = st.toTone
       st.toGrid = nextGrid
       st.toTone = nextMsg.tone
+      st.rollData = nextRollData
+      st.rollStage = 'none'
+      st.rollRow = 0
+      st.rollElapsedMs = 0
       for (let r = 0; r < m.rows; r++) {
         for (let c = 0; c < m.cols; c++) {
           const i = r * m.cols + c
@@ -2814,14 +3239,39 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         st.rafId = window.requestAnimationFrame(renderFrame)
         return
       }
+      if (st.mode === 'roll') {
+        const roll = st.rollData
+        if (!roll || st.rollStage !== 'scrolling') return
+        const totalElapsed = st.rollElapsedMs + Math.max(0, now - st.rollStageStartMs)
+        const progress = Math.min(1, totalElapsed / Math.max(1, roll.rollDurationMs))
+        const nextRow =
+          progress >= 1
+            ? roll.maxScrollRow
+            : Math.min(roll.maxScrollRow, Math.floor(progress * roll.maxScrollRow + 1e-6))
+        if (nextRow !== st.rollRow) {
+          st.rollRow = nextRow
+          copyRollWindow(roll, nextRow, st.metrics.cols, st.metrics.rows, frame)
+          drawGrid(frame, st.toTone)
+        }
+        if (progress >= 1) {
+          startRollEndHold(0)
+          return
+        }
+        st.rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
       if (st.mode === 'dissolve') {
         if (elapsed >= TOTAL_DISSOLVE_MS) {
-          st.mode = 'hold'
           st.interruptedMidTransition = false
           // Final explicit snap: set every dot strictly to target mask (0 or 1)
           for (let i = 0; i < total; i++) frame[i] = st.toGrid[i] ? 1 : 0
           drawGrid(frame, st.toTone)
-          scheduleHold(st.holdMs)
+          if (st.rollData && !st.reducedMotion) {
+            startRollStartHold(0)
+            return
+          }
+          st.mode = 'hold'
+          scheduleHold(getCurrentHoldMs())
           return
         }
         frame.fill(0)
@@ -2873,47 +3323,91 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         st.currentKind = msg.kind
         st.currentLabel = msg.label ?? ''
         st.currentPrimary = msg.primary
-        st.toGrid = rasterizeMessage(
-          msg,
-          m.cols,
-          m.rows,
-          st.variant,
-          st.shape,
-          Boolean(m.isPhonePage),
-          rasterCanvas,
-          probeCanvas
-        )
+        const built = buildMessageTarget(msg, m)
+        st.toGrid = built.grid
+        st.rollData = built.rollData
+        st.rollStage = 'none'
+        st.rollRow = 0
+        st.rollElapsedMs = 0
         st.toTone = msg.tone
         setLiveText(msg.ariaText)
       }
       if (st.toGrid.length === total) {
         for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
-        st.mode = 'hold'
         drawGrid(st.frameBuf, st.toTone)
+        if (st.rollData && !st.reducedMotion) {
+          startRollStartHold(0)
+          return
+        }
+        st.mode = 'hold'
         if (st.visible && st.inView) {
-          scheduleHold(st.holdMs)
+          scheduleHold(getCurrentHoldMs())
         }
       }
     }
 
     const syncSizeAndDraw = () => {
-      // Cancel any active dissolve/tick frame loop before resizing and snapping to the rebuilt target mask
-      const wasInTransition = st.mode === 'dissolve' || st.mode === 'tick'
-      if (!st.exiting) {
-        stopRaf()
-        clearHold()
-      }
+      // Snapshot active roll progress before resizing so fullscreen/window resizes continue smoothly without jumping
+      const now = performance.now()
+      const prevMetrics = st.metrics
+      const wasRolling = st.mode === 'roll' && st.rollData !== null
+      const prevRollSourceKey = st.rollData?.sourceKey ?? ''
+      const prevRollStage = st.rollStage
+      const prevRollElapsed = wasRolling
+        ? st.rollElapsedMs +
+          (st.rollStageStartMs > 0 && st.visible && st.inView
+            ? Math.max(0, now - st.rollStageStartMs)
+            : 0)
+        : 0
+      const prevRollProgress =
+        wasRolling && st.rollData && prevRollStage === 'scrolling'
+          ? Math.min(1, prevRollElapsed / Math.max(1, st.rollData.rollDurationMs))
+          : prevRollStage === 'hold-end'
+            ? 1
+            : 0
+
       // Prefer untransformed layout dimensions so scaleY power-on/off never triggers bogus resizes
       const rawW = container.clientWidth || container.getBoundingClientRect().width
       const rawH = container.clientHeight || container.getBoundingClientRect().height
+      const wasInTransition = st.mode === 'dissolve' || st.mode === 'tick'
       if (rawW < 10 || rawH < 10) {
+        if (!st.exiting) {
+          stopRaf()
+          clearHold()
+        }
         if (wasInTransition) st.interruptedMidTransition = true
         return
       }
+
+      const nextMetrics = computeGridMetrics(Math.round(rawW), Math.round(rawH), st.variant, st.shape)
+
+      // Skip redundant rebuild if an active roll already matches the exact grid dimensions and config
+      if (
+        wasRolling &&
+        !st.exiting &&
+        st.fontsReady &&
+        prevMetrics &&
+        prevMetrics.width === nextMetrics.width &&
+        prevMetrics.height === nextMetrics.height &&
+        prevMetrics.dpr === nextMetrics.dpr &&
+        prevMetrics.cols === nextMetrics.cols &&
+        prevMetrics.rows === nextMetrics.rows &&
+        st.rollData &&
+        st.rollData.cols === nextMetrics.cols &&
+        st.rollData.viewRows === nextMetrics.rows &&
+        !st.reducedMotion &&
+        st.longTextMode === 'roll'
+      ) {
+        return
+      }
+
+      // Cancel any active dissolve/tick/roll frame loop before resizing and snapping to the rebuilt target mask
       if (!st.exiting) {
+        stopRaf()
+        clearHold()
         st.interruptedMidTransition = false
       }
-      const m = computeGridMetrics(Math.round(rawW), Math.round(rawH), st.variant, st.shape)
+      const m = nextMetrics
       st.metrics = m
       canvas.width = Math.round(m.width * m.dpr)
       canvas.height = Math.round(m.height * m.dpr)
@@ -2935,6 +3429,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       }
 
       if (!st.fontsReady || st.isLoading || st.displayMessages.length === 0) {
+        st.rollData = null
+        st.rollStage = 'none'
+        st.rollRow = 0
+        st.rollElapsedMs = 0
         if (st.powerAnimation) {
           st.mode = 'blank'
           st.frameBuf.fill(0)
@@ -2956,22 +3454,53 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       st.currentKind = msg.kind
       st.currentLabel = msg.label ?? ''
       st.currentPrimary = msg.primary
-      st.toGrid = rasterizeMessage(
-        msg,
-        m.cols,
-        m.rows,
-        st.variant,
-        st.shape,
-        Boolean(m.isPhonePage),
-        rasterCanvas,
-        probeCanvas
-      )
+      const built = buildMessageTarget(msg, m)
+      st.toGrid = built.grid
+      st.rollData = built.rollData
       st.toTone = msg.tone
+      setLiveText(msg.ariaText)
+
+      if (built.rollData && !st.reducedMotion) {
+        const sameRollingMessage = wasRolling && prevRollSourceKey === msg.sourceKey
+        if (sameRollingMessage && prevRollStage === 'scrolling') {
+          const restoredRow = Math.min(
+            built.rollData.maxScrollRow,
+            Math.round(prevRollProgress * built.rollData.maxScrollRow)
+          )
+          st.rollRow = restoredRow
+          copyRollWindow(built.rollData, restoredRow, m.cols, m.rows, st.frameBuf)
+          drawGrid(st.frameBuf, st.toTone)
+          startRollScrolling(prevRollProgress * built.rollData.rollDurationMs)
+          return
+        }
+        if (sameRollingMessage && prevRollStage === 'hold-end') {
+          st.rollRow = built.rollData.maxScrollRow
+          copyRollWindow(built.rollData, st.rollRow, m.cols, m.rows, st.frameBuf)
+          drawGrid(st.frameBuf, st.toTone)
+          startRollEndHold(prevRollElapsed)
+          return
+        }
+        if (sameRollingMessage && prevRollStage === 'hold-start') {
+          st.rollRow = 0
+          for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
+          drawGrid(st.frameBuf, st.toTone)
+          startRollStartHold(prevRollElapsed)
+          return
+        }
+        st.rollRow = 0
+        for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
+        drawGrid(st.frameBuf, st.toTone)
+        startRollStartHold(0)
+        return
+      }
+
+      st.rollStage = 'none'
+      st.rollRow = 0
+      st.rollElapsedMs = 0
       for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
       st.mode = 'hold'
-      setLiveText(msg.ariaText)
       drawGrid(st.frameBuf, st.toTone)
-      scheduleHold(st.holdMs)
+      scheduleHold(msg.holdMs ?? st.holdMs)
     }
 
     engineRef.current = {
@@ -2992,12 +3521,14 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
           return
         }
         st.fromGrid =
-          st.mode === 'dissolve' && st.frameBuf.length === total
+          (st.mode === 'dissolve' || st.mode === 'roll') && st.frameBuf.length === total
             ? new Uint8Array(st.frameBuf)
             : st.toGrid.length === total
               ? new Uint8Array(st.toGrid)
               : new Uint8Array(total)
         st.fromTone = st.toTone
+        st.rollData = null
+        st.rollStage = 'none'
         for (let i = 0; i < total; i++) {
           st.delayOut[i] = Math.random() * EXIT_CRUMBLE_MS
         }
@@ -3017,6 +3548,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
           return
         }
         if (st.isLoading || st.displayMessages.length === 0) {
+          st.rollData = null
+          st.rollStage = 'none'
+          st.rollRow = 0
+          st.rollElapsedMs = 0
           if (st.powerAnimation) {
             clearHold()
             stopRaf()
@@ -3046,7 +3581,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
               if (st.displayMessages.length <= 1) {
                 clearHold()
               } else if (st.holdTimer === null) {
-                scheduleHold(st.holdMs)
+                scheduleHold(matched.holdMs ?? st.holdMs)
               }
             }
             return
@@ -3066,7 +3601,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
             }
           }
 
-          // Otherwise (new/edited/cleared broadcast or switched message set): dissolve within ~750ms and restart from page 1
+          // Otherwise (new/edited/cleared broadcast or switched message set): dissolve within ~750ms and restart from page 1 / top
           startTransitionTo(0, 'dissolve')
           return
         }
@@ -3092,6 +3627,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       if (st.mode === 'hold' && st.holdTimer !== null) {
         st.holdRemainingMs = Math.max(200, st.holdRemainingMs - (performance.now() - st.phaseStartMs))
       }
+      if (st.mode === 'roll' && st.rollData && st.rollStageStartMs > 0) {
+        st.rollElapsedMs += Math.max(0, performance.now() - st.rollStageStartMs)
+        st.rollStageStartMs = 0
+      }
       clearHold()
     }
     const resumeAll = () => {
@@ -3099,6 +3638,16 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       if (st.interruptedMidTransition || st.mode === 'dissolve' || st.mode === 'tick') {
         // Rebuild target mask and snap cleanly so no dots remain in a half-dissolved state
         snapToCurrentTarget(true)
+        return
+      }
+      if (st.mode === 'roll' && st.rollData) {
+        if (st.rollStage === 'hold-start') {
+          startRollStartHold(st.rollElapsedMs)
+        } else if (st.rollStage === 'scrolling') {
+          startRollScrolling(st.rollElapsedMs)
+        } else if (st.rollStage === 'hold-end') {
+          startRollEndHold(st.rollElapsedMs)
+        }
         return
       }
       if (st.mode === 'hold') scheduleHold(st.holdRemainingMs)
@@ -3141,6 +3690,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
 
     const onMotion = () => {
       st.reducedMotion = Boolean(motionQuery?.matches)
+      if (st.longTextMode === 'roll') {
+        syncSizeAndDraw()
+        return
+      }
       if (st.reducedMotion) {
         stopRaf()
         if (st.mode === 'dissolve' || st.mode === 'tick') {

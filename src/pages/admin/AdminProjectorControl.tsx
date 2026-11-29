@@ -10,6 +10,7 @@ import {
   Stop,
   Television,
   User,
+  UsersThree,
   Warning
 } from '@phosphor-icons/react'
 import type {
@@ -56,6 +57,7 @@ import {
   revokeProjectorImageUrl,
   sendProjectorImageAuto
 } from '../../lib/data/projectorImage'
+import { getCreditsPeople } from '../../lib/data/credits'
 import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
 import {
   clampProjectorIdleStyle,
@@ -388,6 +390,24 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
         }
       }
     })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const [creditsCount, setCreditsCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    getCreditsPeople()
+      .then((rows) => {
+        if (!cancelled) {
+          setCreditsCount(rows.length)
+        }
+      })
+      .catch(() => {
+        // Omit count silently if unavailable
+      })
     return () => {
       cancelled = true
     }
@@ -1182,6 +1202,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
   const isIdleLive = projectorState.mode === PROJECTOR_MODES.IDLE
   const isSummaryLive = projectorState.mode === PROJECTOR_MODES.SUMMARY
+  const isCreditsLive = projectorState.mode === PROJECTOR_MODES.CREDITS
 
   const isCard2Live =
     projectorState.mode === PROJECTOR_MODES.TEAMS ||
@@ -1366,13 +1387,30 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
         {/* Broadcast Message Well */}
         <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="idle-broadcast-message-input" className={ADMIN_LABEL}>
-              Broadcast Announcement
-            </label>
-            <span className="text-xs font-mono text-muted tabular-nums">
-              {broadcastInput.length}/200
-            </span>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="idle-broadcast-message-input" className={ADMIN_LABEL}>
+                Broadcast Announcement
+              </label>
+              <div className="flex items-center gap-2 shrink-0">
+                {idleStyle === 'board' && broadcastInput.trim().length > 110 && (
+                  <span
+                    title="Estimate based on character length"
+                    className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-[11px] font-mono"
+                  >
+                    Will scroll (est.)
+                  </span>
+                )}
+                <span className="text-xs font-mono text-muted tabular-nums">
+                  {broadcastInput.length}/200
+                </span>
+              </div>
+            </div>
+            {idleStyle === 'board' && (
+              <p className="text-xs text-muted">
+                Long messages scroll automatically on the Dot Board.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -1603,133 +1641,221 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
         </div>
       </section>
 
-      {/* Module 1B: Summary Screen (Dot Board) */}
-      <section
-        className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
-          isSummaryLive ? 'border-accent-bright' : 'border-border'
-        }`}
-      >
-        <div className={ADMIN_CARD_HEADER}>
-          <div className="flex items-start gap-3.5 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
-                isSummaryLive
-                  ? 'bg-accent text-on-accent border-accent'
-                  : 'bg-surface-2 text-muted border-border'
-              }`}
-            >
-              <ChartBar size={20} weight="regular" />
-            </div>
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                <h2 className={ADMIN_CARD_TITLE}>Summary Screen</h2>
-                {isSummaryLive && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
-                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
-                    <span>Live on stage</span>
-                  </span>
+      {/* Two-Column Modules: Summary Screen + Credits */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        {/* Module 1B: Summary Screen (Dot Board) */}
+        <section
+          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+            isSummaryLive ? 'border-accent-bright' : 'border-border'
+          }`}
+        >
+          <div className={ADMIN_CARD_HEADER}>
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
+                  isSummaryLive
+                    ? 'bg-accent text-on-accent border-accent'
+                    : 'bg-surface-2 text-muted border-border'
+                }`}
+              >
+                <ChartBar size={20} weight="regular" />
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                  <h2 className={ADMIN_CARD_TITLE}>Summary Screen</h2>
+                  {isSummaryLive && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                      <span>Live on stage</span>
+                    </span>
+                  )}
+                </div>
+                {isSummaryLive ? (
+                  <p className="text-xs font-mono text-muted">
+                    Summary Dot Board is live on the projector · Rotating every {summarySeconds}s
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board.
+                  </p>
                 )}
               </div>
-              {isSummaryLive ? (
-                <p className="text-xs font-mono text-muted">
-                  Summary Dot Board is live on the projector · Rotating every {summarySeconds}s
-                </p>
-              ) : (
-                <p className="text-xs text-muted">
-                  Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board.
-                </p>
-              )}
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
-            {isSummaryLive && (
+            <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
+              {isSummaryLive && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  leftIcon={Stop}
+                  disabled={isUpdating || !activeSeason}
+                  onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
+                  className="rounded-full px-5"
+                >
+                  Return to Idle
+                </Button>
+              )}
               <Button
                 type="button"
-                variant="secondary"
+                variant={isSummaryLive ? 'secondary' : 'primary'}
                 size="md"
-                leftIcon={Stop}
-                disabled={isUpdating || !activeSeason}
-                onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
+                disabled={isUpdating || isSummaryLive || !activeSeason}
+                onClick={() =>
+                  executeOrConfirm('Summary Screen', () =>
+                    performSwitchScene(PROJECTOR_MODES.SUMMARY)
+                  )
+                }
                 className="rounded-full px-5"
               >
-                Return to Idle
+                Show summary on projector
               </Button>
-            )}
-            <Button
-              type="button"
-              variant={isSummaryLive ? 'secondary' : 'primary'}
-              size="md"
-              disabled={isUpdating || isSummaryLive || !activeSeason}
-              onClick={() =>
-                executeOrConfirm('Summary Screen', () =>
-                  performSwitchScene(PROJECTOR_MODES.SUMMARY)
-                )
-              }
-              className="rounded-full px-5"
-            >
-              Show summary on projector
-            </Button>
+            </div>
           </div>
-        </div>
 
-        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-2.5`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <label htmlFor="summary-seconds-input" className={`${ADMIN_LABEL} block`}>
-                Seconds per message
-              </label>
-              <p className="text-xs text-muted">
-                {SUMMARY_SECONDS_RANGE.min} to {SUMMARY_SECONDS_RANGE.max} seconds (default{' '}
-                {SUMMARY_SECONDS_RANGE.defaultValue}). Takes effect within about 30 seconds.
-              </p>
+          <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-2.5`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <label htmlFor="summary-seconds-input" className={`${ADMIN_LABEL} block`}>
+                  Seconds per message
+                </label>
+                <p className="text-xs text-muted">
+                  {SUMMARY_SECONDS_RANGE.min} to {SUMMARY_SECONDS_RANGE.max} seconds (default{' '}
+                  {SUMMARY_SECONDS_RANGE.defaultValue}). Takes effect within about 30 seconds.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  id="summary-seconds-input"
+                  type="number"
+                  inputMode="numeric"
+                  min={SUMMARY_SECONDS_RANGE.min}
+                  max={SUMMARY_SECONDS_RANGE.max}
+                  step={1}
+                  value={summarySecondsInput}
+                  disabled={isBoardSettingBusy}
+                  onChange={(e) => {
+                    setSummarySecondsInput(e.target.value)
+                    if (summarySecondsError) setSummarySecondsError(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void handleSaveSummarySeconds()
+                    }
+                  }}
+                  className={`${ADMIN_INPUT} w-24 text-center font-mono tabular-nums bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  isLoading={isSummarySecondsSaving}
+                  disabled={
+                    isBoardSettingBusy ||
+                    summarySecondsInput.trim() === String(summarySeconds)
+                  }
+                  onClick={() => void handleSaveSummarySeconds()}
+                  className="rounded-full px-4"
+                >
+                  Save
+                </Button>
+              </div>
+            </div>
+            {summarySecondsError && (
+              <div role="alert" className="text-xs font-mono text-error">
+                {summarySecondsError}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Module 1C: Credits Screen */}
+        <section
+          className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+            isCreditsLive ? 'border-accent-bright' : 'border-border'
+          }`}
+        >
+          <div className={ADMIN_CARD_HEADER}>
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
+                  isCreditsLive
+                    ? 'bg-accent text-on-accent border-accent'
+                    : 'bg-surface-2 text-muted border-border'
+                }`}
+              >
+                <UsersThree size={20} weight="regular" />
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                  <h2 className={ADMIN_CARD_TITLE}>Credits</h2>
+                  {isCreditsLive && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                      <span>Live on stage</span>
+                    </span>
+                  )}
+                </div>
+                {isCreditsLive ? (
+                  <p className="text-xs font-mono text-muted">
+                    Credits roll is live on the projector
+                    {creditsCount !== null
+                      ? ` · ${creditsCount} ${creditsCount === 1 ? 'person' : 'people'}`
+                      : ''}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    Full-screen cinematic credits roll on the projector.
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                id="summary-seconds-input"
-                type="number"
-                inputMode="numeric"
-                min={SUMMARY_SECONDS_RANGE.min}
-                max={SUMMARY_SECONDS_RANGE.max}
-                step={1}
-                value={summarySecondsInput}
-                disabled={isBoardSettingBusy}
-                onChange={(e) => {
-                  setSummarySecondsInput(e.target.value)
-                  if (summarySecondsError) setSummarySecondsError(null)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    void handleSaveSummarySeconds()
-                  }
-                }}
-                className={`${ADMIN_INPUT} w-24 text-center font-mono tabular-nums bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
-              />
+            <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
+              {isCreditsLive && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  leftIcon={Stop}
+                  disabled={isUpdating || !activeSeason}
+                  onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
+                  className="rounded-full px-5"
+                >
+                  Return to Idle
+                </Button>
+              )}
               <Button
                 type="button"
-                variant="secondary"
+                variant={isCreditsLive ? 'secondary' : 'primary'}
                 size="md"
-                isLoading={isSummarySecondsSaving}
-                disabled={
-                  isBoardSettingBusy ||
-                  summarySecondsInput.trim() === String(summarySeconds)
+                disabled={isUpdating || isCreditsLive || !activeSeason}
+                onClick={() =>
+                  executeOrConfirm('Credits Screen', () =>
+                    performSwitchScene(PROJECTOR_MODES.CREDITS)
+                  )
                 }
-                onClick={() => void handleSaveSummarySeconds()}
-                className="rounded-full px-4"
+                className="rounded-full px-5"
               >
-                Save
+                Show credits on projector
               </Button>
             </div>
           </div>
-          {summarySecondsError && (
-            <div role="alert" className="text-xs font-mono text-error">
-              {summarySecondsError}
-            </div>
-          )}
-        </div>
-      </section>
+
+          <div className={`${ADMIN_WELL} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
+            <p className="text-xs text-muted">
+              Rolls through everyone in the credits list. Manage the list in Setup.
+            </p>
+            {creditsCount !== null && (
+              <span className="text-xs font-mono text-text tabular-nums shrink-0">
+                {creditsCount} {creditsCount === 1 ? 'person' : 'people'}
+              </span>
+            )}
+          </div>
+        </section>
+      </div>
 
       {/* Two-Column Modules: Teams & Purses + Player Spotlight */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">

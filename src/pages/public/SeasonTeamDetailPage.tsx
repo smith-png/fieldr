@@ -4,36 +4,29 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowsClockwise,
-  Check,
   CircleNotch,
-  MagnifyingGlass,
-  Megaphone,
   Minus,
-  PencilSimple,
   Plus,
   ShareNetwork,
   ShieldCheck,
   SignOut,
-  Star,
-  Users,
-  X
+  Users
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { NavigationMenu } from '../../components/layout/NavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
+import { OwnerAnnouncementStrip } from '../../components/public/OwnerAnnouncementStrip'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
   PUBLIC_BTN_SECONDARY,
   PUBLIC_CARD,
-  PUBLIC_COUNT_PILL,
   PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN_MEDIUM,
   PUBLIC_META_ROW,
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE,
-  PUBLIC_PILL_BAR,
   PUBLIC_SECTION_HEADER,
   PUBLIC_SECTION_TITLE,
   PUBLIC_WELL
@@ -72,19 +65,6 @@ function getTeamCacheKey(seasonId?: string, teamId?: string): string {
   return `${seasonId || ''}::${teamId || ''}`
 }
 
-interface OwnerShortlistRow {
-  id: string
-  player_id: string
-  note: string | null
-  created_at: string
-  updated_at: string
-}
-
-interface OwnerPlayerMeta {
-  base_points: number | null
-  status: string | null
-}
-
 interface OwnerAnnouncementRow {
   id: string
   season_id: string
@@ -93,18 +73,7 @@ interface OwnerAnnouncementRow {
   created_at: string
 }
 
-const SHORTLIST_NOTE_MAX = 140
 const ANNOUNCEMENT_REALTIME_DEBOUNCE_MS = 250
-
-function formatShortTime(isoString?: string | null): string {
-  if (!isoString) return ''
-  const date = new Date(isoString)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit'
-  })
-}
 
 function getCachedTeamDetail(
   seasonId?: string,
@@ -174,26 +143,12 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const [ownerMaxSquadSize, setOwnerMaxSquadSize] = useState<number | null>(null)
   const [ownerMinAvailableBase, setOwnerMinAvailableBase] = useState<number | null>(null)
   const [ownerPublicBaseById, setOwnerPublicBaseById] = useState<Record<string, number> | null>(null)
-  const [ownerPlayerMetaById, setOwnerPlayerMetaById] = useState<Record<string, OwnerPlayerMeta>>({})
   const [customTargetSquadSize, setCustomTargetSquadSize] = useState<number | null>(null)
-  const [failedBoughtPhotoUrls, setFailedBoughtPhotoUrls] = useState<Record<string, true>>({})
   const [isSharingPublic, setIsSharingPublic] = useState<boolean>(false)
   const [isSharingOwner, setIsSharingOwner] = useState<boolean>(false)
 
-  // Owner Shortlist State (private per owner)
-  const [shortlistRows, setShortlistRows] = useState<OwnerShortlistRow[]>([])
-  const [isLoadingShortlist, setIsLoadingShortlist] = useState<boolean>(false)
-  const [isShortlistPickerOpen, setIsShortlistPickerOpen] = useState<boolean>(false)
-  const [shortlistSearch, setShortlistSearch] = useState<string>('')
-  const [shortlistScope, setShortlistScope] = useState<'team_sport' | 'all'>('team_sport')
-  const [editingNoteRowId, setEditingNoteRowId] = useState<string | null>(null)
-  const [editingNoteValue, setEditingNoteValue] = useState<string>('')
-  const [shortlistBusyKey, setShortlistBusyKey] = useState<string | null>(null)
-
   // Owner Announcements State (Owner Panel only)
   const [latestAnnouncement, setLatestAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
-  const [dismissedAnnouncementId, setDismissedAnnouncementId] = useState<string | null>(null)
-  const dismissedAnnouncementIdRef = useRef<string | null>(null)
   const hasLoadedAnnouncementRef = useRef<boolean>(false)
   const seenAnnouncementIdsRef = useRef<Set<string>>(new Set())
   const announcementReqIdRef = useRef<number>(0)
@@ -201,23 +156,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const isOwnerPanelActive = Boolean(
     supabase && user?.role === 'owner' && ownerOverview && id
   )
-
-  useEffect(() => {
-    if (!id || typeof window === 'undefined') {
-      setDismissedAnnouncementId(null)
-      dismissedAnnouncementIdRef.current = null
-      return
-    }
-    try {
-      const saved = window.localStorage.getItem(`fieldr_owner_dismissed_announcement_${id}`)
-      const clean = saved && saved.trim() ? saved.trim() : null
-      setDismissedAnnouncementId(clean)
-      dismissedAnnouncementIdRef.current = clean
-    } catch {
-      setDismissedAnnouncementId(null)
-      dismissedAnnouncementIdRef.current = null
-    }
-  }, [id])
 
   useEffect(() => {
     if (!teamId || typeof window === 'undefined') {
@@ -251,127 +189,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
     }
   }
 
-  const fetchOwnerShortlist = useCallback(async () => {
-    if (!supabase || !user || user.role !== 'owner' || !id) {
-      setShortlistRows([])
-      return
-    }
-    setIsLoadingShortlist(true)
-    try {
-      const { data, error } = await supabase
-        .from('owner_shortlist')
-        .select('id, player_id, note, created_at, updated_at')
-        .eq('season_id', id)
-        .eq('owner_user_id', user.id)
-        .order('created_at', { ascending: false })
-
-      if (error) {
-        logError('Failed to load owner shortlist:', error.message)
-        return
-      }
-      setShortlistRows((data as OwnerShortlistRow[]) || [])
-    } catch (err) {
-      logError('Failed to load owner shortlist:', err)
-    } finally {
-      setIsLoadingShortlist(false)
-    }
-  }, [id, user])
-
-  const handleToggleShortlist = async (playerId: string) => {
-    if (!supabase || !user || user.role !== 'owner' || !id || shortlistBusyKey) return
-
-    const existing = shortlistRows.find((r) => r.player_id === playerId)
-    setShortlistBusyKey(playerId)
-    try {
-      if (existing) {
-        const { error } = await supabase
-          .from('owner_shortlist')
-          .delete()
-          .eq('id', existing.id)
-          .eq('owner_user_id', user.id)
-
-        if (error) {
-          toast.error(error.message || 'Could not remove player from shortlist.')
-          return
-        }
-
-        setShortlistRows((prev) => prev.filter((r) => r.id !== existing.id))
-        if (editingNoteRowId === existing.id) {
-          setEditingNoteRowId(null)
-          setEditingNoteValue('')
-        }
-      } else {
-        const nowIso = new Date().toISOString()
-        const { data, error } = await supabase
-          .from('owner_shortlist')
-          .upsert(
-            {
-              owner_user_id: user.id,
-              season_id: id,
-              player_id: playerId,
-              note: null,
-              updated_at: nowIso
-            },
-            { onConflict: 'owner_user_id,season_id,player_id' }
-          )
-          .select('id, player_id, note, created_at, updated_at')
-          .single()
-
-        if (error || !data) {
-          toast.error(error?.message || 'Could not add player to shortlist.')
-          return
-        }
-
-        const inserted = data as OwnerShortlistRow
-        setShortlistRows((prev) => [
-          inserted,
-          ...prev.filter((r) => r.player_id !== inserted.player_id)
-        ])
-      }
-    } catch (err) {
-      logError('Failed to update shortlist:', err)
-      toast.error('Could not update shortlist.')
-    } finally {
-      setShortlistBusyKey(null)
-    }
-  }
-
-  const handleSaveShortlistNote = async (rowId: string) => {
-    if (!supabase || !user || user.role !== 'owner' || shortlistBusyKey) return
-
-    const trimmed = editingNoteValue.trim().slice(0, SHORTLIST_NOTE_MAX)
-    const nextNote = trimmed.length > 0 ? trimmed : null
-
-    setShortlistBusyKey(rowId)
-    try {
-      const { data, error } = await supabase
-        .from('owner_shortlist')
-        .update({
-          note: nextNote,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', rowId)
-        .eq('owner_user_id', user.id)
-        .select('id, player_id, note, created_at, updated_at')
-        .single()
-
-      if (error || !data) {
-        toast.error(error?.message || 'Could not save shortlist note.')
-        return
-      }
-
-      const updated = data as OwnerShortlistRow
-      setShortlistRows((prev) => prev.map((r) => (r.id === rowId ? updated : r)))
-      setEditingNoteRowId(null)
-      setEditingNoteValue('')
-    } catch (err) {
-      logError('Failed to save shortlist note:', err)
-      toast.error('Could not save shortlist note.')
-    } finally {
-      setShortlistBusyKey(null)
-    }
-  }
-
   const fetchLatestAnnouncement = useCallback(
     async (options?: { notifyIfNew?: boolean }) => {
       if (!supabase || !id || !user || user.role !== 'owner') return
@@ -397,12 +214,10 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
         if (next) {
           const alreadySeen = seenAnnouncementIdsRef.current.has(next.id)
-          const isDismissed = next.id === dismissedAnnouncementIdRef.current
           if (
             hasLoadedAnnouncementRef.current &&
             options?.notifyIfNew &&
-            !alreadySeen &&
-            !isDismissed
+            !alreadySeen
           ) {
             seenAnnouncementIdsRef.current.add(next.id)
             toast.toast(`Announcement: ${next.message}`, 'info')
@@ -418,33 +233,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
     [id, user, toast]
   )
 
-  const handleDismissAnnouncement = (announcementId: string) => {
-    setDismissedAnnouncementId(announcementId)
-    dismissedAnnouncementIdRef.current = announcementId
-    seenAnnouncementIdsRef.current.add(announcementId)
-    if (id && typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(
-          `fieldr_owner_dismissed_announcement_${id}`,
-          announcementId
-        )
-      } catch {
-        // Ignore storage access errors
-      }
-    }
-  }
-
-  useEffect(() => {
-    if (!isOwnerPanelActive) {
-      setShortlistRows([])
-      setIsShortlistPickerOpen(false)
-      setEditingNoteRowId(null)
-      setEditingNoteValue('')
-      return
-    }
-    void fetchOwnerShortlist()
-  }, [isOwnerPanelActive, fetchOwnerShortlist])
-
   useEffect(() => {
     if (!isOwnerPanelActive || !supabase || !id) {
       setLatestAnnouncement(null)
@@ -454,9 +242,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
     }
 
     hasLoadedAnnouncementRef.current = false
-    seenAnnouncementIdsRef.current = new Set(
-      dismissedAnnouncementIdRef.current ? [dismissedAnnouncementIdRef.current] : []
-    )
+    seenAnnouncementIdsRef.current = new Set()
 
     void fetchLatestAnnouncement({ notifyIfNew: false })
 
@@ -526,7 +312,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setOwnerMaxSquadSize(null)
       setOwnerMinAvailableBase(null)
       setOwnerPublicBaseById(null)
-      setOwnerPlayerMetaById({})
       return
     }
     try {
@@ -581,7 +366,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
         if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
 
         if (!seasonPlayerErr && Array.isArray(seasonPlayerRows)) {
-          const metaMap: Record<string, OwnerPlayerMeta> = {}
           const availableBases: number[] = []
           for (const row of seasonPlayerRows as Array<{
             id?: string
@@ -599,15 +383,10 @@ export const SeasonTeamDetailPage: React.FC = () => {
               typeof row.status === 'string' && row.status.trim()
                 ? row.status.trim().toLowerCase()
                 : null
-            metaMap[String(row.id)] = {
-              base_points: parsedBase,
-              status: statusStr
-            }
             if (statusStr === 'available' && parsedBase !== null) {
               availableBases.push(parsedBase)
             }
           }
-          setOwnerPlayerMetaById(metaMap)
           setOwnerPublicBaseById(null)
           if (hasDirectMinBase) {
             setOwnerMinAvailableBase(Math.max(0, Number(directMinBase)))
@@ -617,7 +396,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
             )
           }
         } else {
-          setOwnerPlayerMetaById({})
           const { data: pubBaseRows, error: pubBaseErr } = await supabase
             .from('public_players')
             .select('id, base_points')
@@ -650,7 +428,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
       } else {
         setOwnerMinAvailableBase(null)
         setOwnerPublicBaseById(null)
-        setOwnerPlayerMetaById({})
       }
     } catch (err) {
       if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
@@ -676,7 +453,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setOwnerMaxSquadSize(null)
       setOwnerMinAvailableBase(null)
       setOwnerPublicBaseById(null)
-      setOwnerPlayerMetaById({})
       void fetchOwnerOverview()
     } else {
       setOwnerOverview(null)
@@ -685,7 +461,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setOwnerMaxSquadSize(null)
       setOwnerMinAvailableBase(null)
       setOwnerPublicBaseById(null)
-      setOwnerPlayerMetaById({})
       setIsLoadingOverview(false)
     }
   }, [isAuthLoading, user?.role, user?.id, id, teamId])
@@ -1339,173 +1114,22 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 return { role, count }
               })
 
-              // 3. Merged Players Bought & Purchases timeline computed in the browser
-              const hasAnySaleTime = boughtPlayers.some((bp) => bp.sold_at !== null)
-              const orderedTimelineSource = hasAnySaleTime
-                ? [...boughtPlayers].sort((a, b) => {
-                    const ta = a.sold_at ? a.sold_at.getTime() : Number.MAX_SAFE_INTEGER
-                    const tb = b.sold_at ? b.sold_at.getTime() : Number.MAX_SAFE_INTEGER
-                    return ta - tb || a.index - b.index
-                  })
-                : boughtPlayers
-
-              const totalPurchaseSum = orderedTimelineSource.reduce(
-                (sum, bp) => sum + bp.purchase_price,
-                0
-              )
-              let runningPurse = safeRemaining + totalPurchaseSum
-              const mergedPurchases = orderedTimelineSource.map((bp) => {
-                runningPurse = Math.max(0, runningPurse - bp.purchase_price)
-                return {
-                  key: `${bp.athlete_code}-${bp.index}`,
-                  athlete_code: bp.athlete_code,
-                  name: bp.name,
-                  playing_role: bp.playing_role,
-                  photo_url: bp.photo_url,
-                  price: bp.purchase_price,
-                  purseAfter: bp.purse_after !== null ? bp.purse_after : runningPurse,
-                  timeLabel: bp.sold_at
-                    ? bp.sold_at.toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit'
-                      })
-                    : null
-                }
-              })
-
               const ownerSharePayload = {
                 spent: safeSpent,
                 remaining: safeRemaining
               }
 
-              // 4. Shortlist derived data
-              const allPlayersById = new Map<string, PublicPlayer>()
-              for (const p of allPlayers) {
-                allPlayersById.set(p.id, p)
-              }
-
-              const shortlistedIds = new Set(shortlistRows.map((r) => r.player_id))
-
-              const enrichedShortlist = shortlistRows
-                .map((row) => {
-                  const player = allPlayersById.get(row.player_id)
-                  const meta = ownerPlayerMetaById[row.player_id]
-                  const resolvedStatus = (
-                    meta?.status ??
-                    player?.status ??
-                    'available'
-                  ).toLowerCase()
-                  const resolvedBase =
-                    meta?.base_points ??
-                    (player?.base_points !== undefined && player?.base_points !== null
-                      ? Number(player.base_points)
-                      : ownerPublicBaseById?.[row.player_id] ?? null)
-                  return {
-                    row,
-                    name: player?.name || 'Player',
-                    athleteCode: player
-                      ? formatAthleteCode(player.athlete_code ?? player.player_code)
-                      : null,
-                    playingRole: player?.playing_role || 'Player',
-                    sport: player?.sport || '',
-                    photoUrl: player?.photo_thumb_url || player?.photo_url || null,
-                    basePoints: resolvedBase,
-                    status: resolvedStatus,
-                    isSold: resolvedStatus === 'sold'
-                  }
-                })
-                .sort((a, b) => Number(a.isSold) - Number(b.isSold))
-
-              const teamSportLower = team.sport.trim().toLowerCase()
-              const hasOtherSports = allPlayers.some(
-                (p) => p.sport.trim().toLowerCase() !== teamSportLower
-              )
-              const cleanSearch = shortlistSearch.trim().toLowerCase()
-              const availableSeasonPlayers = allPlayers
-                .filter((p) => {
-                  const effStatus = (
-                    ownerPlayerMetaById[p.id]?.status ??
-                    p.status ??
-                    'available'
-                  ).toLowerCase()
-                  if (effStatus !== 'available') return false
-                  if (
-                    shortlistScope === 'team_sport' &&
-                    p.sport.trim().toLowerCase() !== teamSportLower
-                  ) {
-                    return false
-                  }
-                  if (!cleanSearch) return true
-                  const codeStr = formatAthleteCode(p.athlete_code ?? p.player_code).toLowerCase()
-                  return (
-                    p.name.toLowerCase().includes(cleanSearch) ||
-                    p.playing_role.toLowerCase().includes(cleanSearch) ||
-                    codeStr.includes(cleanSearch)
-                  )
-                })
-                .map((p) => {
-                  const meta = ownerPlayerMetaById[p.id]
-                  const basePoints =
-                    meta?.base_points ??
-                    (p.base_points !== undefined && p.base_points !== null
-                      ? Number(p.base_points)
-                      : ownerPublicBaseById?.[p.id] ?? null)
-                  return {
-                    player: p,
-                    athleteCode: formatAthleteCode(p.athlete_code ?? p.player_code),
-                    basePoints,
-                    isStarred: shortlistedIds.has(p.id)
-                  }
-                })
-
-              const showAnnouncementBanner = Boolean(
-                latestAnnouncement &&
-                  latestAnnouncement.is_active &&
-                  latestAnnouncement.id !== dismissedAnnouncementId
-              )
+              const activeAnnouncement = latestAnnouncement?.is_active
+                ? latestAnnouncement
+                : null
 
               return (
                 <div className={`${PUBLIC_CARD} relative overflow-hidden`}>
-                  {showAnnouncementBanner && latestAnnouncement && (
-                    <div
-                      role="status"
-                      className="frost border border-accent-bright/35 rounded-2xl p-4 mb-6 flex items-start justify-between gap-3"
-                    >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <span className="w-8 h-8 rounded-full bg-accent/15 border border-accent-bright/30 flex items-center justify-center shrink-0 mt-0.5">
-                          <Megaphone
-                            size={15}
-                            weight="regular"
-                            className="text-accent-bright"
-                          />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-accent-bright font-semibold">
-                              Announcement
-                            </span>
-                            {latestAnnouncement.created_at && (
-                              <span className="font-mono text-[11px] text-muted tabular-nums">
-                                {formatShortTime(latestAnnouncement.created_at)}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-sm text-text mt-1 break-words leading-snug">
-                            {latestAnnouncement.message}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDismissAnnouncement(latestAnnouncement.id)}
-                        aria-label="Dismiss announcement"
-                        className="relative hit-44 w-8 h-8 rounded-full bg-surface-2 border border-border inline-flex items-center justify-center text-muted hover:text-text hover:border-accent-bright/40 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                      >
-                        <X size={14} weight="bold" />
-                      </button>
-                    </div>
-                  )}
+                  <OwnerAnnouncementStrip
+                    message={activeAnnouncement?.message ?? null}
+                    createdAt={activeAnnouncement?.created_at ?? null}
+                    id={activeAnnouncement?.id ?? null}
+                  />
 
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-border">
                     <div className="min-w-0">
@@ -1557,7 +1181,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
                         onClick={() => {
                           void loadData({ force: true })
                           void fetchOwnerOverview()
-                          void fetchOwnerShortlist()
                           void fetchLatestAnnouncement({ notifyIfNew: false })
                         }}
                         disabled={isLoadingOverview}
@@ -1654,7 +1277,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
                   {/* Max Bid & Role Coverage side by side on wide screens */}
                   <div
-                    className={`py-6 border-b border-border grid grid-cols-1 gap-4 ${
+                    className={`pt-6 grid grid-cols-1 gap-4 ${
                       roleCoverageCounts.length > 0
                         ? 'lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]'
                         : ''
@@ -1778,452 +1401,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
                           ))}
                         </div>
                       </div>
-                    )}
-                  </div>
-
-                  {/* Merged Players Bought & Purchases Timeline */}
-                  <div className="pt-6">
-                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-border mb-4">
-                      <h3 className={PUBLIC_SECTION_TITLE}>Players Bought</h3>
-                      <span className={PUBLIC_COUNT_PILL}>{mergedPurchases.length}</span>
-                    </div>
-
-                    {mergedPurchases.length === 0 ? (
-                      <p className={`${PUBLIC_WELL} px-4 py-6 text-xs text-muted text-center`}>
-                        No players acquired yet.
-                      </p>
-                    ) : (
-                      <ul className="space-y-2.5">
-                        {mergedPurchases.map((entry) => {
-                          const showPhoto =
-                            Boolean(entry.photo_url) &&
-                            !failedBoughtPhotoUrls[entry.photo_url as string]
-                          return (
-                            <li
-                              key={entry.key}
-                              className={`${PUBLIC_WELL} px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3`}
-                            >
-                              <div className="flex items-center gap-3 min-w-0 flex-1">
-                                {showPhoto && (
-                                  <img
-                                    src={entry.photo_url as string}
-                                    alt={entry.name}
-                                    width={40}
-                                    height={40}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    onError={() => {
-                                      if (entry.photo_url) {
-                                        setFailedBoughtPhotoUrls((prev) =>
-                                          prev[entry.photo_url as string]
-                                            ? prev
-                                            : { ...prev, [entry.photo_url as string]: true }
-                                        )
-                                      }
-                                    }}
-                                    className="w-10 h-10 rounded-xl object-cover bg-surface-2 border border-border shrink-0"
-                                  />
-                                )}
-                                <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 border border-border font-mono text-[11px] font-semibold text-accent-bright tabular-nums shrink-0">
-                                      #{entry.athlete_code}
-                                    </span>
-                                    <span className="font-syne font-bold text-sm text-text truncate">
-                                      {entry.name}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="text-xs text-muted truncate">
-                                      {entry.playing_role}
-                                    </span>
-                                    {entry.timeLabel && (
-                                      <span className="font-mono text-[11px] text-muted tabular-nums shrink-0">
-                                        {entry.timeLabel}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col items-end shrink-0 text-right">
-                                <span className="font-mono text-xs sm:text-sm font-semibold text-points tabular-nums">
-                                  {formatPoints(entry.price)}
-                                </span>
-                                <span className="font-mono text-[11px] text-muted tabular-nums">
-                                  Purse after {formatPoints(entry.purseAfter)}
-                                </span>
-                              </div>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                  </div>
-
-                  {/* Private Owner Shortlist */}
-                  <div className="pt-6 mt-6 border-t border-border">
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border mb-4">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <h3 className={PUBLIC_SECTION_TITLE}>Shortlist</h3>
-                        <span className={PUBLIC_COUNT_PILL}>{enrichedShortlist.length}</span>
-                        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted px-2.5 py-0.5 rounded-full bg-surface-2 border border-border">
-                          Private
-                        </span>
-                        {isLoadingShortlist && (
-                          <CircleNotch
-                            size={14}
-                            weight="regular"
-                            className="text-muted animate-spin motion-reduce:animate-none"
-                          />
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setIsShortlistPickerOpen((prev) => !prev)}
-                        className={`relative hit-44 ${PUBLIC_BTN_SECONDARY} px-3.5 py-1.5 text-xs shrink-0`}
-                      >
-                        {isShortlistPickerOpen ? (
-                          <>
-                            <X size={13} weight="bold" />
-                            <span>Done</span>
-                          </>
-                        ) : (
-                          <>
-                            <Star size={13} weight="regular" className="text-accent-bright" />
-                            <span>Star available players</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    {isShortlistPickerOpen && (
-                      <div className="frost border border-border rounded-2xl p-3.5 sm:p-4 mb-4 space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                          <div className="relative flex-1 min-w-0">
-                            <MagnifyingGlass
-                              size={14}
-                              weight="regular"
-                              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                            />
-                            <input
-                              type="text"
-                              value={shortlistSearch}
-                              onChange={(e) => setShortlistSearch(e.target.value)}
-                              placeholder="Search available players by name, ID, or role..."
-                              className="w-full min-h-[38px] pl-9 pr-3.5 rounded-2xl bg-bg border border-border text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent-bright"
-                            />
-                          </div>
-
-                          {hasOtherSports && (
-                            <div className={`${PUBLIC_PILL_BAR} self-start shrink-0`}>
-                              <button
-                                type="button"
-                                onClick={() => setShortlistScope('team_sport')}
-                                className={`relative hit-44 px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                                  shortlistScope === 'team_sport'
-                                    ? 'bg-btn-bg text-btn-fg'
-                                    : 'text-muted hover:text-text'
-                                }`}
-                              >
-                                {team.sport}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setShortlistScope('all')}
-                                className={`relative hit-44 px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                                  shortlistScope === 'all'
-                                    ? 'bg-btn-bg text-btn-fg'
-                                    : 'text-muted hover:text-text'
-                                }`}
-                              >
-                                All sports
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {availableSeasonPlayers.length === 0 ? (
-                          <p className="text-xs text-muted text-center py-3">
-                            No available players match this filter.
-                          </p>
-                        ) : (
-                          <ul className="max-h-56 overflow-y-auto thin-scrollbar space-y-2 pr-0.5">
-                            {availableSeasonPlayers.map(
-                              ({ player, athleteCode, basePoints, isStarred }) => {
-                                const isBusy = shortlistBusyKey === player.id
-                                return (
-                                  <li
-                                    key={player.id}
-                                    className={`${PUBLIC_WELL} px-3.5 py-2.5 flex items-center justify-between gap-2.5`}
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 border border-border font-mono text-[10px] font-semibold text-accent-bright tabular-nums shrink-0">
-                                          #{athleteCode}
-                                        </span>
-                                        <span className="font-syne font-bold text-xs sm:text-sm text-text truncate">
-                                          {player.name}
-                                        </span>
-                                      </div>
-                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted mt-0.5">
-                                        <span>{player.playing_role}</span>
-                                        {shortlistScope === 'all' && (
-                                          <span>· {player.sport}</span>
-                                        )}
-                                        {basePoints !== null && (
-                                          <span className="font-mono tabular-nums text-points font-semibold">
-                                            · Base {formatPoints(basePoints)}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleToggleShortlist(player.id)}
-                                      disabled={Boolean(shortlistBusyKey)}
-                                      aria-label={
-                                        isStarred
-                                          ? `Remove ${player.name} from shortlist`
-                                          : `Add ${player.name} to shortlist`
-                                      }
-                                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-full border text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 shrink-0 ${
-                                        isStarred
-                                          ? 'bg-accent/15 border-accent-bright/40 text-accent-bright'
-                                          : 'bg-surface-2 border-border text-muted hover:text-text hover:border-accent-bright/40'
-                                      }`}
-                                    >
-                                      {isBusy ? (
-                                        <CircleNotch
-                                          size={13}
-                                          weight="regular"
-                                          className="animate-spin motion-reduce:animate-none"
-                                        />
-                                      ) : (
-                                        <Star
-                                          size={13}
-                                          weight={isStarred ? 'fill' : 'regular'}
-                                        />
-                                      )}
-                                      <span>{isStarred ? 'Starred' : 'Star'}</span>
-                                    </button>
-                                  </li>
-                                )
-                              }
-                            )}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-
-                    {enrichedShortlist.length === 0 ? (
-                      <p className={`${PUBLIC_WELL} px-4 py-6 text-xs text-muted text-center`}>
-                        No players shortlisted yet. Star available players to track targets and private notes.
-                      </p>
-                    ) : (
-                      <ul className="space-y-2.5">
-                        {enrichedShortlist.map((item) => {
-                          const isEditingNote = editingNoteRowId === item.row.id
-                          const isRowBusy =
-                            shortlistBusyKey === item.row.id ||
-                            shortlistBusyKey === item.row.player_id
-                          const showPhoto =
-                            Boolean(item.photoUrl) &&
-                            !failedBoughtPhotoUrls[item.photoUrl as string]
-                          const statusLabel = item.isSold
-                            ? 'Sold'
-                            : item.status === 'unsold'
-                            ? 'Unsold'
-                            : 'Available'
-
-                          return (
-                            <li
-                              key={item.row.id}
-                              className={`${PUBLIC_WELL} px-3.5 py-3 sm:px-4 space-y-2 transition-opacity ${
-                                item.isSold ? 'opacity-55' : ''
-                              }`}
-                            >
-                              <div className="flex items-start justify-between gap-2.5">
-                                <div className="flex items-start gap-3 min-w-0 flex-1">
-                                  {showPhoto && (
-                                    <img
-                                      src={item.photoUrl as string}
-                                      alt={item.name}
-                                      width={40}
-                                      height={40}
-                                      loading="lazy"
-                                      decoding="async"
-                                      referrerPolicy="no-referrer"
-                                      onError={() => {
-                                        if (item.photoUrl) {
-                                          setFailedBoughtPhotoUrls((prev) =>
-                                            prev[item.photoUrl as string]
-                                              ? prev
-                                              : { ...prev, [item.photoUrl as string]: true }
-                                          )
-                                        }
-                                      }}
-                                      className={`w-10 h-10 rounded-xl object-cover bg-surface-2 border border-border shrink-0 mt-0.5 ${
-                                        item.isSold ? 'grayscale' : ''
-                                      }`}
-                                    />
-                                  )}
-
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                      {item.athleteCode && (
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 border border-border font-mono text-[11px] font-semibold text-accent-bright tabular-nums shrink-0">
-                                          #{item.athleteCode}
-                                        </span>
-                                      )}
-                                      <span className="font-syne font-bold text-sm text-text truncate">
-                                        {item.name}
-                                      </span>
-                                      <span
-                                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[10px] uppercase tracking-wider shrink-0 ${
-                                          item.isSold
-                                            ? 'bg-surface-2 border-border text-muted'
-                                            : item.status === 'available'
-                                            ? 'bg-accent/10 border-accent-bright/30 text-accent-bright font-medium'
-                                            : 'bg-surface-2 border-border text-muted'
-                                        }`}
-                                      >
-                                        {!item.isSold && (
-                                          <span
-                                            aria-hidden="true"
-                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                              item.status === 'available'
-                                                ? 'bg-accent-bright'
-                                                : 'bg-muted'
-                                            }`}
-                                          />
-                                        )}
-                                        <span>{statusLabel}</span>
-                                      </span>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted mt-0.5">
-                                      <span>{item.playingRole}</span>
-                                      <span className="font-mono text-[11px] tabular-nums">
-                                        Base{' '}
-                                        <span className="text-points font-semibold">
-                                          {item.basePoints !== null
-                                            ? formatPoints(item.basePoints)
-                                            : '—'}
-                                        </span>
-                                      </span>
-                                    </div>
-
-                                    {!isEditingNote && item.row.note && (
-                                      <p className="text-xs text-muted mt-1.5 break-words leading-snug">
-                                        {item.row.note}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  {!isEditingNote && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingNoteRowId(item.row.id)
-                                        setEditingNoteValue(item.row.note || '')
-                                      }}
-                                      disabled={Boolean(shortlistBusyKey)}
-                                      aria-label={
-                                        item.row.note
-                                          ? `Edit note for ${item.name}`
-                                          : `Add note for ${item.name}`
-                                      }
-                                      className={`${PUBLIC_BTN_SECONDARY} px-2.5 py-1 text-[11px] text-muted hover:text-text disabled:opacity-45`}
-                                    >
-                                      <PencilSimple size={12} weight="regular" />
-                                      <span className="hidden sm:inline">
-                                        {item.row.note ? 'Edit note' : 'Note'}
-                                      </span>
-                                    </button>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleToggleShortlist(item.row.player_id)}
-                                    disabled={Boolean(shortlistBusyKey)}
-                                    aria-label={`Remove ${item.name} from shortlist`}
-                                    className="relative hit-44 w-7 h-7 rounded-full bg-surface-2 border border-border inline-flex items-center justify-center text-accent-bright hover:border-accent-bright/50 transition-colors cursor-pointer disabled:opacity-45 shrink-0"
-                                  >
-                                    {isRowBusy ? (
-                                      <CircleNotch
-                                        size={13}
-                                        weight="regular"
-                                        className="animate-spin motion-reduce:animate-none"
-                                      />
-                                    ) : (
-                                      <Star size={14} weight="fill" />
-                                    )}
-                                  </button>
-                                </div>
-                              </div>
-
-                              {isEditingNote && (
-                                <form
-                                  onSubmit={(e) => {
-                                    e.preventDefault()
-                                    void handleSaveShortlistNote(item.row.id)
-                                  }}
-                                  className="pt-2.5 border-t border-border space-y-2"
-                                >
-                                  <input
-                                    type="text"
-                                    maxLength={SHORTLIST_NOTE_MAX}
-                                    value={editingNoteValue}
-                                    onChange={(e) => setEditingNoteValue(e.target.value)}
-                                    placeholder="Optional private note (max 140 characters)..."
-                                    className="w-full min-h-[38px] px-3.5 rounded-2xl bg-surface border border-border text-xs text-text placeholder:text-muted focus:outline-none focus:border-accent-bright"
-                                  />
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono text-[11px] text-muted tabular-nums">
-                                      {editingNoteValue.length} / {SHORTLIST_NOTE_MAX}
-                                    </span>
-                                    <div className="flex items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingNoteRowId(null)
-                                          setEditingNoteValue('')
-                                        }}
-                                        disabled={isRowBusy}
-                                        className={`${PUBLIC_BTN_SECONDARY} px-3 py-1 text-xs text-muted hover:text-text`}
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        type="submit"
-                                        disabled={isRowBusy}
-                                        className={`relative hit-44 ${PUBLIC_BTN_SECONDARY} px-3.5 py-1 text-xs border-accent-bright/40 text-accent-bright hover:border-accent-bright disabled:opacity-50`}
-                                      >
-                                        {isRowBusy ? (
-                                          <CircleNotch
-                                            size={12}
-                                            weight="regular"
-                                            className="animate-spin motion-reduce:animate-none"
-                                          />
-                                        ) : (
-                                          <Check size={12} weight="bold" />
-                                        )}
-                                        <span>Save</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                </form>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ul>
                     )}
                   </div>
                 </div>

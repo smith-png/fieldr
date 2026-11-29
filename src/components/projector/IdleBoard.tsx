@@ -28,6 +28,7 @@ export const IdleBoard: React.FC<IdleBoardProps> = ({ broadcastMessage }) => {
         variant="projector"
         palette="projector"
         shape="wide"
+        longTextMode="roll"
         loop={true}
         ariaLabel={
           trimmedBroadcast
