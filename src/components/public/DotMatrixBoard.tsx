@@ -14,10 +14,7 @@ const POWER_ON_TEXT_DELAY_MS = 250
 const EXIT_CRUMBLE_MS = 300
 const EXIT_COLLAPSE_MS = 250
 const REDUCED_FADE_MS = 200
-const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball'] as const
 
-const AMBER = '#FFB020'
-const GREEN = '#3DDC97'
 const RED = '#FF5A4F'
 const PROJECTOR_GREEN = 'rgb(40, 205, 150)'
 
@@ -100,8 +97,8 @@ const BOARD_MAIN_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_HEA
 const BOARD_LABEL_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_LABEL_WEIGHT }
 
 const PAGE_TONE_COLORS: Record<Tone, string> = {
-  amber: AMBER,
-  green: GREEN,
+  amber: PROJECTOR_GREEN,
+  green: PROJECTOR_GREEN,
   red: RED,
 }
 
@@ -2040,17 +2037,31 @@ function buildCustomMessages(inputs: DotMatrixMessageInput[]): BoardMessage[] {
   return result
 }
 
-function buildMessages(seasonName: string | null, rows: PublicResultRow[]): { messages: BoardMessage[]; latestSaleKey: string | null } {
+function buildMessages(
+  seasonName: string | null,
+  rows: PublicResultRow[]
+): { messages: BoardMessage[]; latestSaleKey: string | null } {
   const messages: BoardMessage[] = []
   const season = (seasonName ?? '').trim()
   if (season) {
-    messages.push({ id: 'season', sourceKey: `headline|amber||${season}`, tone: 'amber', kind: 'headline', primary: season, ariaText: season })
+    messages.push({
+      id: 'season',
+      sourceKey: `headline|green||${season}`,
+      tone: 'green',
+      kind: 'headline',
+      primary: season,
+      ariaText: season,
+    })
   }
 
-  let soldCount = 0, totalSpent = 0, remainingCount = 0, unsoldCount = 0, lastSoldTs = -1, topPrice = 0
+  let soldCount = 0
+  let totalSpent = 0
+  let remainingCount = 0
+  let unsoldCount = 0
+  let lastSoldTs = -1
+  let topPrice = 0
   let lastSold: PublicResultRow | null = null
   let topBuy: PublicResultRow | null = null
-  const sportSold = new Map<string, number>()
 
   for (const row of rows) {
     if (row.status === 'sold') {
@@ -2060,43 +2071,98 @@ function buildMessages(seasonName: string | null, rows: PublicResultRow[]): { me
       const ts = row.sold_at ? Date.parse(row.sold_at) : 0
       const safeTs = Number.isFinite(ts) ? ts : 0
       if (!lastSold || safeTs > lastSoldTs || (safeTs === lastSoldTs && row.athlete_code > lastSold.athlete_code)) {
-        lastSold = row; lastSoldTs = safeTs
+        lastSold = row
+        lastSoldTs = safeTs
       }
-      if (price > topPrice) { topBuy = row; topPrice = price }
-      const sport = (row.sport || '').trim()
-      if (sport) {
-        const key = SPORT_ORDER.find((s) => s.toLowerCase() === sport.toLowerCase()) ?? sport
-        sportSold.set(key, (sportSold.get(key) ?? 0) + 1)
+      if (price > topPrice) {
+        topBuy = row
+        topPrice = price
       }
-    } else if (row.status === 'unsold') unsoldCount += 1
-    else remainingCount += 1
+    } else if (row.status === 'unsold') {
+      unsoldCount += 1
+    } else {
+      remainingCount += 1
+    }
   }
 
-  if (soldCount > 0) messages.push({ id: 'total-sold', sourceKey: `metric|green|TOTAL SOLD|${soldCount}`, tone: 'green', kind: 'metric', label: 'TOTAL SOLD', primary: String(soldCount), ariaText: `Total sold: ${soldCount}` })
+  if (soldCount > 0) {
+    messages.push({
+      id: 'total-sold',
+      sourceKey: `metric|green|TOTAL SOLD|${soldCount}`,
+      tone: 'green',
+      kind: 'metric',
+      label: 'TOTAL SOLD',
+      primary: String(soldCount),
+      ariaText: `Total sold: ${soldCount}`,
+    })
+  }
+  if (remainingCount > 0) {
+    messages.push({
+      id: 'remaining',
+      sourceKey: `metric|green|REMAINING|${remainingCount}`,
+      tone: 'green',
+      kind: 'metric',
+      label: 'REMAINING',
+      primary: String(remainingCount),
+      ariaText: `Remaining players: ${remainingCount}`,
+    })
+  }
   if (totalSpent > 0) {
     const spent = formatPoints(totalSpent)
-    messages.push({ id: 'total-spent', sourceKey: `metric|amber|TOTAL SPENT|${spent}`, tone: 'amber', kind: 'metric', label: 'TOTAL SPENT', primary: spent, ariaText: `Total spent: ${spent}` })
+    messages.push({
+      id: 'total-spent',
+      sourceKey: `metric|green|TOTAL SPENT|${spent}`,
+      tone: 'green',
+      kind: 'metric',
+      label: 'TOTAL SPENT',
+      primary: spent,
+      ariaText: `Total spent: ${spent}`,
+    })
   }
   if (lastSold) {
     const price = lastSold.sale_price != null ? formatPoints(lastSold.sale_price) : undefined
     const team = (lastSold.team_name ?? '').trim() || undefined
     messages.push({
-      id: 'last-sold', sourceKey: `player|green|LAST SOLD|${lastSold.name}|${team ?? ''}|${price ?? ''}`, tone: 'green', kind: 'player', label: 'LAST SOLD',
-      primary: lastSold.name, secondary: team, tertiary: price,
+      id: 'last-sold',
+      sourceKey: `player|green|LAST SOLD|${lastSold.name}|${team ?? ''}|${price ?? ''}`,
+      tone: 'green',
+      kind: 'player',
+      label: 'LAST SOLD',
+      primary: lastSold.name,
+      secondary: team,
+      tertiary: price,
       ariaText: `Last sold: ${lastSold.name}${team ? `, ${team}` : ''}${price ? `, ${price}` : ''}`,
     })
   }
-  if (topBuy && topPrice > 0) {
+  const isTopBuySameAsLastSold = Boolean(lastSold && topBuy && topBuy.player_id === lastSold.player_id)
+  if (topBuy && topPrice > 0 && !isTopBuySameAsLastSold) {
     const price = formatPoints(topPrice)
-    messages.push({ id: 'top-buy', sourceKey: `player|amber|TOP BUY|${topBuy.name}|${price}`, tone: 'amber', kind: 'player', label: 'TOP BUY', primary: topBuy.name, secondary: price, ariaText: `Top buy: ${topBuy.name}, ${price}` })
+    messages.push({
+      id: 'top-buy',
+      sourceKey: `player|green|TOP BUY|${topBuy.name}|${price}`,
+      tone: 'green',
+      kind: 'player',
+      label: 'TOP BUY',
+      primary: topBuy.name,
+      secondary: price,
+      ariaText: `Top buy: ${topBuy.name}, ${price}`,
+    })
   }
-  if (remainingCount > 0) messages.push({ id: 'remaining', sourceKey: `metric|amber|REMAINING|${remainingCount}`, tone: 'amber', kind: 'metric', label: 'REMAINING', primary: String(remainingCount), ariaText: `Remaining players: ${remainingCount}` })
-  if (unsoldCount > 0) messages.push({ id: 'unsold', sourceKey: `metric|red|UNSOLD|${unsoldCount}`, tone: 'red', kind: 'metric', label: 'UNSOLD', primary: String(unsoldCount), ariaText: `Unsold players: ${unsoldCount}` })
-  for (const sport of SPORT_ORDER) {
-    const count = sportSold.get(sport) ?? 0
-    if (count > 0) messages.push({ id: `sport-${sport.toLowerCase()}`, sourceKey: `metric|green|${sport} SOLD|${count}`, tone: 'green', kind: 'metric', label: `${sport} SOLD`, primary: String(count), ariaText: `${sport} sold: ${count}` })
+  if (unsoldCount > 0) {
+    messages.push({
+      id: 'unsold',
+      sourceKey: `metric|red|UNSOLD|${unsoldCount}`,
+      tone: 'red',
+      kind: 'metric',
+      label: 'UNSOLD',
+      primary: String(unsoldCount),
+      ariaText: `Unsold players: ${unsoldCount}`,
+    })
   }
-  return { messages, latestSaleKey: lastSold ? `${lastSold.player_id}:${lastSold.sold_at ?? ''}:${lastSold.sale_price ?? ''}` : null }
+  return {
+    messages,
+    latestSaleKey: lastSold ? `${lastSold.player_id}:${lastSold.sold_at ?? ''}:${lastSold.sale_price ?? ''}` : null,
+  }
 }
 
 export function computeGridMetrics(
@@ -3149,19 +3215,13 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   const isCollapsing = exitPhase === 'collapse'
 
   const { motionInitial, motionAnimate, motionTransition } = useMemo(() => {
-    const borderRest = isProjectorPalette ? 'rgba(40, 205, 150, 0.55)' : 'rgba(255, 176, 32, 0.85)'
-    const borderFlash = isProjectorPalette ? 'rgba(135, 245, 205, 0.95)' : 'rgba(255, 224, 150, 0.95)'
-    const borderHot = isProjectorPalette ? 'rgba(40, 205, 150, 1)' : 'rgba(255, 176, 32, 1)'
-    const flashGlowStart = isProjectorPalette
-      ? '0 0 20px rgba(40, 205, 150, 0.7), inset 0 0 10px rgba(40, 205, 150, 0.35)'
-      : '0 0 20px rgba(255, 176, 32, 0.7), inset 0 0 10px rgba(255, 176, 32, 0.35)'
-    const flashGlowMid = isProjectorPalette
-      ? '0 0 10px rgba(40, 205, 150, 0.3), inset 0 0 3px rgba(40, 205, 150, 0.12)'
-      : '0 0 10px rgba(255, 176, 32, 0.3), inset 0 0 3px rgba(255, 176, 32, 0.12)'
+    const borderRest = 'rgba(40, 205, 150, 0.55)'
+    const borderFlash = 'rgba(135, 245, 205, 0.95)'
+    const borderHot = 'rgba(40, 205, 150, 1)'
+    const flashGlowStart = '0 0 20px rgba(40, 205, 150, 0.7), inset 0 0 10px rgba(40, 205, 150, 0.35)'
+    const flashGlowMid = '0 0 10px rgba(40, 205, 150, 0.3), inset 0 0 3px rgba(40, 205, 150, 0.12)'
     const flashGlowRest = '0 0 0px rgba(0, 0, 0, 0), inset 1px 1px 0 rgba(255, 255, 255, 0.06)'
-    const collapseGlow = isProjectorPalette
-      ? '0 0 10px rgba(40, 205, 150, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
-      : '0 0 10px rgba(255, 176, 32, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
+    const collapseGlow = '0 0 10px rgba(40, 205, 150, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
 
     return {
       motionInitial: prefersReducedMotion
@@ -3203,7 +3263,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
               boxShadow: { duration: 0.42, times: [0, 0.3, 1], ease: 'easeOut' as const },
             },
     }
-  }, [isCollapsing, isPresent, isProjectorPalette, prefersReducedMotion])
+  }, [isCollapsing, isPresent, prefersReducedMotion])
 
   const shapeClass = isProjectorVariant
     ? 'h-full'
@@ -3215,7 +3275,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
 
   const borderClass = isProjectorPalette
     ? 'border-[1.5px] border-[rgba(40,205,150,0.55)]'
-    : 'border-2 border-points shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]'
+    : 'border-2 border-[rgba(40,205,150,0.55)] shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]'
 
   const radiusClass =
     shape === 'strip' ? 'rounded-[12px]' : isProjectorVariant ? 'rounded-[16px]' : 'rounded-[14px]'

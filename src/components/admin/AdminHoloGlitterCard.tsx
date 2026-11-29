@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowCounterClockwise, ArrowSquareOut, Check, WarningCircle } from '@phosphor-icons/react'
+import {
+  ArrowCounterClockwise,
+  ArrowSquareOut,
+  CaretDown,
+  Check,
+  WarningCircle
+} from '@phosphor-icons/react'
 import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
@@ -435,12 +441,26 @@ export const AdminHoloGlitterCard: React.FC = () => {
         </div>
       </div>
 
-      {/* Two-column layout at >= 1024px (lg), single column below */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 lg:gap-x-10 divide-y lg:divide-y-0 divide-border">
-        {/* Left column: SKY */}
-        <div className="pb-6 lg:pb-0 space-y-3">
-          <h3 className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted">Sky</h3>
-          <div className="divide-y divide-border/70">
+      {/* Collapsible slider subgroups (collapsed by default) */}
+      <div className="space-y-3">
+        {/* Subgroup 1: SKY */}
+        <details className="group rounded-2xl border border-border bg-bg overflow-hidden">
+          <summary className="min-h-[44px] px-4 py-3 flex items-center justify-between gap-3 cursor-pointer list-none select-none hover:bg-surface-2/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright [&::-webkit-details-marker]:hidden">
+            <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-text">Sky</span>
+            <span className="flex items-center gap-2.5 shrink-0">
+              <span className="font-mono text-xs text-muted tabular-nums">
+                {settings.density.toFixed(1)}x / {settings.size.toFixed(1)}x / {clusterPercent}%
+              </span>
+              <CaretDown
+                size={15}
+                weight="regular"
+                aria-hidden="true"
+                className="text-muted transition-transform group-open:rotate-180"
+              />
+            </span>
+          </summary>
+
+          <div className="px-4 pb-3 border-t border-border divide-y divide-border/70">
             <SliderControlRow
               id="holo-stars-density"
               label="Star density"
@@ -489,14 +509,28 @@ export const AdminHoloGlitterCard: React.FC = () => {
               onResetSingle={() => commitSingleReset({ cluster: DEFAULT_HOLO_GLITTER.cluster })}
             />
           </div>
-        </div>
+        </details>
 
-        {/* Right column: BRIGHTNESS + RELEASE SHINE */}
-        <div className="pt-6 lg:pt-0 lg:border-l lg:border-border lg:pl-10 space-y-6 divide-y divide-border">
-          <div className="space-y-3">
-            <h3 className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted">
+        {/* Subgroup 2: BRIGHTNESS */}
+        <details className="group rounded-2xl border border-border bg-bg overflow-hidden">
+          <summary className="min-h-[44px] px-4 py-3 flex items-center justify-between gap-3 cursor-pointer list-none select-none hover:bg-surface-2/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright [&::-webkit-details-marker]:hidden">
+            <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-text">
               Brightness
-            </h3>
+            </span>
+            <span className="flex items-center gap-2.5 shrink-0">
+              <span className="font-mono text-xs text-muted tabular-nums">
+                {settings.brightness.toFixed(1)}x
+              </span>
+              <CaretDown
+                size={15}
+                weight="regular"
+                aria-hidden="true"
+                className="text-muted transition-transform group-open:rotate-180"
+              />
+            </span>
+          </summary>
+
+          <div className="px-4 pb-3 border-t border-border">
             <SliderControlRow
               id="holo-stars-brightness"
               label="Star brightness"
@@ -515,11 +549,28 @@ export const AdminHoloGlitterCard: React.FC = () => {
               }
             />
           </div>
+        </details>
 
-          <div className="pt-6 space-y-3">
-            <h3 className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted">
+        {/* Subgroup 3: RELEASE SHINE */}
+        <details className="group rounded-2xl border border-border bg-bg overflow-hidden">
+          <summary className="min-h-[44px] px-4 py-3 flex items-center justify-between gap-3 cursor-pointer list-none select-none hover:bg-surface-2/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright [&::-webkit-details-marker]:hidden">
+            <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-text">
               Release shine
-            </h3>
+            </span>
+            <span className="flex items-center gap-2.5 shrink-0">
+              <span className="font-mono text-xs text-muted tabular-nums">
+                {settings.minMul.toFixed(2)}x–{settings.maxMul.toFixed(1)}x
+              </span>
+              <CaretDown
+                size={15}
+                weight="regular"
+                aria-hidden="true"
+                className="text-muted transition-transform group-open:rotate-180"
+              />
+            </span>
+          </summary>
+
+          <div className="px-4 pb-4 border-t border-border space-y-3">
             <div className="divide-y divide-border/70">
               <SliderControlRow
                 id="holo-stars-min-mul"
@@ -564,7 +615,7 @@ export const AdminHoloGlitterCard: React.FC = () => {
 
             <ReleaseShineCurve minMul={settings.minMul} maxMul={settings.maxMul} />
           </div>
-        </div>
+        </details>
       </div>
 
       {/* Footer */}

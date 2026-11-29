@@ -1,5 +1,6 @@
 import { logError } from '../../lib/logger'
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   ArrowCounterClockwise,
   ArrowDown,
@@ -127,6 +128,22 @@ const SETUP_TABS: readonly { value: SetupTab; label: string }[] = [
   { value: 'sports', label: 'Sports' }
 ]
 
+type DisplayGroup = 'homepage' | 'auction' | 'effects' | 'media'
+
+const DISPLAY_GROUPS: readonly { value: DisplayGroup; label: string }[] = [
+  { value: 'homepage', label: 'Homepage' },
+  { value: 'auction', label: 'Auction room' },
+  { value: 'effects', label: 'Effects' },
+  { value: 'media', label: 'Media' }
+]
+
+function parseDisplayGroup(raw: string | null): DisplayGroup {
+  if (raw === 'homepage' || raw === 'auction' || raw === 'effects' || raw === 'media') {
+    return raw
+  }
+  return 'homepage'
+}
+
 const PRIMARY_ICON_OPTIONS: readonly {
   value: PrimaryIconVariant
   label: string
@@ -187,8 +204,36 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   onRefresh
 }) => {
   const { showToast } = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [activeTab, setActiveTab] = useState<SetupTab>('display')
   const tabButtonRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const displayGroupButtonRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  const activeDisplayGroup = parseDisplayGroup(searchParams.get('group'))
+  const [visitedDisplayGroups, setVisitedDisplayGroups] = useState<Record<DisplayGroup, boolean>>(
+    () => ({
+      homepage: activeDisplayGroup === 'homepage',
+      auction: activeDisplayGroup === 'auction',
+      effects: activeDisplayGroup === 'effects',
+      media: activeDisplayGroup === 'media'
+    })
+  )
+
+  useEffect(() => {
+    setVisitedDisplayGroups((prev) =>
+      prev[activeDisplayGroup] ? prev : { ...prev, [activeDisplayGroup]: true }
+    )
+  }, [activeDisplayGroup])
+
+  const handleSelectDisplayGroup = useCallback(
+    (group: DisplayGroup) => {
+      setVisitedDisplayGroups((prev) => (prev[group] ? prev : { ...prev, [group]: true }))
+      const next = new URLSearchParams(searchParams)
+      next.set('group', group)
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
 
   // Effective season & teams (uses props when passed from AdminPage, or fetches fallback)
   const [fallbackSeason, setFallbackSeason] = useState<Season | null>(null)
@@ -658,7 +703,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
 
   // Measure live preview group width for exact 60px/s base speed
   useEffect(() => {
-    if (activeTab !== 'display' || !previewGroupRef.current) return
+    if (activeTab !== 'display' || activeDisplayGroup !== 'homepage' || !previewGroupRef.current) {
+      return
+    }
 
     const updateWidth = () => {
       if (!previewGroupRef.current) return
@@ -687,7 +734,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       observer.disconnect()
       window.removeEventListener('resize', scheduleUpdateWidth)
     }
-  }, [activeTab])
+  }, [activeTab, activeDisplayGroup])
 
   const previewBaseDurationSec = useMemo(() => {
     const w = previewGroupWidth > 0 ? previewGroupWidth : 1440
@@ -696,7 +743,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
 
   // Update preview marquee playbackRate instantaneously as the slider moves
   useEffect(() => {
-    if (activeTab !== 'display' || !previewTrackRef.current) return
+    if (activeTab !== 'display' || activeDisplayGroup !== 'homepage' || !previewTrackRef.current) {
+      return
+    }
     const mult = getTickerSpeedMultiplier(tickerSpeed)
     const animations = previewTrackRef.current.getAnimations?.()
     if (animations && animations.length > 0) {
@@ -704,7 +753,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
         anim.playbackRate = mult
       })
     }
-  }, [activeTab, tickerSpeed, previewBaseDurationSec])
+  }, [activeTab, activeDisplayGroup, tickerSpeed, previewBaseDurationSec])
 
   const isTickerSpeedDirty = tickerSpeed !== savedTickerSpeed
 
@@ -1220,6 +1269,34 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
     }
   }
 
+  const displayGroupDirty: Record<DisplayGroup, boolean> = {
+    homepage: isTickerSpeedDirty || isPrimaryIconDirty,
+    auction: isAuctionFormDirty,
+    effects: isConfettiSpeedDirty,
+    media: false
+  }
+
+  const handleDisplayGroupKeyDown = (e: React.KeyboardEvent, index: number) => {
+    let nextIndex = -1
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      nextIndex = (index + 1) % DISPLAY_GROUPS.length
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      nextIndex = (index - 1 + DISPLAY_GROUPS.length) % DISPLAY_GROUPS.length
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      nextIndex = 0
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      nextIndex = DISPLAY_GROUPS.length - 1
+    }
+    if (nextIndex !== -1) {
+      handleSelectDisplayGroup(DISPLAY_GROUPS[nextIndex].value)
+      displayGroupButtonRefs.current[nextIndex]?.focus()
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Page Header & Single-Row Horizontal Tab Bar */}
@@ -1262,170 +1339,1011 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
         </div>
       </header>
 
-      {/* Tab 1: Display (Homepage Ticker Strip, Auction Display and Rules, Confetti) */}
+      {/* Tab 1: Display (Grouped Sub-Navigation: Homepage, Auction room, Effects, Media) */}
       {activeTab === 'display' && (
-        <div className="space-y-6">
-          {/* Section 1: Homepage Ticker Strip */}
-          <section className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-border">
-              <h2 className="font-syne font-bold text-xl text-text tracking-tight">
-                Homepage Ticker Strip
-              </h2>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                leftIcon={Plus}
-                onClick={() => {
-                  setEditingItem(null)
-                  setItemText('')
-                  setIsAddModalOpen(true)
-                }}
-                className="rounded-full self-start sm:self-auto"
-              >
-                Add item
-              </Button>
+        <div className="space-y-5">
+          {/* Secondary Sub-Navigation */}
+          <div className="border-b border-border overflow-x-auto">
+            <div
+              role="tablist"
+              aria-label="Display settings groups"
+              className="flex flex-nowrap items-center gap-1 sm:gap-2 w-max min-w-full"
+            >
+              {DISPLAY_GROUPS.map((group, index) => {
+                const isSelected = activeDisplayGroup === group.value
+                const isDirty = displayGroupDirty[group.value]
+                return (
+                  <button
+                    key={group.value}
+                    id={`display-group-tab-${group.value}`}
+                    ref={(el) => {
+                      displayGroupButtonRefs.current[index] = el
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`display-group-panel-${group.value}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => handleSelectDisplayGroup(group.value)}
+                    onKeyDown={(e) => handleDisplayGroupKeyDown(e, index)}
+                    className={`relative inline-flex items-center gap-2 min-h-[44px] px-3 sm:px-4 py-2 text-sm font-sans whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-t-lg ${
+                      isSelected
+                        ? 'border-accent-bright text-text font-medium'
+                        : 'border-transparent text-muted hover:text-text hover:border-border font-normal'
+                    }`}
+                  >
+                    <span>{group.label}</span>
+                    {isDirty && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0"
+                        />
+                        <span className="sr-only">Unsaved changes</span>
+                      </>
+                    )}
+                  </button>
+                )
+              })}
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              {/* Left: Ticker Items */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-text">Items</span>
-                  <span className="text-xs text-muted tabular-nums">Max 80 chars</span>
+          {/* Group 1: Homepage (Homepage Ticker Strip + Site icon) */}
+          <div
+            id="display-group-panel-homepage"
+            role="tabpanel"
+            aria-labelledby="display-group-tab-homepage"
+            hidden={activeDisplayGroup !== 'homepage'}
+            className="space-y-5"
+          >
+            {/* Card 1: Homepage Ticker Strip */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Homepage Ticker Strip
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Manage announcement items and scroll speed on the public homepage banner.
+                  </p>
                 </div>
 
-                {carouselError && (
-                  <ErrorState
-                    title="Failed to load carousel items"
-                    message={carouselError}
-                    onRetry={loadCarousel}
-                  />
-                )}
-
-                {isLoadingCarousel ? (
-                  <div className="space-y-2.5">
-                    {[1, 2, 3].map((i) => (
-                      <SkeletonBlock
-                        key={i}
-                        className="h-14 bg-bg border border-border rounded-2xl"
-                      />
-                    ))}
-                  </div>
-                ) : carouselItems.length === 0 ? (
-                  <EmptyState
-                    title="No ticker items"
-                    description="Add an announcement for the homepage strip."
-                    actionLabel="Add item"
-                    onAction={() => {
+                <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+                  <span className="font-mono text-xs text-muted tabular-nums">
+                    {carouselItems.length} {carouselItems.length === 1 ? 'item' : 'items'}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={Plus}
+                    onClick={() => {
                       setEditingItem(null)
                       setItemText('')
                       setIsAddModalOpen(true)
                     }}
-                  />
-                ) : (
-                  <div className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border">
-                    {carouselItems.map((item, index) => (
-                      <div
-                        key={item.id}
-                        className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-2/40 transition-colors"
-                      >
-                        <p className="text-sm font-normal text-text break-words min-w-0 flex-1">
-                          {item.text}
-                        </p>
-
-                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                          <button
-                            type="button"
-                            disabled={index === 0}
-                            onClick={() => handleMove(index, 'up')}
-                            title="Move up"
-                            aria-label="Move item up"
-                            className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                          >
-                            <ArrowUp size={15} weight="regular" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={index === carouselItems.length - 1}
-                            onClick={() => handleMove(index, 'down')}
-                            title="Move down"
-                            aria-label="Move item down"
-                            className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                          >
-                            <ArrowDown size={15} weight="regular" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(item)}
-                            className={`h-8 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                              item.active
-                                ? 'bg-surface border-accent-bright text-accent-bright'
-                                : 'bg-surface-2 border-border text-muted hover:text-text'
-                            }`}
-                          >
-                            {item.active ? 'Active' : 'Inactive'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingItem(item)
-                              setItemText(item.text)
-                              setIsAddModalOpen(true)
-                            }}
-                            title="Edit text"
-                            aria-label="Edit item"
-                            className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 transition-colors cursor-pointer"
-                          >
-                            <PencilSimple size={15} weight="regular" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCarouselItem(item)}
-                            title="Delete item"
-                            aria-label="Delete item"
-                            className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-error hover:bg-error/10 transition-colors cursor-pointer"
-                          >
-                            <Trash size={15} weight="regular" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                    className="rounded-full"
+                  >
+                    Add item
+                  </Button>
+                </div>
               </div>
 
-              {/* Right: Ticker Speed & Live Preview */}
-              <div className="bg-bg border border-border rounded-2xl p-5 space-y-5">
-                <div className="flex items-center justify-between gap-3">
-                  <label
-                    htmlFor="setup-ticker-speed-slider"
-                    className="text-sm font-medium text-text"
-                  >
-                    Ticker speed
-                  </label>
-                  <span className="font-mono text-xs text-muted tabular-nums">
-                    {tickerSpeed} / 10
-                  </span>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left: Ticker Items */}
+                <div className="lg:col-span-7 space-y-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted">Items</span>
+                    <span className="font-mono text-xs text-muted tabular-nums">Max 80 chars</span>
+                  </div>
+
+                  {carouselError && (
+                    <ErrorState
+                      title="Failed to load carousel items"
+                      message={carouselError}
+                      onRetry={loadCarousel}
+                    />
+                  )}
+
+                  {isLoadingCarousel ? (
+                    <div className="space-y-2">
+                      {[1, 2, 3].map((i) => (
+                        <SkeletonBlock
+                          key={i}
+                          className="h-11 bg-bg border border-border rounded-xl"
+                        />
+                      ))}
+                    </div>
+                  ) : carouselItems.length === 0 ? (
+                    <EmptyState
+                      title="No ticker items"
+                      description="Add an announcement for the homepage strip."
+                      actionLabel="Add item"
+                      onAction={() => {
+                        setEditingItem(null)
+                        setItemText('')
+                        setIsAddModalOpen(true)
+                      }}
+                    />
+                  ) : (
+                    <div className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border">
+                      {carouselItems.map((item, index) => (
+                        <div
+                          key={item.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-surface-2/40 transition-colors"
+                        >
+                          <p
+                            title={item.text}
+                            className="text-sm font-normal text-text truncate min-w-0 flex-1"
+                          >
+                            {item.text}
+                          </p>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={index === 0}
+                              onClick={() => handleMove(index, 'up')}
+                              title="Move up"
+                              aria-label="Move item up"
+                              className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                            >
+                              <ArrowUp size={14} weight="regular" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={index === carouselItems.length - 1}
+                              onClick={() => handleMove(index, 'down')}
+                              title="Move down"
+                              aria-label="Move item down"
+                              className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                            >
+                              <ArrowDown size={14} weight="regular" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleActive(item)}
+                              className={`relative hit-44 h-8 px-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                                item.active
+                                  ? 'bg-surface border-accent-bright text-accent-bright'
+                                  : 'bg-surface-2 border-border text-muted hover:text-text'
+                              }`}
+                            >
+                              {item.active ? 'Active' : 'Inactive'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingItem(item)
+                                setItemText(item.text)
+                                setIsAddModalOpen(true)
+                              }}
+                              title="Edit text"
+                              aria-label="Edit item"
+                              className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-text hover:bg-surface-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                            >
+                              <PencilSimple size={14} weight="regular" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCarouselItem(item)}
+                              title="Delete item"
+                              aria-label="Delete item"
+                              className="relative hit-44 w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted hover:text-error hover:bg-error/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                            >
+                              <Trash size={14} weight="regular" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
+                {/* Right: Ticker Speed & Live Preview */}
+                <div className="lg:col-span-5 bg-bg border border-border rounded-2xl p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="setup-ticker-speed-slider"
+                      className="text-sm font-medium text-text"
+                    >
+                      Ticker speed
+                    </label>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      {tickerSpeed} / 10
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <input
+                      id="setup-ticker-speed-slider"
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      value={tickerSpeed}
+                      aria-label="Ticker speed"
+                      onChange={(e) => {
+                        const nextVal = normalizeTickerSpeed(Number(e.target.value))
+                        setTickerSpeed(nextVal)
+                        setTickerSpeedSaved(false)
+                        setTickerSpeedError(null)
+                      }}
+                      className="w-full accent-accent-bright cursor-pointer"
+                    />
+                    <div className="flex items-center justify-between text-xs text-muted">
+                      <span>Slow</span>
+                      <span>Fast</span>
+                    </div>
+                  </div>
+
+                  {/* Live Preview Strip */}
+                  <div
+                    aria-label="Ticker speed live preview"
+                    className="w-full bg-surface border border-border rounded-xl py-2.5 overflow-hidden select-none relative"
+                  >
+                    <div
+                      ref={previewTrackRef}
+                      className="flex will-change-transform animate-ticker"
+                      style={{
+                        animationDuration: `${previewBaseDurationSec}s`
+                      }}
+                    >
+                      <div
+                        ref={previewGroupRef}
+                        className="flex shrink-0 items-center whitespace-nowrap font-dot text-[15px] md:text-[17px] leading-normal tracking-[0.16em] text-text"
+                      >
+                        {TICKER_PREVIEW_SAMPLE_ITEMS.map((sample, idx) => (
+                          <span key={`prev-a-${idx}`} className="inline-flex items-center">
+                            <span>{sample}</span>
+                            <span
+                              className="mx-4 md:mx-6 text-accent select-none"
+                              aria-hidden="true"
+                            >
+                              /
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        className="flex shrink-0 items-center whitespace-nowrap font-dot text-[15px] md:text-[17px] leading-normal tracking-[0.16em] text-text"
+                      >
+                        {TICKER_PREVIEW_SAMPLE_ITEMS.map((sample, idx) => (
+                          <span key={`prev-b-${idx}`} className="inline-flex items-center">
+                            <span>{sample}</span>
+                            <span
+                              className="mx-4 md:mx-6 text-accent select-none"
+                              aria-hidden="true"
+                            >
+                              /
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {tickerSpeedError && (
+                    <p role="alert" className="text-xs text-error">
+                      {tickerSpeedError}
+                    </p>
+                  )}
+
+                  <div className="pt-3.5 border-t border-border flex flex-wrap items-center justify-between gap-2.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      leftIcon={ArrowCounterClockwise}
+                      disabled={isSavingTickerSpeed || tickerSpeed === DEFAULT_TICKER_SPEED}
+                      onClick={handleResetTickerSpeed}
+                      className="rounded-full"
+                    >
+                      Reset to default
+                    </Button>
+
+                    <div className="flex items-center gap-2.5 ml-auto">
+                      {tickerSpeedSaved && !isTickerSpeedDirty && (
+                        <span className="text-xs text-accent-bright inline-flex items-center gap-1">
+                          <Check size={14} weight="regular" />
+                          <span>Saved</span>
+                        </span>
+                      )}
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        leftIcon={FloppyDisk}
+                        disabled={!isTickerSpeedDirty || isSavingTickerSpeed}
+                        isLoading={isSavingTickerSpeed}
+                        onClick={() => void handleSaveTickerSpeed()}
+                        className="rounded-full px-4"
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Card 2: Site Icon */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Site icon
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Choose the primary icon shown in the footer and About page.
+                  </p>
+                </div>
+
+                <div className="shrink-0 self-start sm:self-center min-h-[20px] flex items-center">
+                  {primaryIconSaved && !isPrimaryIconDirty && (
+                    <span className="text-xs text-accent-bright inline-flex items-center gap-1">
+                      <Check size={14} weight="regular" />
+                      <span>Saved</span>
+                    </span>
+                  )}
+                  {isPrimaryIconDirty && (
+                    <span className="text-xs text-muted inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-accent-bright"
+                      />
+                      <span>Unsaved changes</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div
+                role="radiogroup"
+                aria-label="Site icon"
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3.5"
+              >
+                {PRIMARY_ICON_OPTIONS.map((opt) => {
+                  const isSelected = primaryIcon === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      disabled={isSavingPrimaryIcon}
+                      onClick={() => {
+                        setPrimaryIcon(opt.value)
+                        setPrimaryIconSaved(false)
+                        setPrimaryIconError(null)
+                      }}
+                      className={`relative flex flex-col items-center text-center gap-3 p-4 rounded-2xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
+                        isSelected
+                          ? 'border-accent-bright bg-accent-bright/10 ring-1 ring-accent-bright/40'
+                          : 'border-border bg-bg hover:border-text/30 hover:bg-surface-2/60'
+                      }`}
+                    >
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-3 right-3 w-5 h-5 rounded-full bg-accent-bright text-on-accent flex items-center justify-center"
+                        >
+                          <Check size={12} weight="bold" />
+                        </span>
+                      )}
+                      <FooterMark size={56} previewVariant={opt.value} />
+                      <div className="space-y-0.5">
+                        <div className="text-sm font-medium text-text">{opt.label}</div>
+                        <div className="text-xs text-muted">{opt.description}</div>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {primaryIconError && (
+                <p role="alert" className="text-xs text-error">
+                  {primaryIconError}
+                </p>
+              )}
+
+              <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  leftIcon={ArrowCounterClockwise}
+                  disabled={isSavingPrimaryIcon || primaryIcon === DEFAULT_PRIMARY_ICON}
+                  onClick={handleResetPrimaryIcon}
+                  className="rounded-full self-start sm:self-auto"
+                >
+                  Reset to default
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  leftIcon={FloppyDisk}
+                  disabled={!isPrimaryIconDirty || isSavingPrimaryIcon}
+                  isLoading={isSavingPrimaryIcon}
+                  onClick={() => void handleSavePrimaryIcon()}
+                  className="rounded-full px-5 self-end sm:self-auto"
+                >
+                  Save
+                </Button>
+              </div>
+            </section>
+          </div>
+
+          {/* Group 2: Auction room (Auction Display and Rules) */}
+          <div
+            id="display-group-panel-auction"
+            role="tabpanel"
+            aria-labelledby="display-group-tab-auction"
+            hidden={activeDisplayGroup !== 'auction'}
+            className="space-y-5"
+          >
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Auction Display and Rules
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Configure projector animations, timing windows, bid increments, and squad caps.
+                  </p>
+                </div>
+
+                <div className="px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs text-text shrink-0 self-start sm:self-center">
+                  Applies to:{' '}
+                  <strong className="font-semibold text-accent-bright">
+                    {effectiveSeason?.name || 'None selected'}
+                  </strong>
+                </div>
+              </div>
+
+              {!effectiveSeason ? (
+                <EmptyState
+                  title="No active season selected"
+                  description="Select or create a season in Seasons to configure auction settings."
+                />
+              ) : isLoadingAuctionSettings ? (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {[1, 2, 3, 4].map((i) => (
+                      <SkeletonBlock key={i} className="h-16 bg-bg border border-border rounded-2xl" />
+                    ))}
+                  </div>
+                  <div className="pt-4 border-t border-border grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {[5, 6].map((i) => (
+                      <SkeletonBlock key={i} className="h-24 bg-bg border border-border rounded-2xl" />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSaveAuctionSettings} className="space-y-6">
+                  {/* Block 1: Animation and timing */}
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h3 className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted">
+                        Animation and timing
+                      </h3>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3">
+                        <label
+                          htmlFor="toggle-secured-enabled"
+                          className="text-sm font-medium text-text cursor-pointer"
+                        >
+                          Secured animation
+                        </label>
+
+                        <button
+                          id="toggle-secured-enabled"
+                          type="button"
+                          role="switch"
+                          aria-checked={securedEnabled}
+                          onClick={() => setSecuredEnabled((v) => !v)}
+                          className="inline-flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 rounded-full bg-bg border border-border hover:border-text/30 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                        >
+                          <span
+                            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                              securedEnabled ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                                securedEnabled
+                                  ? 'translate-x-5 bg-white'
+                                  : 'translate-x-0.5 bg-muted'
+                              }`}
+                            />
+                          </span>
+                          <span className="text-xs font-medium text-text min-w-[22px] text-left">
+                            {securedEnabled ? 'On' : 'Off'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-5">
+                      {/* Secured sequence length */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="secured-duration-number"
+                            className="text-sm font-medium text-text"
+                          >
+                            Secured sequence length
+                          </label>
+                          <span className="font-mono text-xs text-muted tabular-nums">2–15 s</span>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min={2}
+                            max={15}
+                            step={0.1}
+                            aria-label="Secured sequence length slider"
+                            value={
+                              !isNaN(parsedDuration)
+                                ? Math.min(15, Math.max(2, parsedDuration))
+                                : 5.6
+                            }
+                            onChange={(e) => setSecuredDurationInput(e.target.value)}
+                            className="flex-1 h-2 bg-surface-2 rounded-full accent-accent-bright cursor-pointer"
+                          />
+                          <div className="relative w-24 shrink-0">
+                            <input
+                              id="secured-duration-number"
+                              type="number"
+                              min={2}
+                              max={15}
+                              step={0.1}
+                              value={securedDurationInput}
+                              onChange={(e) => setSecuredDurationInput(e.target.value)}
+                              className={`w-full min-h-[42px] bg-bg border rounded-xl pl-3 pr-7 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
+                                durationError
+                                  ? 'border-error focus:border-error'
+                                  : 'border-border focus:border-accent-bright'
+                              }`}
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
+                              s
+                            </span>
+                          </div>
+                        </div>
+
+                        {durationError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{durationError}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Price count-up */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="price-countup-number"
+                            className="text-sm font-medium text-text"
+                          >
+                            Price count-up
+                          </label>
+                          <span className="font-mono text-xs text-muted tabular-nums">
+                            0.3–6 s, ≤ length
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="range"
+                            min={0.3}
+                            max={6}
+                            step={0.1}
+                            aria-label="Price count-up slider"
+                            value={
+                              !isNaN(parsedCountup)
+                                ? Math.min(6, Math.max(0.3, parsedCountup))
+                                : 1.8
+                            }
+                            onChange={(e) => setPriceCountupInput(e.target.value)}
+                            className="flex-1 h-2 bg-surface-2 rounded-full accent-accent-bright cursor-pointer"
+                          />
+                          <div className="relative w-24 shrink-0">
+                            <input
+                              id="price-countup-number"
+                              type="number"
+                              min={0.3}
+                              max={6}
+                              step={0.1}
+                              value={priceCountupInput}
+                              onChange={(e) => setPriceCountupInput(e.target.value)}
+                              className={`w-full min-h-[42px] bg-bg border rounded-xl pl-3 pr-7 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
+                                countupError
+                                  ? 'border-error focus:border-error'
+                                  : 'border-border focus:border-accent-bright'
+                              }`}
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
+                              s
+                            </span>
+                          </div>
+                        </div>
+
+                        {countupError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{countupError}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bid update animation */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="bid-update-ms-input"
+                            className="text-sm font-medium text-text"
+                          >
+                            Bid update animation
+                          </label>
+                          <span className="font-mono text-xs text-muted tabular-nums">
+                            100–2000 ms
+                          </span>
+                        </div>
+
+                        <div className="relative max-w-[200px]">
+                          <input
+                            id="bid-update-ms-input"
+                            type="number"
+                            min={100}
+                            max={2000}
+                            step={50}
+                            value={bidUpdateMsInput}
+                            onChange={(e) => setBidUpdateMsInput(e.target.value)}
+                            className={`w-full min-h-[42px] bg-bg border rounded-xl pl-3.5 pr-10 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
+                              bidUpdateError
+                                ? 'border-error focus:border-error'
+                                : 'border-border focus:border-accent-bright'
+                            }`}
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
+                            ms
+                          </span>
+                        </div>
+
+                        {bidUpdateError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{bidUpdateError}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Catch-up window after refresh */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="catchup-window-input"
+                            className="text-sm font-medium text-text"
+                          >
+                            Catch-up window after refresh
+                          </label>
+                          <span className="font-mono text-xs text-muted tabular-nums">0–120 s</span>
+                        </div>
+
+                        <div className="relative max-w-[200px]">
+                          <input
+                            id="catchup-window-input"
+                            type="number"
+                            min={0}
+                            max={120}
+                            step={1}
+                            value={catchupWindowInput}
+                            onChange={(e) => setCatchupWindowInput(e.target.value)}
+                            className={`w-full min-h-[42px] bg-bg border rounded-xl pl-3.5 pr-9 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
+                              catchupError
+                                ? 'border-error focus:border-error'
+                                : 'border-border focus:border-accent-bright'
+                            }`}
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
+                            s
+                          </span>
+                        </div>
+
+                        {catchupError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{catchupError}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Block 2: Bidding and squad rules */}
+                  <div className="pt-5 border-t border-border space-y-4">
+                    <h3 className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted">
+                      Bidding and squad rules
+                    </h3>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-5">
+                      {/* Bid increments */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="new-bid-increment-input"
+                            className="text-sm font-medium text-text"
+                          >
+                            Bid increments
+                          </label>
+                          <span className="font-mono text-xs text-muted">Min 1 value</span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {bidIncrements.map((inc) => (
+                            <div
+                              key={inc}
+                              className="h-9 pl-3 pr-1.5 rounded-full bg-bg border border-border inline-flex items-center gap-1.5 font-mono text-xs font-medium text-points tabular-nums"
+                            >
+                              <span>+{inc.toLocaleString()}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveIncrementChip(inc)}
+                                disabled={bidIncrements.length <= 1}
+                                title={
+                                  bidIncrements.length <= 1
+                                    ? 'At least one increment is required'
+                                    : `Remove +${inc}`
+                                }
+                                aria-label={`Remove increment ${inc}`}
+                                className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:text-error hover:bg-error/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                              >
+                                <X size={13} weight="regular" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="new-bid-increment-input"
+                            type="number"
+                            min={1}
+                            step="any"
+                            value={newIncrementInput}
+                            onChange={(e) => {
+                              setNewIncrementInput(e.target.value)
+                              setIncrementError(null)
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                handleAddIncrementChip()
+                              }
+                            }}
+                            placeholder="Add increment (e.g. 50)"
+                            className="flex-1 min-h-[42px] bg-bg border border-border rounded-xl px-3.5 py-2 font-mono text-sm text-text placeholder-muted focus:outline-none focus:border-accent-bright"
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="md"
+                            leftIcon={Plus}
+                            onClick={handleAddIncrementChip}
+                            disabled={!newIncrementInput.trim()}
+                            className="min-h-[42px] rounded-full shrink-0"
+                          >
+                            Add
+                          </Button>
+                        </div>
+
+                        {incrementError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{incrementError}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Maximum squad size */}
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <label
+                            htmlFor="max-squad-size-input"
+                            className="text-sm font-medium text-text"
+                          >
+                            Maximum squad size
+                          </label>
+
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={noSquadLimit}
+                            onClick={() => setNoSquadLimit((v) => !v)}
+                            className="inline-flex items-center gap-2.5 min-h-[40px] px-3 py-1 rounded-full bg-bg border border-border hover:border-text/30 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                          >
+                            <span
+                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                                noSquadLimit ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                                  noSquadLimit
+                                    ? 'translate-x-5 bg-white'
+                                    : 'translate-x-0.5 bg-muted'
+                                }`}
+                              />
+                            </span>
+                            <span className="text-xs font-medium text-text">No limit</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <input
+                            id="max-squad-size-input"
+                            type="number"
+                            min={1}
+                            step={1}
+                            disabled={noSquadLimit}
+                            value={noSquadLimit ? '' : maxSquadSizeInput}
+                            placeholder={noSquadLimit ? 'No squad limit' : '12'}
+                            onChange={(e) => setMaxSquadSizeInput(e.target.value)}
+                            className={`w-full max-w-[200px] min-h-[42px] bg-bg border rounded-xl px-3.5 py-2 font-mono text-sm font-medium text-text placeholder-muted focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
+                              maxSquadError
+                                ? 'border-error focus:border-error'
+                                : 'border-border focus:border-accent-bright'
+                            }`}
+                          />
+                          {!noSquadLimit && (
+                            <span className="font-mono text-xs text-muted">Min 1</span>
+                          )}
+                        </div>
+
+                        {maxSquadError && (
+                          <div className="flex items-center gap-1.5 text-xs text-error">
+                            <WarningCircle size={15} weight="regular" className="shrink-0" />
+                            <span>{maxSquadError}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sticky Bottom Footer Bar */}
+                  <div className="sticky bottom-0 z-10 -mx-5 sm:-mx-6 -mb-5 sm:-mb-6 px-5 sm:px-6 py-3.5 bg-surface/95 backdrop-blur-sm border-t border-border rounded-b-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="md"
+                        leftIcon={Play}
+                        onClick={() => {
+                          setPreviewReplayKey((k) => k + 1)
+                          setIsPreviewOpen(true)
+                        }}
+                        className="rounded-full"
+                      >
+                        Preview secured animation
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="md"
+                        leftIcon={ArrowCounterClockwise}
+                        onClick={handleResetAuctionDefaults}
+                        disabled={isSavingAuctionSettings}
+                        className="rounded-full"
+                      >
+                        Reset to defaults
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-3 self-end sm:self-auto">
+                      {isAuctionFormDirty && (
+                        <span className="text-xs text-muted inline-flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full bg-accent-bright"
+                          />
+                          <span>Unsaved changes</span>
+                        </span>
+                      )}
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="md"
+                        leftIcon={FloppyDisk}
+                        disabled={
+                          !isAuctionFormDirty || !isAuctionFormValid || isSavingAuctionSettings
+                        }
+                        isLoading={isSavingAuctionSettings}
+                        className="rounded-full px-5"
+                      >
+                        Save settings
+                      </Button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </section>
+          </div>
+
+          {/* Group 3: Effects (Confetti + Holo stars + Holo pulsate) */}
+          <div
+            id="display-group-panel-effects"
+            role="tabpanel"
+            aria-labelledby="display-group-tab-effects"
+            hidden={activeDisplayGroup !== 'effects'}
+            className="space-y-5"
+          >
+            {/* Card 1: Confetti */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Confetti
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Adjust projector celebration fall speed or send a live test burst.
+                  </p>
+                </div>
+
+                <div className="shrink-0 self-start sm:self-center min-h-[20px] flex items-center">
+                  {confettiSpeedSaved && !isConfettiSpeedDirty && (
+                    <span className="text-xs text-accent-bright inline-flex items-center gap-1">
+                      <Check size={14} weight="regular" />
+                      <span>Saved</span>
+                    </span>
+                  )}
+                  {isConfettiSpeedDirty && (
+                    <span className="text-xs text-muted inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-accent-bright"
+                      />
+                      <span>Unsaved changes</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-center">
                 <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="setup-confetti-fall-speed-slider"
+                      className="text-sm font-medium text-text"
+                    >
+                      Fall speed
+                    </label>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      {confettiFallSpeed} / 10
+                    </span>
+                  </div>
                   <input
-                    id="setup-ticker-speed-slider"
+                    id="setup-confetti-fall-speed-slider"
                     type="range"
                     min={1}
                     max={10}
                     step={1}
-                    value={tickerSpeed}
-                    aria-label="Ticker speed"
+                    value={confettiFallSpeed}
+                    aria-label="Fall speed"
                     onChange={(e) => {
-                      const nextVal = normalizeTickerSpeed(Number(e.target.value))
-                      setTickerSpeed(nextVal)
-                      setTickerSpeedSaved(false)
-                      setTickerSpeedError(null)
+                      const nextVal = normalizeConfettiFallSpeed(Number(e.target.value))
+                      setConfettiFallSpeed(nextVal)
+                      setConfettiSpeedSaved(false)
+                      setConfettiSpeedError(null)
                     }}
                     className="w-full accent-accent-bright cursor-pointer"
                   />
@@ -1435,641 +2353,51 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   </div>
                 </div>
 
-                {/* Live Preview Strip */}
-                <div
-                  aria-label="Ticker speed live preview"
-                  className="w-full bg-surface border border-border rounded-xl py-3 overflow-hidden select-none relative"
-                >
-                  <div
-                    ref={previewTrackRef}
-                    className="flex will-change-transform animate-ticker"
-                    style={{
-                      animationDuration: `${previewBaseDurationSec}s`
-                    }}
-                  >
-                    <div
-                      ref={previewGroupRef}
-                      className="flex shrink-0 items-center whitespace-nowrap font-dot text-[15px] md:text-[17px] leading-normal tracking-[0.16em] text-text"
-                    >
-                      {TICKER_PREVIEW_SAMPLE_ITEMS.map((sample, idx) => (
-                        <span key={`prev-a-${idx}`} className="inline-flex items-center">
-                          <span>{sample}</span>
-                          <span className="mx-4 md:mx-6 text-accent select-none" aria-hidden="true">
-                            /
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                    <div
-                      aria-hidden="true"
-                      className="flex shrink-0 items-center whitespace-nowrap font-dot text-[15px] md:text-[17px] leading-normal tracking-[0.16em] text-text"
-                    >
-                      {TICKER_PREVIEW_SAMPLE_ITEMS.map((sample, idx) => (
-                        <span key={`prev-b-${idx}`} className="inline-flex items-center">
-                          <span>{sample}</span>
-                          <span className="mx-4 md:mx-6 text-accent select-none" aria-hidden="true">
-                            /
-                          </span>
-                        </span>
-                      ))}
-                    </div>
+                {(confettiSpeedError || confettiTestError) && (
+                  <div className="space-y-1.5">
+                    {confettiSpeedError && (
+                      <p role="alert" className="text-xs text-error">
+                        {confettiSpeedError}
+                      </p>
+                    )}
+                    {confettiTestError && (
+                      <p role="alert" className="text-xs text-error">
+                        {confettiTestError}
+                      </p>
+                    )}
                   </div>
-                </div>
-
-                {tickerSpeedError && (
-                  <p role="alert" className="text-xs text-error">
-                    {tickerSpeedError}
-                  </p>
                 )}
+              </div>
 
-                <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-2.5">
+              <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    leftIcon={Play}
+                    disabled={isConfettiTestCoolingDown}
+                    onClick={() => void handleTestConfettiOnProjector()}
+                    className="rounded-full"
+                  >
+                    Test on projector
+                  </Button>
+
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
+                    size="md"
                     leftIcon={ArrowCounterClockwise}
-                    disabled={isSavingTickerSpeed || tickerSpeed === DEFAULT_TICKER_SPEED}
-                    onClick={handleResetTickerSpeed}
+                    disabled={
+                      isSavingConfettiSpeed || confettiFallSpeed === DEFAULT_CONFETTI_FALL_SPEED
+                    }
+                    onClick={handleResetConfettiSpeed}
                     className="rounded-full"
                   >
                     Reset to default
                   </Button>
-
-                  <div className="flex items-center gap-2.5 ml-auto">
-                    {tickerSpeedSaved && !isTickerSpeedDirty && (
-                      <span className="text-xs text-accent-bright inline-flex items-center gap-1">
-                        <Check size={14} weight="regular" />
-                        <span>Saved</span>
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      leftIcon={FloppyDisk}
-                      disabled={!isTickerSpeedDirty || isSavingTickerSpeed}
-                      isLoading={isSavingTickerSpeed}
-                      onClick={() => void handleSaveTickerSpeed()}
-                      className="rounded-full px-4"
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 2: Auction Display and Rules */}
-          <section className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-border">
-              <h2 className="font-syne font-bold text-xl text-text tracking-tight">
-                Auction Display and Rules
-              </h2>
-
-              <div className="px-3.5 py-1.5 rounded-full bg-surface-2 border border-border text-xs text-text shrink-0 self-start sm:self-auto">
-                Applies to the selected season:{' '}
-                <strong className="font-semibold text-accent-bright">
-                  {effectiveSeason?.name || 'None selected'}
-                </strong>
-              </div>
-            </div>
-
-            {!effectiveSeason ? (
-              <EmptyState
-                title="No active season selected"
-                description="Select or create a season in Seasons to configure auction settings."
-              />
-            ) : isLoadingAuctionSettings ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {[1, 2, 3, 4].map((i) => (
-                  <SkeletonBlock
-                    key={i}
-                    className="h-20 bg-bg border border-border rounded-2xl"
-                  />
-                ))}
-              </div>
-            ) : (
-              <form onSubmit={handleSaveAuctionSettings} className="space-y-6">
-                {/* Group 1: Animation & Timing */}
-                <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4 py-1">
-                    <label
-                      htmlFor="toggle-secured-enabled"
-                      className="text-sm font-medium text-text cursor-pointer"
-                    >
-                      Secured animation
-                    </label>
-
-                    <button
-                      id="toggle-secured-enabled"
-                      type="button"
-                      role="switch"
-                      aria-checked={securedEnabled}
-                      onClick={() => setSecuredEnabled((v) => !v)}
-                      className="inline-flex items-center gap-3 min-h-[40px] px-3 py-1.5 rounded-full bg-bg border border-border hover:border-text/30 transition-colors shrink-0 cursor-pointer"
-                    >
-                      <span
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                          securedEnabled ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                            securedEnabled
-                              ? 'translate-x-5 bg-white'
-                              : 'translate-x-0.5 bg-muted'
-                          }`}
-                        />
-                      </span>
-                      <span className="text-xs font-medium text-text min-w-[22px] text-left">
-                        {securedEnabled ? 'On' : 'Off'}
-                      </span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    {/* Secured sequence length */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="secured-duration-number"
-                          className="text-sm font-medium text-text"
-                        >
-                          Secured sequence length
-                        </label>
-                        <span className="font-mono text-xs text-muted tabular-nums">2–15 s</span>
-                      </div>
-
-                      <div className="flex items-center gap-3.5">
-                        <input
-                          type="range"
-                          min={2}
-                          max={15}
-                          step={0.1}
-                          aria-label="Secured sequence length slider"
-                          value={
-                            !isNaN(parsedDuration)
-                              ? Math.min(15, Math.max(2, parsedDuration))
-                              : 5.6
-                          }
-                          onChange={(e) => setSecuredDurationInput(e.target.value)}
-                          className="flex-1 h-2 bg-surface-2 rounded-full accent-accent-bright cursor-pointer"
-                        />
-                        <div className="relative w-24 shrink-0">
-                          <input
-                            id="secured-duration-number"
-                            type="number"
-                            min={2}
-                            max={15}
-                            step={0.1}
-                            value={securedDurationInput}
-                            onChange={(e) => setSecuredDurationInput(e.target.value)}
-                            className={`w-full min-h-[42px] bg-surface border rounded-xl pl-3 pr-7 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
-                              durationError
-                                ? 'border-error focus:border-error'
-                                : 'border-border focus:border-accent-bright'
-                            }`}
-                          />
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
-                            s
-                          </span>
-                        </div>
-                      </div>
-
-                      {durationError && (
-                        <div className="flex items-center gap-1.5 text-xs text-error">
-                          <WarningCircle size={15} weight="regular" className="shrink-0" />
-                          <span>{durationError}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Price count-up */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="price-countup-number"
-                          className="text-sm font-medium text-text"
-                        >
-                          Price count-up
-                        </label>
-                        <span className="font-mono text-xs text-muted tabular-nums">
-                          0.3–6 s, ≤ length
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-3.5">
-                        <input
-                          type="range"
-                          min={0.3}
-                          max={6}
-                          step={0.1}
-                          aria-label="Price count-up slider"
-                          value={
-                            !isNaN(parsedCountup)
-                              ? Math.min(6, Math.max(0.3, parsedCountup))
-                              : 1.8
-                          }
-                          onChange={(e) => setPriceCountupInput(e.target.value)}
-                          className="flex-1 h-2 bg-surface-2 rounded-full accent-accent-bright cursor-pointer"
-                        />
-                        <div className="relative w-24 shrink-0">
-                          <input
-                            id="price-countup-number"
-                            type="number"
-                            min={0.3}
-                            max={6}
-                            step={0.1}
-                            value={priceCountupInput}
-                            onChange={(e) => setPriceCountupInput(e.target.value)}
-                            className={`w-full min-h-[42px] bg-surface border rounded-xl pl-3 pr-7 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
-                              countupError
-                                ? 'border-error focus:border-error'
-                                : 'border-border focus:border-accent-bright'
-                            }`}
-                          />
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
-                            s
-                          </span>
-                        </div>
-                      </div>
-
-                      {countupError && (
-                        <div className="flex items-center gap-1.5 text-xs text-error">
-                          <WarningCircle size={15} weight="regular" className="shrink-0" />
-                          <span>{countupError}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Bid update animation */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="bid-update-ms-input"
-                          className="text-sm font-medium text-text"
-                        >
-                          Bid update animation
-                        </label>
-                        <span className="font-mono text-xs text-muted tabular-nums">
-                          100–2000 ms
-                        </span>
-                      </div>
-
-                      <div className="relative max-w-[200px]">
-                        <input
-                          id="bid-update-ms-input"
-                          type="number"
-                          min={100}
-                          max={2000}
-                          step={50}
-                          value={bidUpdateMsInput}
-                          onChange={(e) => setBidUpdateMsInput(e.target.value)}
-                          className={`w-full min-h-[42px] bg-surface border rounded-xl pl-3.5 pr-10 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
-                            bidUpdateError
-                              ? 'border-error focus:border-error'
-                              : 'border-border focus:border-accent-bright'
-                          }`}
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
-                          ms
-                        </span>
-                      </div>
-
-                      {bidUpdateError && (
-                        <div className="flex items-center gap-1.5 text-xs text-error">
-                          <WarningCircle size={15} weight="regular" className="shrink-0" />
-                          <span>{bidUpdateError}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Catch-up window after refresh */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="catchup-window-input"
-                          className="text-sm font-medium text-text"
-                        >
-                          Catch-up window after refresh
-                        </label>
-                        <span className="font-mono text-xs text-muted tabular-nums">0–120 s</span>
-                      </div>
-
-                      <div className="relative max-w-[200px]">
-                        <input
-                          id="catchup-window-input"
-                          type="number"
-                          min={0}
-                          max={120}
-                          step={1}
-                          value={catchupWindowInput}
-                          onChange={(e) => setCatchupWindowInput(e.target.value)}
-                          className={`w-full min-h-[42px] bg-surface border rounded-xl pl-3.5 pr-9 py-2 font-mono text-sm font-medium text-text tabular-nums focus:outline-none ${
-                            catchupError
-                              ? 'border-error focus:border-error'
-                              : 'border-border focus:border-accent-bright'
-                          }`}
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted">
-                          s
-                        </span>
-                      </div>
-
-                      {catchupError && (
-                        <div className="flex items-center gap-1.5 text-xs text-error">
-                          <WarningCircle size={15} weight="regular" className="shrink-0" />
-                          <span>{catchupError}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
                 </div>
 
-                {/* Group 2: Bidding & Squad Rules */}
-                <div className="pt-6 border-t border-border grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  {/* Bid increments */}
-                  <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label
-                        htmlFor="new-bid-increment-input"
-                        className="text-sm font-medium text-text"
-                      >
-                        Bid increments
-                      </label>
-                      <span className="font-mono text-xs text-muted">Min 1 value</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {bidIncrements.map((inc) => (
-                        <div
-                          key={inc}
-                          className="h-9 pl-3 pr-1.5 rounded-full bg-surface border border-border inline-flex items-center gap-1.5 font-mono text-xs font-medium text-points tabular-nums"
-                        >
-                          <span>+{inc.toLocaleString()}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveIncrementChip(inc)}
-                            disabled={bidIncrements.length <= 1}
-                            title={
-                              bidIncrements.length <= 1
-                                ? 'At least one increment is required'
-                                : `Remove +${inc}`
-                            }
-                            aria-label={`Remove increment ${inc}`}
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-muted hover:text-error hover:bg-error/10 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-                          >
-                            <X size={13} weight="regular" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <input
-                        id="new-bid-increment-input"
-                        type="number"
-                        min={1}
-                        step="any"
-                        value={newIncrementInput}
-                        onChange={(e) => {
-                          setNewIncrementInput(e.target.value)
-                          setIncrementError(null)
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            handleAddIncrementChip()
-                          }
-                        }}
-                        placeholder="Add increment (e.g. 50)"
-                        className="flex-1 min-h-[42px] bg-surface border border-border rounded-xl px-3.5 py-2 font-mono text-sm text-text placeholder-muted focus:outline-none focus:border-accent-bright"
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="md"
-                        leftIcon={Plus}
-                        onClick={handleAddIncrementChip}
-                        disabled={!newIncrementInput.trim()}
-                        className="min-h-[42px] rounded-full shrink-0"
-                      >
-                        Add
-                      </Button>
-                    </div>
-
-                    {incrementError && (
-                      <div className="flex items-center gap-1.5 text-xs text-error">
-                        <WarningCircle size={15} weight="regular" className="shrink-0" />
-                        <span>{incrementError}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Maximum squad size */}
-                  <div className="p-4 sm:p-5 rounded-2xl bg-bg border border-border space-y-3.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <label
-                        htmlFor="max-squad-size-input"
-                        className="text-sm font-medium text-text"
-                      >
-                        Maximum squad size
-                      </label>
-
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={noSquadLimit}
-                        onClick={() => setNoSquadLimit((v) => !v)}
-                        className="inline-flex items-center gap-2.5 min-h-[36px] px-3 py-1 rounded-full bg-surface border border-border hover:border-text/30 transition-colors shrink-0 cursor-pointer"
-                      >
-                        <span
-                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                            noSquadLimit ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                              noSquadLimit
-                                ? 'translate-x-5 bg-white'
-                                : 'translate-x-0.5 bg-muted'
-                            }`}
-                          />
-                        </span>
-                        <span className="text-xs font-medium text-text">No limit</span>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <input
-                        id="max-squad-size-input"
-                        type="number"
-                        min={1}
-                        step={1}
-                        disabled={noSquadLimit}
-                        value={noSquadLimit ? '' : maxSquadSizeInput}
-                        placeholder={noSquadLimit ? 'No squad limit' : '12'}
-                        onChange={(e) => setMaxSquadSizeInput(e.target.value)}
-                        className={`w-full max-w-[200px] min-h-[42px] bg-surface border rounded-xl px-3.5 py-2 font-mono text-sm font-medium text-text placeholder-muted focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${
-                          maxSquadError
-                            ? 'border-error focus:border-error'
-                            : 'border-border focus:border-accent-bright'
-                        }`}
-                      />
-                      {!noSquadLimit && (
-                        <span className="font-mono text-xs text-muted">Min 1</span>
-                      )}
-                    </div>
-
-                    {maxSquadError && (
-                      <div className="flex items-center gap-1.5 text-xs text-error">
-                        <WarningCircle size={15} weight="regular" className="shrink-0" />
-                        <span>{maxSquadError}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Card Footer: Secondary Actions Left, Single Primary Save Right */}
-                <div className="pt-5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="md"
-                      leftIcon={Play}
-                      onClick={() => {
-                        setPreviewReplayKey((k) => k + 1)
-                        setIsPreviewOpen(true)
-                      }}
-                      className="rounded-full"
-                    >
-                      Preview secured animation
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="md"
-                      leftIcon={ArrowCounterClockwise}
-                      onClick={handleResetAuctionDefaults}
-                      disabled={isSavingAuctionSettings}
-                      className="rounded-full"
-                    >
-                      Reset to defaults
-                    </Button>
-                  </div>
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    leftIcon={FloppyDisk}
-                    disabled={!isAuctionFormDirty || !isAuctionFormValid || isSavingAuctionSettings}
-                    isLoading={isSavingAuctionSettings}
-                    className="rounded-full px-5 self-end sm:self-auto"
-                  >
-                    Save settings
-                  </Button>
-                </div>
-              </form>
-            )}
-          </section>
-
-          {/* Section 3: Confetti (rendered once, in Display tab only) */}
-          <section className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6">
-            <div className="pb-5 border-b border-border">
-              <h2 className="font-syne font-bold text-xl text-text tracking-tight">Confetti</h2>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="setup-confetti-fall-speed-slider"
-                    className="text-sm font-medium text-text"
-                  >
-                    Fall speed
-                  </label>
-                  <span className="font-mono text-xs text-muted tabular-nums">
-                    {confettiFallSpeed} / 10
-                  </span>
-                </div>
-                <input
-                  id="setup-confetti-fall-speed-slider"
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  value={confettiFallSpeed}
-                  aria-label="Fall speed"
-                  onChange={(e) => {
-                    const nextVal = normalizeConfettiFallSpeed(Number(e.target.value))
-                    setConfettiFallSpeed(nextVal)
-                    setConfettiSpeedSaved(false)
-                    setConfettiSpeedError(null)
-                  }}
-                  className="w-full accent-accent-bright cursor-pointer"
-                />
-                <div className="flex items-center justify-between text-xs text-muted">
-                  <span>Slow</span>
-                  <span>Fast</span>
-                </div>
-              </div>
-
-              {(confettiSpeedError || confettiTestError) && (
-                <div className="space-y-1.5">
-                  {confettiSpeedError && (
-                    <p role="alert" className="text-xs text-error">
-                      {confettiSpeedError}
-                    </p>
-                  )}
-                  {confettiTestError && (
-                    <p role="alert" className="text-xs text-error">
-                      {confettiTestError}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="pt-5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  leftIcon={Play}
-                  disabled={isConfettiTestCoolingDown}
-                  onClick={() => void handleTestConfettiOnProjector()}
-                  className="rounded-full"
-                >
-                  Test on projector
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="md"
-                  leftIcon={ArrowCounterClockwise}
-                  disabled={
-                    isSavingConfettiSpeed || confettiFallSpeed === DEFAULT_CONFETTI_FALL_SPEED
-                  }
-                  onClick={handleResetConfettiSpeed}
-                  className="rounded-full"
-                >
-                  Reset to default
-                </Button>
-              </div>
-
-              <div className="flex items-center gap-3 self-end sm:self-auto">
-                {confettiSpeedSaved && !isConfettiSpeedDirty && (
-                  <span className="text-xs text-accent-bright inline-flex items-center gap-1">
-                    <Check size={14} weight="regular" />
-                    <span>Saved</span>
-                  </span>
-                )}
                 <Button
                   type="button"
                   variant="primary"
@@ -2078,112 +2406,35 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   disabled={!isConfettiSpeedDirty || isSavingConfettiSpeed}
                   isLoading={isSavingConfettiSpeed}
                   onClick={() => void handleSaveConfettiSpeed()}
-                  className="rounded-full px-5"
+                  className="rounded-full px-5 self-end sm:self-auto"
                 >
                   Save
                 </Button>
               </div>
-            </div>
-          </section>
+            </section>
 
-          {/* Section 4: Site Icon */}
-          <section className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6">
-            <div className="pb-5 border-b border-border space-y-1">
-              <h2 className="font-syne font-bold text-xl text-text tracking-tight">Site icon</h2>
-              <p className="text-xs text-muted">
-                Choose the primary icon shown in the footer and About page.
-              </p>
-            </div>
-
-            <div
-              role="radiogroup"
-              aria-label="Site icon"
-              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
-            >
-              {PRIMARY_ICON_OPTIONS.map((opt) => {
-                const isSelected = primaryIcon === opt.value
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={isSavingPrimaryIcon}
-                    onClick={() => {
-                      setPrimaryIcon(opt.value)
-                      setPrimaryIconSaved(false)
-                      setPrimaryIconError(null)
-                    }}
-                    className={`relative flex flex-col items-center text-center gap-3.5 p-5 rounded-2xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
-                      isSelected
-                        ? 'border-accent-bright bg-accent-bright/10 ring-1 ring-accent-bright/40'
-                        : 'border-border bg-bg hover:border-text/30 hover:bg-surface-2/60'
-                    }`}
-                  >
-                    {isSelected && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-3 right-3 w-5 h-5 rounded-full bg-accent-bright text-on-accent flex items-center justify-center"
-                      >
-                        <Check size={12} weight="bold" />
-                      </span>
-                    )}
-                    <FooterMark size={64} previewVariant={opt.value} />
-                    <div className="space-y-0.5">
-                      <div className="text-sm font-medium text-text">{opt.label}</div>
-                      <div className="text-xs text-muted">{opt.description}</div>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-
-            {primaryIconError && (
-              <p role="alert" className="text-xs text-error">
-                {primaryIconError}
-              </p>
+            {visitedDisplayGroups.effects && (
+              <>
+                <AdminHoloGlitterCard />
+                <AdminHoloPulsateCard />
+              </>
             )}
+          </div>
 
-            <div className="pt-5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="md"
-                leftIcon={ArrowCounterClockwise}
-                disabled={isSavingPrimaryIcon || primaryIcon === DEFAULT_PRIMARY_ICON}
-                onClick={handleResetPrimaryIcon}
-                className="rounded-full self-start sm:self-auto"
-              >
-                Reset to default
-              </Button>
-
-              <div className="flex items-center gap-3 self-end sm:self-auto">
-                {primaryIconSaved && !isPrimaryIconDirty && (
-                  <span className="text-xs text-accent-bright inline-flex items-center gap-1">
-                    <Check size={14} weight="regular" />
-                    <span>Saved</span>
-                  </span>
-                )}
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="md"
-                  leftIcon={FloppyDisk}
-                  disabled={!isPrimaryIconDirty || isSavingPrimaryIcon}
-                  isLoading={isSavingPrimaryIcon}
-                  onClick={() => void handleSavePrimaryIcon()}
-                  className="rounded-full px-5"
-                >
-                  Save
-                </Button>
-              </div>
-            </div>
-          </section>
-          <Suspense fallback={<SkeletonBlock className="h-40 w-full rounded-3xl" />}>
-            <PhotoOptimizerCard />
-          </Suspense>
-          <AdminHoloGlitterCard />
-          <AdminHoloPulsateCard />
+          {/* Group 4: Media (Photo optimizer) */}
+          <div
+            id="display-group-panel-media"
+            role="tabpanel"
+            aria-labelledby="display-group-tab-media"
+            hidden={activeDisplayGroup !== 'media'}
+            className="space-y-5"
+          >
+            {visitedDisplayGroups.media && (
+              <Suspense fallback={<SkeletonBlock className="h-44 w-full rounded-3xl" />}>
+                <PhotoOptimizerCard />
+              </Suspense>
+            )}
+          </div>
         </div>
       )}
 
