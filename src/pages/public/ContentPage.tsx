@@ -21,7 +21,6 @@ import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import {
   isQueryFresh,
   prefetchRoute,
-  setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
 import type { PageContentSetting } from '../../types'

@@ -1,7 +1,6 @@
 import { frame, init, surface, type Gpu } from 'vgpu';
 import { waitForBrandFonts } from './logoMask';
 import {
-  DEFAULT_HOLO_PULSATE,
   clampHoloPulsate,
   type HoloPulsateSettings,
 } from './pulsateSettings';
@@ -67,7 +66,7 @@ export function createRenderer(
   let disposed = false;
   let gpu: Gpu | undefined;
   let removeInput = () => {};
-  let applyPulsate = (_next: HoloPulsateSettings) => {};
+  let applyPulsate: (next: HoloPulsateSettings) => void = () => {};
   let pendingPulsate: HoloPulsateSettings = clampHoloPulsate(options?.pulsate);
 
   const setPulsate = (next: HoloPulsateSettings) => {

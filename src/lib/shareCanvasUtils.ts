@@ -267,7 +267,7 @@ export async function shareOrDownloadPng(
 
   if (canShareFiles) {
     const file = new File([blob], filename, { type: 'image/png' })
-    let supported = false
+    let supported: boolean
     try {
       supported = navigator.canShare({ files: [file] })
     } catch {

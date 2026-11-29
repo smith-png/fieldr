@@ -357,7 +357,11 @@ const supabaseAthletesService: AthletesService = {
     if (!supabase) throw new AppError('Supabase not configured')
 
     // athlete_code is strictly immutable and read-only
-    const { athlete_code: _forbidden, entries_count: _ignored, id: _id, created_at: _ca, ...rest } = updates
+    const rest: Partial<Athlete> = { ...updates }
+    delete rest.athlete_code
+    delete rest.entries_count
+    delete rest.id
+    delete rest.created_at
 
     const payload: Record<string, unknown> = {}
     if (rest.name !== undefined) {

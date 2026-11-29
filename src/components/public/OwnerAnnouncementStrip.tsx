@@ -211,7 +211,7 @@ const MarqueeSlide: React.FC<MarqueeSlideProps> = ({
       lastAnimSpecRef.current = { distance: loopDistance, speed }
     }
 
-    let rafId = window.requestAnimationFrame(() => startOrUpdate(true))
+    const rafId = window.requestAnimationFrame(() => startOrUpdate(true))
 
     const ro =
       typeof ResizeObserver !== 'undefined' && copy1Ref.current

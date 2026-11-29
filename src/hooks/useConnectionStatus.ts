@@ -43,7 +43,7 @@ export function useConnectionStatus(): ConnectionStatus {
       const browserOnline = typeof navigator === 'undefined' ? true : navigator.onLine
       setOnline(browserOnline)
 
-      let socketConnected = true
+      let socketConnected: boolean
       try {
         socketConnected = supabase ? supabase.realtime.isConnected() : true
       } catch {

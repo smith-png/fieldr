@@ -529,12 +529,14 @@ export async function manageOwnerLogin(params: {
 
   if (error) {
     let msg = error.message
-    if (data && typeof data === 'object' && typeof (data as any).error === 'string') {
-      msg = (data as any).error
-    } else if ((error as any).context && typeof (error as any).context.json === 'function') {
+    const dataError = data && typeof data === 'object' ? (data as { error?: unknown }).error : undefined
+    const errorContext = (error as { context?: { json?: () => Promise<unknown> } }).context
+    if (typeof dataError === 'string') {
+      msg = dataError
+    } else if (errorContext && typeof errorContext.json === 'function') {
       try {
-        const body = await (error as any).context.json()
-        if (body?.error) msg = body.error
+        const body = (await errorContext.json()) as { error?: unknown } | null
+        if (body?.error) msg = String(body.error)
       } catch {
         // ignore
       }
@@ -542,8 +544,9 @@ export async function manageOwnerLogin(params: {
     throw new AppError(msg)
   }
 
-  if (data && typeof data === 'object' && (data as any).error) {
-    throw new AppError((data as any).error)
+  const responseError = data && typeof data === 'object' ? (data as { error?: unknown }).error : undefined
+  if (responseError) {
+    throw new AppError(String(responseError))
   }
 
   return {

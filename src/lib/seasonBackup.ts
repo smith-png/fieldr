@@ -555,7 +555,7 @@ export async function exportSeasonBackup(
 
   // 9. Auction sales (paged by season_id, with fallback to batched player_id if season_id column absent)
   report(9, 'Reading auction sales...')
-  let salesRaw: Array<Record<string, unknown>> = []
+  let salesRaw: Array<Record<string, unknown>>
   try {
     salesRaw = await fetchPagedRows<Record<string, unknown>>(
       async (from, to) => {

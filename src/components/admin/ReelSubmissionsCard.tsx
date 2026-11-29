@@ -177,7 +177,7 @@ export const ReelSubmissionsCard: React.FC = () => {
 
   const confirmClear = async () => {
     if (!clearAction || isClearing) return
-    let ids: string[] = []
+    let ids: string[]
     if (clearAction.kind === 'delete-one') ids = [clearAction.row.id]
     else if (clearAction.kind === 'rejected') ids = rows.filter((r) => r.status === 'rejected').map((r) => r.id)
     else ids = rows.map((r) => r.id)

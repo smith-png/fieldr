@@ -65,6 +65,9 @@ function getTeamCacheKey(seasonId?: string, teamId?: string): string {
   return `${seasonId || ''}::${teamId || ''}`
 }
 
+// Shape returned by the owner_team_overview RPC varies by field name, so it is read defensively.
+type OwnerOverviewRow = Record<string, unknown>
+
 interface OwnerAnnouncementRow {
   id: string
   season_id: string
@@ -135,7 +138,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const [hasError, setHasError] = useState<boolean>(false)
 
   // Owner Panel State
-  const [ownerOverview, setOwnerOverview] = useState<any | null>(null)
+  const [ownerOverview, setOwnerOverview] = useState<OwnerOverviewRow | null>(null)
   const [isLoadingOverview, setIsLoadingOverview] = useState<boolean>(() =>
     Boolean(user?.role === 'owner' && teamId && supabase)
   )
@@ -333,7 +336,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
       }
       const items = Array.isArray(data) ? data : data ? [data] : []
       const matched = items.find(
-        (item: any) => item && String(item.team_id || item.id) === String(teamId)
+        (item) => item && String(item.team_id || item.id) === String(teamId)
       )
       setOwnerOverview(matched || null)
       setOwnerOverviewError(null)
@@ -974,7 +977,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 ownerOverview.bought_players ??
                 ownerOverview.squad ??
                 []
-              let list: any[] = []
+              let list: Array<Record<string, unknown> | null> = []
               if (typeof rawPlayers === 'string') {
                 try {
                   const parsed = JSON.parse(rawPlayers)
@@ -986,12 +989,16 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 list = rawPlayers
               }
 
-              const boughtPlayers = list.filter(Boolean).map((p: any, index: number) => {
+              const boughtPlayers = list.filter(Boolean).map((p, index: number) => {
                 const rawPhoto = p?.photo_thumb_url ?? p?.photo_url ?? null
                 const photoUrl =
                   typeof rawPhoto === 'string' && rawPhoto.trim() ? rawPhoto.trim() : null
-                const rawSoldAt =
-                  p?.sold_at ?? p?.purchased_at ?? p?.sale_at ?? p?.bought_at ?? p?.created_at ?? null
+                const rawSoldAt = (p?.sold_at ??
+                  p?.purchased_at ??
+                  p?.sale_at ??
+                  p?.bought_at ??
+                  p?.created_at ??
+                  null) as string | number | null
                 const parsedSoldAt =
                   rawSoldAt && !Number.isNaN(new Date(rawSoldAt).getTime())
                     ? new Date(rawSoldAt)
@@ -1005,7 +1012,9 @@ export const SeasonTeamDetailPage: React.FC = () => {
                     : null
                 return {
                   index,
-                  athlete_code: formatAthleteCode(p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id),
+                  athlete_code: formatAthleteCode(
+                    (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
+                  ),
                   name: String(p?.name || p?.player_name || 'Unnamed Player'),
                   playing_role: String(p?.playing_role || p?.role || 'Player'),
                   purchase_price: Number(p?.purchase_price ?? p?.price ?? p?.amount ?? 0),
@@ -1015,24 +1024,21 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 }
               })
 
-              const purseSpent =
-                ownerOverview.purse_spent ??
+              const purseSpent = (ownerOverview.purse_spent ??
                 ownerOverview.spent ??
                 ownerOverview.spent_purse ??
                 (ownerOverview.initial_purse != null && ownerOverview.current_purse != null
                   ? Math.max(0, Number(ownerOverview.initial_purse) - Number(ownerOverview.current_purse))
-                  : boughtPlayers.reduce((sum, p) => sum + p.purchase_price, 0))
+                  : boughtPlayers.reduce((sum, p) => sum + p.purchase_price, 0))) as number
 
-              const currentPurse =
-                ownerOverview.current_purse ??
+              const currentPurse = (ownerOverview.current_purse ??
                 ownerOverview.purse_remaining ??
                 ownerOverview.remaining_purse ??
-                0
+                0) as number
 
-              const rosterCount =
-                ownerOverview.roster_count ??
+              const rosterCount = (ownerOverview.roster_count ??
                 ownerOverview.player_count ??
-                boughtPlayers.length
+                boughtPlayers.length) as number
 
               const safeSpent = Math.max(0, Number(purseSpent) || 0)
               const safeRemaining = Math.max(0, Number(currentPurse) || 0)

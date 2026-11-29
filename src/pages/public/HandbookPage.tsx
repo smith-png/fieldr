@@ -153,7 +153,7 @@ export const HandbookPage: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    let savedCode: string | null = null
+    let savedCode: string | null
     try {
       savedCode = sessionStorage.getItem(HANDBOOK_SESSION_KEY)
     } catch {
