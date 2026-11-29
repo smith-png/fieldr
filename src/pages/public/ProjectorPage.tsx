@@ -34,8 +34,12 @@ import {
 import { getPlayers, subscribeToPlayers } from '../../lib/data/players'
 import { getProjectorState, subscribeToProjector } from '../../lib/data/projector'
 import {
+  LOCAL_PROJECTOR_IMAGE_MAX_PIXELS,
+  revokeProjectorImageUrl,
   subscribeProjectorImage,
-  type ProjectorImagePayload
+  subscribeProjectorImageLocal,
+  toProjectorImageDisplay,
+  type ProjectorImageDisplay
 } from '../../lib/data/projectorImage'
 import { getSeasons } from '../../lib/data/seasons'
 import { getConfettiFallSpeedSetting, getSiteSettings } from '../../lib/data/site'
@@ -58,6 +62,33 @@ import type {
 } from '../../types'
 
 const PRELOAD_BATCH_CONCURRENCY = 4
+const BROADCAST_IMAGE_REVOKE_DELAY_MS = 450
+
+async function decodeBroadcastImage(src: string): Promise<{ width: number; height: number }> {
+  const img = new Image()
+  img.decoding = 'async'
+  img.src = src
+
+  if (typeof img.decode === 'function') {
+    await img.decode()
+  } else {
+    await new Promise<void>((resolve, reject) => {
+      if (img.complete && img.naturalWidth > 0) {
+        resolve()
+        return
+      }
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('Image failed to load'))
+    })
+  }
+
+  const width = img.naturalWidth
+  const height = img.naturalHeight
+  if (!width || !height) {
+    throw new Error('Invalid image dimensions')
+  }
+  return { width, height }
+}
 const PRELOAD_RETRY_DELAY_MS = 1000
 const MAX_DECODE_WAIT_MS = 2000
 const MAX_PROJECTOR_IMAGE_CACHE = 40
@@ -870,18 +901,80 @@ export const ProjectorPage: React.FC = () => {
   const [players, setPlayers] = useState<Player[]>([])
 
   // Ephemeral idle broadcast image — memory only, never persisted or cached
-  const [broadcastImage, setBroadcastImage] = useState<ProjectorImagePayload | null>(null)
+  const [broadcastImage, setBroadcastImage] = useState<ProjectorImageDisplay | null>(null)
+  const broadcastImageRef = useRef<ProjectorImageDisplay | null>(null)
   const broadcastImageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingBroadcastIdRef = useRef<string | null>(null)
+  const pendingBroadcastSrcRef = useRef<string | null>(null)
+  const broadcastDecodeSeqRef = useRef(0)
+  const pendingRevokeTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const projectorModeRef = useRef(projectorState.mode)
   projectorModeRef.current = projectorState.mode
 
-  const clearBroadcastImage = useCallback(() => {
-    if (broadcastImageTimerRef.current) {
-      clearTimeout(broadcastImageTimerRef.current)
-      broadcastImageTimerRef.current = null
+  const scheduleRevokeBlobUrl = useCallback(
+    (src: string | null | undefined, immediate = false) => {
+      if (!src || !src.startsWith('blob:')) return
+      const timers = pendingRevokeTimersRef.current
+      if (immediate) {
+        const existingTimer = timers.get(src)
+        if (existingTimer) {
+          clearTimeout(existingTimer)
+          timers.delete(src)
+        }
+        revokeProjectorImageUrl(src)
+        return
+      }
+      if (timers.has(src)) return
+      const timer = setTimeout(() => {
+        timers.delete(src)
+        revokeProjectorImageUrl(src)
+      }, BROADCAST_IMAGE_REVOKE_DELAY_MS)
+      timers.set(src, timer)
+    },
+    []
+  )
+
+  const flushPendingRevocations = useCallback(() => {
+    const timers = pendingRevokeTimersRef.current
+    for (const [src, timer] of timers.entries()) {
+      clearTimeout(timer)
+      revokeProjectorImageUrl(src)
     }
-    setBroadcastImage(null)
+    timers.clear()
   }, [])
+
+  const clearBroadcastImage = useCallback(
+    (options?: { immediateRevoke?: boolean }) => {
+      broadcastDecodeSeqRef.current += 1
+      if (broadcastImageTimerRef.current) {
+        clearTimeout(broadcastImageTimerRef.current)
+        broadcastImageTimerRef.current = null
+      }
+      if (pendingBroadcastSrcRef.current) {
+        scheduleRevokeBlobUrl(pendingBroadcastSrcRef.current, true)
+        pendingBroadcastSrcRef.current = null
+      }
+      pendingBroadcastIdRef.current = null
+
+      const prev = broadcastImageRef.current
+      broadcastImageRef.current = null
+      setBroadcastImage(null)
+
+      if (prev) {
+        scheduleRevokeBlobUrl(prev.src, Boolean(options?.immediateRevoke))
+      }
+    },
+    [scheduleRevokeBlobUrl]
+  )
+
+  const handleBroadcastImageError = useCallback(
+    (failedId: string) => {
+      if (broadcastImageRef.current?.id === failedId) {
+        clearBroadcastImage({ immediateRevoke: true })
+      }
+    },
+    [clearBroadcastImage]
+  )
 
   useEffect(() => {
     if (projectorState.mode !== PROJECTOR_MODES.IDLE) {
@@ -1158,26 +1251,93 @@ export const ProjectorPage: React.FC = () => {
   const handleIncomingProjectorStateRef = useRef(handleIncomingProjectorState)
   handleIncomingProjectorStateRef.current = handleIncomingProjectorState
 
-  const showBroadcastImage = useCallback((payload: ProjectorImagePayload) => {
-    if (!isMountedRef.current) return
-    if (projectorModeRef.current !== PROJECTOR_MODES.IDLE) return
+  const showBroadcastImage = useCallback(
+    (display: ProjectorImageDisplay) => {
+      if (!isMountedRef.current || projectorModeRef.current !== PROJECTOR_MODES.IDLE) {
+        scheduleRevokeBlobUrl(display.src, true)
+        return
+      }
 
-    if (broadcastImageTimerRef.current) {
-      clearTimeout(broadcastImageTimerRef.current)
-      broadcastImageTimerRef.current = null
-    }
-
-    setBroadcastImage(payload)
-
-    if (payload.durationSec !== null && payload.durationSec > 0) {
-      broadcastImageTimerRef.current = setTimeout(() => {
-        broadcastImageTimerRef.current = null
-        if (isMountedRef.current) {
-          setBroadcastImage(null)
+      if (
+        display.id &&
+        (broadcastImageRef.current?.id === display.id ||
+          pendingBroadcastIdRef.current === display.id)
+      ) {
+        if (
+          display.src !== broadcastImageRef.current?.src &&
+          display.src !== pendingBroadcastSrcRef.current
+        ) {
+          scheduleRevokeBlobUrl(display.src, true)
         }
-      }, payload.durationSec * 1000)
-    }
-  }, [])
+        return
+      }
+
+      if (pendingBroadcastSrcRef.current && pendingBroadcastSrcRef.current !== display.src) {
+        scheduleRevokeBlobUrl(pendingBroadcastSrcRef.current, true)
+      }
+
+      const seq = ++broadcastDecodeSeqRef.current
+      pendingBroadcastIdRef.current = display.id
+      pendingBroadcastSrcRef.current = display.src
+
+      void (async () => {
+        try {
+          const { width, height } = await decodeBroadcastImage(display.src)
+          if (
+            !isMountedRef.current ||
+            broadcastDecodeSeqRef.current !== seq ||
+            projectorModeRef.current !== PROJECTOR_MODES.IDLE
+          ) {
+            scheduleRevokeBlobUrl(display.src, true)
+            return
+          }
+
+          if (width * height > LOCAL_PROJECTOR_IMAGE_MAX_PIXELS) {
+            pendingBroadcastIdRef.current = null
+            pendingBroadcastSrcRef.current = null
+            scheduleRevokeBlobUrl(display.src, true)
+            return
+          }
+
+          pendingBroadcastIdRef.current = null
+          pendingBroadcastSrcRef.current = null
+
+          if (broadcastImageTimerRef.current) {
+            clearTimeout(broadcastImageTimerRef.current)
+            broadcastImageTimerRef.current = null
+          }
+
+          const prev = broadcastImageRef.current
+          const nextDisplay: ProjectorImageDisplay = {
+            ...display,
+            isPortrait: height > width
+          }
+          broadcastImageRef.current = nextDisplay
+          setBroadcastImage(nextDisplay)
+
+          if (prev && prev.src !== nextDisplay.src) {
+            scheduleRevokeBlobUrl(prev.src, false)
+          }
+
+          if (nextDisplay.durationSec !== null && nextDisplay.durationSec > 0) {
+            broadcastImageTimerRef.current = setTimeout(() => {
+              broadcastImageTimerRef.current = null
+              if (isMountedRef.current && broadcastImageRef.current?.id === nextDisplay.id) {
+                clearBroadcastImage()
+              }
+            }, nextDisplay.durationSec * 1000)
+          }
+        } catch {
+          if (broadcastDecodeSeqRef.current === seq) {
+            pendingBroadcastIdRef.current = null
+            pendingBroadcastSrcRef.current = null
+          }
+          scheduleRevokeBlobUrl(display.src, true)
+        }
+      })()
+    },
+    [clearBroadcastImage, scheduleRevokeBlobUrl]
+  )
 
   const showBroadcastImageRef = useRef(showBroadcastImage)
   showBroadcastImageRef.current = showBroadcastImage
@@ -1186,7 +1346,8 @@ export const ProjectorPage: React.FC = () => {
     const unsubs = channelUnsubsRef.current
     channelUnsubsRef.current = []
     subscribedSeasonIdRef.current = null
-    clearBroadcastImage()
+    clearBroadcastImage({ immediateRevoke: true })
+    flushPendingRevocations()
     for (const unsub of unsubs) {
       try {
         unsub()
@@ -1194,7 +1355,7 @@ export const ProjectorPage: React.FC = () => {
         // ignore cleanup error
       }
     }
-  }, [clearBroadcastImage])
+  }, [clearBroadcastImage, flushPendingRevocations])
 
   const subscribeSeasonChannels = useCallback(
     (seasonId: string) => {
@@ -1233,7 +1394,21 @@ export const ProjectorPage: React.FC = () => {
         seasonId,
         (payload) => {
           if (isMountedRef.current && activeSeasonIdRef.current === seasonId) {
-            showBroadcastImageRef.current(payload)
+            showBroadcastImageRef.current(toProjectorImageDisplay(payload))
+          }
+        },
+        () => {
+          if (isMountedRef.current && activeSeasonIdRef.current === seasonId) {
+            clearBroadcastImage()
+          }
+        }
+      )
+
+      const unsubBroadcastImageLocal = subscribeProjectorImageLocal(
+        seasonId,
+        (display) => {
+          if (isMountedRef.current && activeSeasonIdRef.current === seasonId) {
+            showBroadcastImageRef.current(display)
           }
         },
         () => {
@@ -1248,7 +1423,8 @@ export const ProjectorPage: React.FC = () => {
         unsubSettings,
         unsubTeams,
         unsubPlayers,
-        unsubBroadcastImage
+        unsubBroadcastImage,
+        unsubBroadcastImageLocal
       ]
     },
     [clearBroadcastImage, teardownSeasonChannels]
@@ -2544,6 +2720,7 @@ export const ProjectorPage: React.FC = () => {
       <BroadcastImageOverlay
         image={projectorState.mode === PROJECTOR_MODES.IDLE ? broadcastImage : null}
         reducedMotion={shouldReduceMotion}
+        onImageError={handleBroadcastImageError}
       />
     </div>
   )

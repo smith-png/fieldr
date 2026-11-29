@@ -45,7 +45,17 @@ import {
 import { useToast } from '../../lib/ToastContext'
 import { CONFLICT_TOAST_MESSAGE, isStaleConflictError } from '../../lib/errors'
 import { validateImageFile } from '../../lib/imageCompression'
-import { clearProjectorImage, sendProjectorImage } from '../../lib/data/projectorImage'
+import {
+  clearProjectorImageAuto,
+  isAllowedLocalProjectorImageType,
+  LOCAL_PROJECTOR_IMAGE_ACCEPT,
+  LOCAL_PROJECTOR_IMAGE_LARGE_FILE_BYTES,
+  LOCAL_PROJECTOR_IMAGE_MAX_BYTES,
+  LOCAL_PROJECTOR_IMAGE_MAX_PIXELS,
+  probeLocalProjector,
+  revokeProjectorImageUrl,
+  sendProjectorImageAuto
+} from '../../lib/data/projectorImage'
 import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
 import {
   clampProjectorIdleStyle,
@@ -121,6 +131,50 @@ function createClientBroadcastImageId(): string {
     return crypto.randomUUID()
   }
   return `img_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+async function measureImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file)
+      try {
+        if (bitmap.width > 0 && bitmap.height > 0) {
+          return { width: bitmap.width, height: bitmap.height }
+        }
+      } finally {
+        bitmap.close()
+      }
+    } catch {
+      // Fall back to HTMLImageElement decoding below
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    return await new Promise<{ width: number; height: number }>((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => {
+        const width = img.naturalWidth || img.width
+        const height = img.naturalHeight || img.height
+        if (width > 0 && height > 0) {
+          resolve({ width, height })
+        } else {
+          reject(new Error('Selected image has invalid dimensions.'))
+        }
+      }
+      img.onerror = () => reject(new Error('Could not decode the selected image.'))
+      img.src = objectUrl
+    })
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+function formatImageFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
 async function compressProjectorImage(file: File): Promise<string> {
@@ -523,18 +577,63 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
   // Card 1 (Ephemeral Idle Broadcast Image) state — memory only, never persisted
   const isSelectedSeasonActive = Boolean(activeSeason?.is_active)
-  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
-  const [imageFileName, setImageFileName] = useState<string | null>(null)
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null)
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
   const [imageCaption, setImageCaption] = useState('')
   const [imageDuration, setImageDuration] = useState<BroadcastImageDurationKey>('30')
-  const [isImageCompressing, setIsImageCompressing] = useState(false)
+  const [isCheckingImage, setIsCheckingImage] = useState(false)
   const [isImageSending, setIsImageSending] = useState(false)
   const [isImageClearing, setIsImageClearing] = useState(false)
   const [imageError, setImageError] = useState<string | null>(null)
+  const [localProjectorConnected, setLocalProjectorConnected] = useState<boolean | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const imageInFlightRef = useRef(false)
   const lastSentImageIdRef = useRef<string | null>(null)
-  const isImageBusy = isImageCompressing || isImageSending || isImageClearing
+  const previewUrlRef = useRef<string | null>(null)
+  const imageSelectSeqRef = useRef(0)
+  const isImageBusy = isCheckingImage || isImageSending || isImageClearing
+  const isSelectedImageLarge = Boolean(
+    selectedImageFile && selectedImageFile.size > LOCAL_PROJECTOR_IMAGE_LARGE_FILE_BYTES
+  )
+
+  const replaceImagePreviewUrl = (nextUrl: string | null) => {
+    if (previewUrlRef.current && previewUrlRef.current !== nextUrl) {
+      revokeProjectorImageUrl(previewUrlRef.current)
+    }
+    previewUrlRef.current = nextUrl
+    setImagePreviewUrl(nextUrl)
+  }
+
+  useEffect(() => {
+    return () => {
+      imageSelectSeqRef.current += 1
+      if (previewUrlRef.current) {
+        revokeProjectorImageUrl(previewUrlRef.current)
+        previewUrlRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const seasonId = activeSeason?.id
+    if (!seasonId || !isSelectedSeasonActive) {
+      setLocalProjectorConnected(null)
+      return
+    }
+
+    let cancelled = false
+    setLocalProjectorConnected(null)
+
+    void probeLocalProjector(seasonId).then((connected) => {
+      if (!cancelled) {
+        setLocalProjectorConnected(connected)
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeSeason?.id, isSelectedSeasonActive])
 
   const handleSelectProjectorImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -545,20 +644,64 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
       return
     }
 
+    const seq = ++imageSelectSeqRef.current
     setImageError(null)
-    setIsImageCompressing(true)
+    setSelectedImageFile(null)
+    replaceImagePreviewUrl(null)
+
+    if (!isAllowedLocalProjectorImageType(file.type)) {
+      setImageError(
+        'Unsupported image format. Please choose a JPG, PNG, WebP, GIF, or AVIF image.'
+      )
+      e.target.value = ''
+      return
+    }
+
+    if (file.size <= 0) {
+      setImageError('Selected image file is empty.')
+      e.target.value = ''
+      return
+    }
+
+    if (file.size > LOCAL_PROJECTOR_IMAGE_MAX_BYTES) {
+      setImageError('Image exceeds the 100 MB limit. Please choose a smaller image.')
+      e.target.value = ''
+      return
+    }
+
+    setIsCheckingImage(true)
     try {
-      const compressedDataUrl = await compressProjectorImage(file)
-      setImageDataUrl(compressedDataUrl)
-      setImageFileName(file.name)
+      const { width, height } = await measureImageDimensions(file)
+      if (imageSelectSeqRef.current !== seq) return
+
+      const pixelCount = width * height
+      if (pixelCount > LOCAL_PROJECTOR_IMAGE_MAX_PIXELS) {
+        const megapixels = Math.round(pixelCount / 1_000_000)
+        setImageError(
+          `Image is too large to display smoothly (${megapixels} megapixels). Please use one under 60 megapixels.`
+        )
+        e.target.value = ''
+        return
+      }
+
+      const nextPreviewUrl = URL.createObjectURL(file)
+      if (imageSelectSeqRef.current !== seq) {
+        revokeProjectorImageUrl(nextPreviewUrl)
+        return
+      }
+      setSelectedImageFile(file)
+      replaceImagePreviewUrl(nextPreviewUrl)
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to process image'
-      setImageDataUrl(null)
-      setImageFileName(null)
+      if (imageSelectSeqRef.current !== seq) return
+      const msg = err instanceof Error ? err.message : 'Failed to check image'
+      setSelectedImageFile(null)
+      replaceImagePreviewUrl(null)
       setImageError(msg)
       e.target.value = ''
     } finally {
-      setIsImageCompressing(false)
+      if (imageSelectSeqRef.current === seq) {
+        setIsCheckingImage(false)
+      }
     }
   }
 
@@ -567,13 +710,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
       setImageError('Only an active season can broadcast images.')
       return
     }
-    if (!imageDataUrl || isImageBusy || imageInFlightRef.current) return
-    if (imageDataUrl.length >= PROJECTOR_IMAGE_MAX_CHARS) {
-      setImageError(
-        'Image exceeds the 180 KB broadcast limit. Please choose a smaller or simpler image.'
-      )
-      return
-    }
+    if (!selectedImageFile || isImageBusy || imageInFlightRef.current) return
 
     const durationOption = PROJECTOR_IMAGE_DURATION_OPTIONS.find(
       (opt) => opt.value === imageDuration
@@ -584,15 +721,22 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
     setIsImageSending(true)
     setImageError(null)
     try {
-      await sendProjectorImage(activeSeason.id, {
+      const result = await sendProjectorImageAuto(activeSeason.id, selectedImageFile, {
         id,
-        dataUrl: imageDataUrl,
         caption: imageCaption.trim().slice(0, PROJECTOR_IMAGE_CAPTION_MAX) || null,
         durationSec: durationOption ? durationOption.seconds : 30,
-        sentAt: new Date().toISOString()
+        sentAt: new Date().toISOString(),
+        compressForCloud: compressProjectorImage,
+        onRouteDetected: (connected) => setLocalProjectorConnected(connected)
       })
-      lastSentImageIdRef.current = id
-      success('Image sent to projector')
+      lastSentImageIdRef.current = result.id
+      if (result.fallbackFromLocal) {
+        success('Local send failed — sent compressed over the cloud instead')
+      } else if (result.route === 'local') {
+        success('Original image sent to local projector')
+      } else {
+        success('Image sent to projector')
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to send image to projector'
       setImageError(msg)
@@ -614,10 +758,11 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
     setIsImageClearing(true)
     setImageError(null)
     try {
-      await clearProjectorImage(activeSeason.id, lastSentImageIdRef.current ?? undefined)
+      await clearProjectorImageAuto(activeSeason.id, lastSentImageIdRef.current ?? undefined)
       lastSentImageIdRef.current = null
-      setImageDataUrl(null)
-      setImageFileName(null)
+      imageSelectSeqRef.current += 1
+      setSelectedImageFile(null)
+      replaceImagePreviewUrl(null)
       setImageCaption('')
       setImageError(null)
       if (imageInputRef.current) {
@@ -1321,7 +1466,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                   ref={imageInputRef}
                   id="idle-broadcast-image-input"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={LOCAL_PROJECTOR_IMAGE_ACCEPT}
                   disabled={!isSelectedSeasonActive || isImageBusy}
                   onChange={(e) => void handleSelectProjectorImage(e)}
                   className={`${ADMIN_INPUT} flex-1 bg-surface file:mr-3 file:py-1 file:px-3 file:rounded-full file:border file:border-border file:bg-surface-2 file:text-xs file:font-medium file:text-text hover:file:border-accent-bright disabled:opacity-50 disabled:cursor-not-allowed`}
@@ -1375,34 +1520,44 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             </div>
 
             <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface p-2 min-h-[104px]">
-              {isImageCompressing ? (
+              {isCheckingImage ? (
                 <div className="flex items-center gap-2 text-xs font-mono text-muted">
                   <Spinner size="sm" />
-                  <span>Compressing...</span>
+                  <span>Checking image...</span>
                 </div>
-              ) : imageDataUrl ? (
+              ) : imagePreviewUrl && selectedImageFile ? (
                 <div className="w-full space-y-1.5">
                   <div className="w-full h-24 rounded-lg bg-black/90 border border-border/60 overflow-hidden flex items-center justify-center">
                     <img
-                      src={imageDataUrl}
-                      alt={imageCaption.trim() || imageFileName || 'Selected broadcast preview'}
+                      src={imagePreviewUrl}
+                      alt={
+                        imageCaption.trim() ||
+                        selectedImageFile.name ||
+                        'Selected broadcast preview'
+                      }
                       className="max-w-full max-h-full object-contain"
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted px-0.5">
-                    <span className="truncate">{imageFileName || 'Compressed JPEG'}</span>
+                    <span className="truncate">{selectedImageFile.name}</span>
                     <span className="shrink-0 tabular-nums">
-                      {Math.round(imageDataUrl.length / 1024)} KB
+                      {formatImageFileSize(selectedImageFile.size)}
                     </span>
                   </div>
                 </div>
               ) : (
                 <span className="text-xs font-mono text-muted text-center px-2">
-                  JPG, PNG, or WebP preview
+                  JPG, PNG, WebP, GIF, or AVIF preview
                 </span>
               )}
             </div>
           </div>
+
+          {isSelectedImageLarge && (
+            <div className="text-xs text-muted">
+              Large file, it may take a moment to appear on the projector.
+            </div>
+          )}
 
           {imageError && (
             <div role="alert" className="text-xs font-mono text-error">
@@ -1412,7 +1567,13 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border">
             <span className="text-xs text-muted">
-              Compressed in browser before sending. Hidden automatically when leaving Idle.
+              {!isSelectedSeasonActive
+                ? 'Hidden automatically when leaving Idle.'
+                : localProjectorConnected === true
+                ? 'Local projector connected: sending original quality'
+                : localProjectorConnected === false
+                ? 'No local projector found: sending compressed over the cloud'
+                : 'Checking for local projector...'}
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <Button
@@ -1420,7 +1581,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 variant={isIdleLive ? 'primary' : 'secondary'}
                 size="md"
                 isLoading={isImageSending}
-                disabled={!isSelectedSeasonActive || !imageDataUrl || isImageBusy}
+                disabled={!isSelectedSeasonActive || !selectedImageFile || isImageBusy}
                 onClick={() => void handleSendProjectorImage()}
                 className="rounded-full px-5"
               >

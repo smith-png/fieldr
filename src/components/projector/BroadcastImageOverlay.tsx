@@ -1,22 +1,28 @@
 import React, { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import FooterMark from '../layout/FooterMark'
-import type { ProjectorImagePayload } from '../../lib/data/projectorImage'
+import type { ProjectorImageDisplay } from '../../lib/data/projectorImage'
 
 const OVERLAY_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1]
 
 interface BroadcastImageOverlayProps {
-  image: ProjectorImagePayload | null
+  image: ProjectorImageDisplay | null
   reducedMotion?: boolean
+  onImageError?: (id: string) => void
 }
 
 interface BroadcastImageSlideProps {
-  image: ProjectorImagePayload
+  image: ProjectorImageDisplay
   reducedMotion: boolean
+  onImageError?: (id: string) => void
 }
 
-const BroadcastImageSlide: React.FC<BroadcastImageSlideProps> = ({ image, reducedMotion }) => {
-  const [isPortrait, setIsPortrait] = useState(false)
+const BroadcastImageSlide: React.FC<BroadcastImageSlideProps> = ({
+  image,
+  reducedMotion,
+  onImageError
+}) => {
+  const [isPortrait, setIsPortrait] = useState(Boolean(image.isPortrait))
 
   const caption = image.caption?.trim() || ''
   const hasCaption = caption.length > 0
@@ -73,8 +79,9 @@ const BroadcastImageSlide: React.FC<BroadcastImageSlideProps> = ({ image, reduce
         className="absolute inset-0 overflow-hidden"
       >
         <img
-          src={image.dataUrl}
+          src={image.src}
           alt=""
+          decoding="async"
           className="w-full h-full object-cover scale-110 blur-[60px]"
         />
         <div className="absolute inset-0 bg-black/60" />
@@ -111,14 +118,16 @@ const BroadcastImageSlide: React.FC<BroadcastImageSlideProps> = ({ image, reduce
             className="relative inline-flex shrink-0 rounded-[28px] overflow-hidden shadow-[0_32px_96px_rgba(0,0,0,0.65)]"
           >
             <img
-              src={image.dataUrl}
+              src={image.src}
               alt={caption || 'Announcement image'}
+              decoding="async"
               onLoad={(e) => {
                 const el = e.currentTarget
                 if (el.naturalWidth > 0 && el.naturalHeight > 0) {
                   setIsPortrait(el.naturalHeight > el.naturalWidth)
                 }
               }}
+              onError={() => onImageError?.(image.id)}
               className={`block w-auto h-auto object-contain ${imageSizingClass}`}
             />
             <span
@@ -172,7 +181,8 @@ const BroadcastImageSlide: React.FC<BroadcastImageSlideProps> = ({ image, reduce
 
 export const BroadcastImageOverlay: React.FC<BroadcastImageOverlayProps> = ({
   image,
-  reducedMotion = false
+  reducedMotion = false,
+  onImageError
 }) => {
   return (
     <AnimatePresence>
@@ -214,6 +224,7 @@ export const BroadcastImageOverlay: React.FC<BroadcastImageOverlayProps> = ({
               key={image.id}
               image={image}
               reducedMotion={reducedMotion}
+              onImageError={onImageError}
             />
           </AnimatePresence>
         </motion.div>
