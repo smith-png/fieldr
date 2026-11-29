@@ -15,6 +15,8 @@ import {
   PublicPageSkeleton
 } from './components/ui/Skeleton'
 import { AppToaster } from './components/ui/Toast'
+import { RouteTitle } from './components/layout/RouteTitle'
+import { SkipLink } from './components/layout/SkipLink'
 
 import { HomePage } from './pages/public/HomePage'
 const LoginPage = lazyWithRetry(() =>
@@ -115,6 +117,8 @@ export default function App() {
     >
       <ThemeProvider>
         <BrowserRouter>
+          <RouteTitle />
+          <SkipLink />
           <AuthProvider>
             <ToastProvider>
               <Routes>

@@ -4,6 +4,7 @@ import { formatAthleteCode } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
 import type { PublicResultRow } from '../../lib/resultsPoller'
 import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
+import { StatusChip } from '../ui/StatusChip'
 
 function formatTimeAgo(iso: string | null, nowMs: number): string {
   if (!iso) return ''
@@ -116,34 +117,19 @@ const TeamStatusPill: React.FC<{ row: PublicResultRow }> = ({ row }) => {
   if (row.status === 'sold') {
     if (!row.team_name) return null
     return (
-      <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-text min-w-0 max-w-full">
-        <span
-          aria-hidden="true"
-          className="w-2 h-2 rounded-full shrink-0"
-          style={{
-            backgroundColor: validTeamColor || 'var(--accent-bright)'
-          }}
-        />
-        <span className="truncate">{row.team_name}</span>
-      </span>
+      <StatusChip
+        status="sold"
+        label={row.team_name}
+        iconColor={validTeamColor || undefined}
+      />
     )
   }
 
   if (row.status === 'unsold') {
-    return (
-      <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-2 border border-border font-mono text-xs text-muted shrink-0">
-        <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0 bg-muted" />
-        <span>Unsold</span>
-      </span>
-    )
+    return <StatusChip status="unsold" mono />
   }
 
-  return (
-    <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-2 border border-border font-mono text-xs text-muted shrink-0">
-      <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0 bg-accent-bright" />
-      <span>Remaining</span>
-    </span>
-  )
+  return <StatusChip status="available" label="Remaining" mono />
 }
 
 export interface ResultLedgerRowProps {

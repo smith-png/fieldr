@@ -41,6 +41,7 @@ import {
 } from '../../lib/data'
 import { useToast } from '../../lib/ToastContext'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getAcademicYearLabel } from '../../lib/academicYears'
 import { CONFLICT_TOAST_MESSAGE, getErrorMessage, isStaleConflictError } from '../../lib/errors'
 import {
@@ -142,6 +143,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
 
   // Modals & Drawers
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  useBodyScrollLock(isDrawerOpen)
   const [isBulkDrawerOpen, setIsBulkDrawerOpen] = useState(false)
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null)
   const [deleteConfirmPlayer, setDeleteConfirmPlayer] = useState<Player | null>(null)

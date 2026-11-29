@@ -29,6 +29,7 @@ import { useAuth } from '../../lib/AuthContext'
 import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import { validateImageFile } from '../../lib/imageCompression'
 import { useToast } from '../../lib/ToastContext'
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getErrorMessage } from '../../lib/errors'
 import {
   getCachedQuery,
@@ -124,6 +125,7 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
 
   // New / Edit Form Drawer state
   const [isFormOpen, setIsFormOpen] = useState(false)
+  useBodyScrollLock(isFormOpen)
   const [editingAthlete, setEditingAthlete] = useState<Athlete | null>(null)
   const [name, setName] = useState('')
   const [academicYear, setAcademicYear] = useState<AcademicYear>('1st')

@@ -8,6 +8,7 @@ import {
   X
 } from '@phosphor-icons/react'
 import type { AcademicYear, Athlete, Player, Season, Sport } from '../../types'
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import {
   bulkRegisterPlayers,
   formatAthleteCode,
@@ -54,6 +55,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
   onCreateNewAthlete
 }) => {
   const { showToast } = useToast()
+  useBodyScrollLock(isOpen)
 
   const [sport, setSport] = useState<string>('')
   const [availableRoles, setAvailableRoles] = useState<string[]>([])
