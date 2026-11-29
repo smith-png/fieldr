@@ -8,6 +8,7 @@ export type PlayerStatus = (typeof PLAYER_STATUS)[keyof typeof PLAYER_STATUS]
 
 export const PROJECTOR_MODES = {
   IDLE: 'idle',
+  SUMMARY: 'summary',
   TEAMS: 'teams',
   PLAYER: 'player',
   ROSTER: 'roster',

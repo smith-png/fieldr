@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Gavel, ShareNetwork } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -30,6 +30,8 @@ import {
 } from '../../lib/resultsPoller'
 import { useToast } from '../../lib/ToastContext'
 import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
+
+const DotMatrixBoard = React.lazy(() => import('../../components/public/DotMatrixBoard'))
 
 const FEED_PAGE_SIZE = 20
 const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball']
@@ -756,6 +758,23 @@ export const ResultsPage: React.FC = () => {
             )}
           </div>
         </header>
+
+        <div className="mb-8">
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="w-full aspect-[4/3] sm:aspect-[16/9] min-h-[240px] sm:min-h-[320px] rounded-[14px] border-2 border-points bg-[color-mix(in_srgb,var(--menu-bg)_92%,var(--accent)_8%)] shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]"
+              />
+            }
+          >
+            <DotMatrixBoard
+              seasonName={results.seasonName}
+              rows={results.rows}
+              isLoading={results.isLoading}
+            />
+          </Suspense>
+        </div>
 
         {results.error && (
           <div className={`${PUBLIC_ERROR_BANNER} mb-6`} role="alert">

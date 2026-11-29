@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Broadcast,
+  ChartBar,
   ImageSquare,
   MagnifyingGlass,
   Minus,
@@ -45,6 +46,15 @@ import { useToast } from '../../lib/ToastContext'
 import { CONFLICT_TOAST_MESSAGE, isStaleConflictError } from '../../lib/errors'
 import { validateImageFile } from '../../lib/imageCompression'
 import { clearProjectorImage, sendProjectorImage } from '../../lib/data/projectorImage'
+import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
+import {
+  clampProjectorIdleStyle,
+  clampSummarySeconds,
+  DEFAULT_PROJECTOR_IDLE_STYLE,
+  PROJECTOR_IDLE_STYLE_KEY,
+  SUMMARY_SECONDS_RANGE,
+  type ProjectorIdleStyle
+} from '../../components/projector/idleStyleSettings'
 import { Button, Dialog, Spinner } from '../../components/ui'
 import {
   ADMIN_CARD_HEADER,
@@ -75,6 +85,11 @@ const AUTO_FILTER_OPTIONS: readonly { value: ProjectorAutoFilter; label: string 
   { value: PROJECTOR_AUTO_FILTERS.AVAILABLE, label: 'Available' },
   { value: PROJECTOR_AUTO_FILTERS.SOLD, label: 'Sold' },
   { value: PROJECTOR_AUTO_FILTERS.UNSOLD, label: 'Unsold' }
+]
+
+const IDLE_STYLE_OPTIONS: readonly { value: ProjectorIdleStyle; label: string }[] = [
+  { value: 'classic', label: 'Classic strip' },
+  { value: 'board', label: 'Dot Board' }
 ]
 
 function clampInterval(val: number): number {
@@ -167,17 +182,20 @@ interface PillRadioGroupProps<T extends string> {
   value: T
   onChange: (value: T) => void
   ariaLabel: string
+  disabled?: boolean
 }
 
 function PillRadioGroup<T extends string>({
   options,
   value,
   onChange,
-  ariaLabel
+  ariaLabel,
+  disabled = false
 }: PillRadioGroupProps<T>) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
+    if (disabled) return
     let nextIndex = -1
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       e.preventDefault()
@@ -207,10 +225,15 @@ function PillRadioGroup<T extends string>({
               type="button"
               role="radio"
               aria-checked={isSelected}
+              disabled={disabled}
               tabIndex={isSelected ? 0 : -1}
-              onClick={() => onChange(opt.value)}
+              onClick={() => {
+                if (!disabled) onChange(opt.value)
+              }}
               onKeyDown={(e) => handleKeyDown(e, idx)}
-              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+              className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs font-sans whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed ${
+                disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+              } ${
                 isSelected
                   ? 'bg-btn-bg text-btn-fg font-medium'
                   : 'text-muted hover:text-text font-normal'
@@ -259,7 +282,180 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
     [availableSports]
   )
 
-  // Card 1 (Idle Broadcast) state
+  // Card 1 (Idle Broadcast) & Summary Screen shared dot board settings
+  const [idleStyle, setIdleStyle] = useState<ProjectorIdleStyle>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.style
+  )
+  const [summarySeconds, setSummarySeconds] = useState<number>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds
+  )
+  const [summarySecondsInput, setSummarySecondsInput] = useState<string>(
+    String(DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds)
+  )
+  const [auctionTicker, setAuctionTicker] = useState<boolean>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.ticker
+  )
+  const [isIdleStyleLoading, setIsIdleStyleLoading] = useState(true)
+  const [isIdleStyleSaving, setIsIdleStyleSaving] = useState(false)
+  const [idleStyleError, setIdleStyleError] = useState<string | null>(null)
+  const [isSummarySecondsSaving, setIsSummarySecondsSaving] = useState(false)
+  const [summarySecondsError, setSummarySecondsError] = useState<string | null>(null)
+  const [isTickerSaving, setIsTickerSaving] = useState(false)
+  const [tickerError, setTickerError] = useState<string | null>(null)
+  const idleStyleInFlightRef = useRef(false)
+  const summarySecondsInFlightRef = useRef(false)
+  const tickerInFlightRef = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const settings = await getSiteSettings()
+        if (!cancelled) {
+          const parsed = clampProjectorIdleStyle(settings[PROJECTOR_IDLE_STYLE_KEY])
+          setIdleStyle(parsed.style)
+          setSummarySeconds(parsed.summarySeconds)
+          setSummarySecondsInput(String(parsed.summarySeconds))
+          setAuctionTicker(parsed.ticker)
+        }
+      } catch {
+        if (!cancelled) {
+          setIdleStyle(DEFAULT_PROJECTOR_IDLE_STYLE.style)
+          setSummarySeconds(DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds)
+          setSummarySecondsInput(String(DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds))
+          setAuctionTicker(DEFAULT_PROJECTOR_IDLE_STYLE.ticker)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsIdleStyleLoading(false)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const isBoardSettingBusy =
+    isIdleStyleLoading || isIdleStyleSaving || isSummarySecondsSaving || isTickerSaving
+
+  const handleIdleStyleChange = async (nextStyle: ProjectorIdleStyle) => {
+    if (
+      nextStyle === idleStyle ||
+      idleStyleInFlightRef.current ||
+      summarySecondsInFlightRef.current ||
+      tickerInFlightRef.current ||
+      isIdleStyleSaving ||
+      isSummarySecondsSaving ||
+      isTickerSaving
+    ) {
+      return
+    }
+    const prevStyle = idleStyle
+    idleStyleInFlightRef.current = true
+    setIdleStyle(nextStyle)
+    setIdleStyleError(null)
+    setIsIdleStyleSaving(true)
+    try {
+      await updateSiteSetting(PROJECTOR_IDLE_STYLE_KEY, {
+        style: nextStyle,
+        summarySeconds,
+        ticker: auctionTicker
+      })
+      success(
+        `Broadcast message style set to ${nextStyle === 'board' ? 'Dot Board' : 'Classic strip'}`
+      )
+    } catch (err: unknown) {
+      setIdleStyle(prevStyle)
+      const msg =
+        err instanceof Error ? err.message : 'Failed to update broadcast message style'
+      setIdleStyleError(msg)
+      error(msg)
+    } finally {
+      idleStyleInFlightRef.current = false
+      setIsIdleStyleSaving(false)
+    }
+  }
+
+  const handleAuctionTickerToggle = async () => {
+    if (
+      idleStyleInFlightRef.current ||
+      summarySecondsInFlightRef.current ||
+      tickerInFlightRef.current ||
+      isIdleStyleSaving ||
+      isSummarySecondsSaving ||
+      isTickerSaving
+    ) {
+      return
+    }
+    const prevTicker = auctionTicker
+    const nextTicker = !prevTicker
+    tickerInFlightRef.current = true
+    setAuctionTicker(nextTicker)
+    setTickerError(null)
+    setIsTickerSaving(true)
+    try {
+      await updateSiteSetting(PROJECTOR_IDLE_STYLE_KEY, {
+        style: idleStyle,
+        summarySeconds,
+        ticker: nextTicker
+      })
+      success(`Auction ticker ${nextTicker ? 'enabled' : 'disabled'}`)
+    } catch (err: unknown) {
+      setAuctionTicker(prevTicker)
+      const msg = err instanceof Error ? err.message : 'Failed to update auction ticker setting'
+      setTickerError(msg)
+      error(msg)
+    } finally {
+      tickerInFlightRef.current = false
+      setIsTickerSaving(false)
+    }
+  }
+
+  const handleSaveSummarySeconds = async () => {
+    if (
+      idleStyleInFlightRef.current ||
+      summarySecondsInFlightRef.current ||
+      tickerInFlightRef.current ||
+      isIdleStyleSaving ||
+      isSummarySecondsSaving ||
+      isTickerSaving
+    ) {
+      return
+    }
+    const rawValue = summarySecondsInput.trim() === '' ? undefined : Number(summarySecondsInput)
+    const clamped = clampSummarySeconds(rawValue)
+    setSummarySecondsInput(String(clamped))
+    setSummarySecondsError(null)
+
+    if (clamped === summarySeconds) {
+      return
+    }
+
+    const prevSeconds = summarySeconds
+    summarySecondsInFlightRef.current = true
+    setSummarySeconds(clamped)
+    setIsSummarySecondsSaving(true)
+    try {
+      await updateSiteSetting(PROJECTOR_IDLE_STYLE_KEY, {
+        style: idleStyle,
+        summarySeconds: clamped,
+        ticker: auctionTicker
+      })
+      success(`Summary screen set to ${clamped} seconds per message`)
+    } catch (err: unknown) {
+      setSummarySeconds(prevSeconds)
+      setSummarySecondsInput(String(prevSeconds))
+      const msg =
+        err instanceof Error ? err.message : 'Failed to update summary rotation interval'
+      setSummarySecondsError(msg)
+      error(msg)
+    } finally {
+      summarySecondsInFlightRef.current = false
+      setIsSummarySecondsSaving(false)
+    }
+  }
+
   const [broadcastInput, setBroadcastInput] = useState('')
   const [isBroadcastPending, setIsBroadcastPending] = useState(false)
   const [broadcastError, setBroadcastError] = useState<string | null>(null)
@@ -837,6 +1033,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
   }
 
   const isIdleLive = projectorState.mode === PROJECTOR_MODES.IDLE
+  const isSummaryLive = projectorState.mode === PROJECTOR_MODES.SUMMARY
 
   const isCard2Live =
     projectorState.mode === PROJECTOR_MODES.TEAMS ||
@@ -947,6 +1144,76 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
           >
             {isIdleLive ? 'Currently Active' : 'Broadcast Scene'}
           </Button>
+        </div>
+
+        {/* Broadcast Message Style & Auction Ticker Well */}
+        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-4`}>
+          <div className="space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className={`${ADMIN_LABEL} block`}>Broadcast message style</span>
+                <p className="text-xs text-muted">Takes effect within about 30 seconds</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isIdleStyleSaving && <Spinner size="sm" />}
+                <PillRadioGroup
+                  options={IDLE_STYLE_OPTIONS}
+                  value={idleStyle}
+                  onChange={(next) => void handleIdleStyleChange(next)}
+                  ariaLabel="Broadcast message style"
+                  disabled={isBoardSettingBusy}
+                />
+              </div>
+            </div>
+            {idleStyleError && (
+              <div role="alert" className="text-xs font-mono text-error">
+                {idleStyleError}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-4 border-t border-border space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className={`${ADMIN_LABEL} block`}>Auction ticker (prototype)</span>
+                <p className="text-xs text-muted">
+                  Shows a single-line dot-matrix strip at the bottom of the live auction scene. Takes effect within about 30 seconds.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {isTickerSaving && <Spinner size="sm" />}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={auctionTicker}
+                  aria-label="Auction ticker (prototype)"
+                  disabled={isBoardSettingBusy}
+                  onClick={() => void handleAuctionTickerToggle()}
+                  className="inline-flex items-center gap-2.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-surface border border-border hover:border-text/30 transition-colors shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <span
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                      auctionTicker ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        auctionTicker ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-muted'
+                      }`}
+                    />
+                  </span>
+                  <span className="text-xs font-medium text-text">
+                    {auctionTicker ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </div>
+            </div>
+            {tickerError && (
+              <div role="alert" className="text-xs font-mono text-error">
+                {tickerError}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Broadcast Message Well */}
@@ -1169,6 +1436,134 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               </Button>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Module 1B: Summary Screen (Dot Board) */}
+      <section
+        className={`bg-surface border rounded-3xl p-6 sm:p-8 space-y-6 transition-colors min-w-0 ${
+          isSummaryLive ? 'border-accent-bright' : 'border-border'
+        }`}
+      >
+        <div className={ADMIN_CARD_HEADER}>
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
+                isSummaryLive
+                  ? 'bg-accent text-on-accent border-accent'
+                  : 'bg-surface-2 text-muted border-border'
+              }`}
+            >
+              <ChartBar size={20} weight="regular" />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h2 className={ADMIN_CARD_TITLE}>Summary Screen</h2>
+                {isSummaryLive && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium">
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                    <span>Live on stage</span>
+                  </span>
+                )}
+              </div>
+              {isSummaryLive ? (
+                <p className="text-xs font-mono text-muted">
+                  Summary Dot Board is live on the projector · Rotating every {summarySeconds}s
+                </p>
+              ) : (
+                <p className="text-xs text-muted">
+                  Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto shrink-0">
+            {isSummaryLive && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                leftIcon={Stop}
+                disabled={isUpdating || !activeSeason}
+                onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
+                className="rounded-full px-5"
+              >
+                Return to Idle
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant={isSummaryLive ? 'secondary' : 'primary'}
+              size="md"
+              disabled={isUpdating || isSummaryLive || !activeSeason}
+              onClick={() =>
+                executeOrConfirm('Summary Screen', () =>
+                  performSwitchScene(PROJECTOR_MODES.SUMMARY)
+                )
+              }
+              className="rounded-full px-5"
+            >
+              Show summary on projector
+            </Button>
+          </div>
+        </div>
+
+        <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-2.5`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <label htmlFor="summary-seconds-input" className={`${ADMIN_LABEL} block`}>
+                Seconds per message
+              </label>
+              <p className="text-xs text-muted">
+                {SUMMARY_SECONDS_RANGE.min} to {SUMMARY_SECONDS_RANGE.max} seconds (default{' '}
+                {SUMMARY_SECONDS_RANGE.defaultValue}). Takes effect within about 30 seconds.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                id="summary-seconds-input"
+                type="number"
+                inputMode="numeric"
+                min={SUMMARY_SECONDS_RANGE.min}
+                max={SUMMARY_SECONDS_RANGE.max}
+                step={1}
+                value={summarySecondsInput}
+                disabled={isBoardSettingBusy}
+                onChange={(e) => {
+                  setSummarySecondsInput(e.target.value)
+                  if (summarySecondsError) setSummarySecondsError(null)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void handleSaveSummarySeconds()
+                  }
+                }}
+                className={`${ADMIN_INPUT} w-24 text-center font-mono tabular-nums bg-surface disabled:opacity-50 disabled:cursor-not-allowed`}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                isLoading={isSummarySecondsSaving}
+                disabled={
+                  isBoardSettingBusy ||
+                  summarySecondsInput.trim() === String(summarySeconds)
+                }
+                onClick={() => void handleSaveSummarySeconds()}
+                className="rounded-full px-4"
+              >
+                Save
+              </Button>
+            </div>
+          </div>
+          {summarySecondsError && (
+            <div role="alert" className="text-xs font-mono text-error">
+              {summarySecondsError}
+            </div>
+          )}
         </div>
       </section>
 

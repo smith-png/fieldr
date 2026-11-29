@@ -10,11 +10,20 @@ import {
 } from '@phosphor-icons/react'
 import { AnimatedCounter } from '../../components/home/AnimatedCounter'
 import { BrandMark } from '../../components/layout/BrandMark'
+import { AuctionTicker } from '../../components/projector/AuctionTicker'
+import { IdleBoard } from '../../components/projector/IdleBoard'
+import {
+  clampProjectorIdleStyle,
+  DEFAULT_PROJECTOR_IDLE_STYLE,
+  PROJECTOR_IDLE_STYLE_KEY,
+  type ProjectorIdleStyle
+} from '../../components/projector/idleStyleSettings'
 import {
   ProjectorConfetti,
   normalizeConfettiFallSpeed
 } from '../../components/projector/ProjectorConfetti'
 import { SecuredSequence } from '../../components/projector/SecuredSequence'
+import { SummaryScene } from '../../components/projector/SummaryScene'
 import { formatAthleteCode } from '../../lib/data/client'
 import {
   getAuctionSettings,
@@ -28,7 +37,7 @@ import {
   type ProjectorImagePayload
 } from '../../lib/data/projectorImage'
 import { getSeasons } from '../../lib/data/seasons'
-import { getConfettiFallSpeedSetting } from '../../lib/data/site'
+import { getConfettiFallSpeedSetting, getSiteSettings } from '../../lib/data/site'
 import { getTeams, subscribeToTeams } from '../../lib/data/teams'
 import { PROJECTOR_MODES } from '../../lib/constants'
 import { getAcademicYearLabel } from '../../lib/academicYears'
@@ -879,6 +888,67 @@ export const ProjectorPage: React.FC = () => {
     }
   }, [projectorState.mode, clearBroadcastImage])
 
+  const [idleStyle, setIdleStyle] = useState<ProjectorIdleStyle>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.style
+  )
+  const [summarySeconds, setSummarySeconds] = useState<number>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds
+  )
+  const [auctionTicker, setAuctionTicker] = useState<boolean>(
+    DEFAULT_PROJECTOR_IDLE_STYLE.ticker
+  )
+  const [boardActive, setBoardActive] = useState(false)
+  const hasMountedIdleStyleRef = useRef(false)
+  const isIdleMode = projectorState.mode === PROJECTOR_MODES.IDLE
+  const isSummaryMode = projectorState.mode === PROJECTOR_MODES.SUMMARY
+  const isAuctionMode = projectorState.mode === PROJECTOR_MODES.AUCTION
+  const shouldPollBoardSettings = isIdleMode || isSummaryMode || isAuctionMode
+
+  const readIdleStyleOnce = useCallback(async () => {
+    try {
+      const settings = await getSiteSettings()
+      if (!isMountedRef.current) return
+      const next = clampProjectorIdleStyle(settings[PROJECTOR_IDLE_STYLE_KEY])
+      setIdleStyle(next.style)
+      setSummarySeconds(next.summarySeconds)
+      setAuctionTicker(next.ticker)
+    } catch {
+      if (isMountedRef.current) {
+        setIdleStyle(DEFAULT_PROJECTOR_IDLE_STYLE.style)
+        setSummarySeconds(DEFAULT_PROJECTOR_IDLE_STYLE.summarySeconds)
+        setAuctionTicker(DEFAULT_PROJECTOR_IDLE_STYLE.ticker)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    void readIdleStyleOnce()
+  }, [readIdleStyleOnce])
+
+  useEffect(() => {
+    if (!isIdleMode) {
+      setBoardActive(false)
+    }
+  }, [isIdleMode])
+
+  useEffect(() => {
+    if (!shouldPollBoardSettings) {
+      hasMountedIdleStyleRef.current = true
+      return
+    }
+    if (hasMountedIdleStyleRef.current) {
+      void readIdleStyleOnce()
+    } else {
+      hasMountedIdleStyleRef.current = true
+    }
+    const intervalId = window.setInterval(() => {
+      void readIdleStyleOnce()
+    }, 30_000)
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [shouldPollBoardSettings, projectorState.mode, readIdleStyleOnce])
+
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showControls, setShowControls] = useState(false)
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1600,15 +1670,27 @@ export const ProjectorPage: React.FC = () => {
 
   const activeBroadcastMessage = (projectorState.broadcast_message || '').trim()
   const isBroadcastOpen = activeBroadcastMessage.length > 0
+  const showBoardBroadcast = isIdleMode && idleStyle === 'board' && isBroadcastOpen
+  const showClassicBroadcast = idleStyle === 'classic' && isBroadcastOpen
+  const isBoardHoldingStage = showBoardBroadcast || boardActive
+  const hideSeasonName = isBroadcastOpen || isBoardHoldingStage
   const lastBroadcastMessageRef = useRef(activeBroadcastMessage)
   const wasBroadcastOpenRef = useRef(isBroadcastOpen)
+  const lastBroadcastStyleRef = useRef<ProjectorIdleStyle>(idleStyle)
   if (activeBroadcastMessage) {
     lastBroadcastMessageRef.current = activeBroadcastMessage
   }
   if (isBroadcastOpen) {
     wasBroadcastOpenRef.current = true
+    lastBroadcastStyleRef.current = idleStyle
   }
   const displayedBroadcastMessage = activeBroadcastMessage || lastBroadcastMessageRef.current
+
+  useEffect(() => {
+    if (showBoardBroadcast) {
+      setBoardActive(true)
+    }
+  }, [showBoardBroadcast])
 
   const broadcastStripEase: [number, number, number, number] = [0.22, 1, 0.36, 1]
 
@@ -1791,13 +1873,13 @@ export const ProjectorPage: React.FC = () => {
                 </motion.div>
               </div>
 
-              {/* Center Stage: Large Season Name (idle) and Full-Width Ticker Strip (broadcast) */}
+              {/* Center Stage: Large Season Name (idle) and Broadcast (classic strip or Dot Board) */}
               <div className="grid grid-cols-1 grid-rows-1 place-items-center my-auto w-full">
                 <div className="col-start-1 row-start-1 px-4 max-w-6xl mx-auto text-center">
                   <motion.h1
-                    initial={isBroadcastOpen ? { opacity: 1, y: 0 } : false}
+                    initial={hideSeasonName ? { opacity: 1, y: 0 } : false}
                     animate={
-                      isBroadcastOpen
+                      hideSeasonName
                         ? {
                             opacity: 0,
                             y: shouldReduceMotion ? 0 : -16,
@@ -1812,14 +1894,18 @@ export const ProjectorPage: React.FC = () => {
                             y: 0,
                             transition: {
                               duration: 0.5,
-                              delay: wasBroadcastOpenRef.current ? 0.35 : 0,
+                              delay:
+                                wasBroadcastOpenRef.current &&
+                                lastBroadcastStyleRef.current === 'classic'
+                                  ? 0.35
+                                  : 0,
                               ease: broadcastStripEase
                             }
                           }
                     }
-                    aria-hidden={isBroadcastOpen ? 'true' : undefined}
+                    aria-hidden={hideSeasonName ? 'true' : undefined}
                     className={`font-syne font-extrabold text-5xl sm:text-7xl md:text-8xl lg:text-9xl tracking-tight leading-[1.02] text-text ${
-                      isBroadcastOpen ? 'pointer-events-none' : ''
+                      hideSeasonName ? 'pointer-events-none' : ''
                     }`}
                     style={{ textWrap: 'balance' }}
                   >
@@ -1829,7 +1915,7 @@ export const ProjectorPage: React.FC = () => {
 
                 <div className="col-start-1 row-start-1 flex items-center justify-center">
                   <AnimatePresence>
-                    {isBroadcastOpen && (
+                    {showClassicBroadcast && (
                       <motion.div
                         key="idle-broadcast-strip"
                         variants={broadcastStripVariants}
@@ -1856,6 +1942,17 @@ export const ProjectorPage: React.FC = () => {
                           </AnimatePresence>
                         </motion.div>
                       </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                <div className="col-start-1 row-start-1 flex items-center justify-center w-full pointer-events-none">
+                  <AnimatePresence onExitComplete={() => setBoardActive(false)}>
+                    {showBoardBroadcast && (
+                      <IdleBoard
+                        key="idle-broadcast-board"
+                        broadcastMessage={activeBroadcastMessage}
+                      />
                     )}
                   </AnimatePresence>
                 </div>
@@ -2057,6 +2154,20 @@ export const ProjectorPage: React.FC = () => {
                   Awaiting player
                 </div>
               )}
+
+              <AnimatePresence>
+                {auctionTicker && (
+                  <AuctionTicker
+                    key="auction-dot-ticker"
+                    players={players}
+                    teams={teams}
+                    salePlayerId={projectorState.sale_player_id}
+                    saleTeamId={projectorState.sale_team_id}
+                    salePrice={projectorState.sale_price}
+                    saleAt={projectorState.sale_at}
+                  />
+                )}
+              </AnimatePresence>
             </motion.div>
           )}
 
@@ -2408,6 +2519,23 @@ export const ProjectorPage: React.FC = () => {
           )}
 
 
+          {/* ================= SCENE 7: SUMMARY DOT BOARD ================= */}
+          {projectorState.mode === PROJECTOR_MODES.SUMMARY && (
+            <motion.div
+              key="scene-summary"
+              variants={sceneVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="flex flex-col items-center justify-center w-full my-auto"
+            >
+              <SummaryScene
+                seasonName={activeSeason?.name}
+                secondsPerMessage={summarySeconds}
+              />
+            </motion.div>
+          )}
         </AnimatePresence>
       </main>
 

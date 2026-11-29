@@ -1,0 +1,2489 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, usePresence, useReducedMotion } from 'motion/react'
+import type { PublicResultRow } from '../../lib/resultsPoller'
+import { formatPoints } from '../../lib/utils'
+
+export const MESSAGE_HOLD_MS = 4000
+const DISSOLVE_OUT_MS = 340
+const STATIC_BURST_MS = 70
+const DISSOLVE_IN_MS = 340
+const TOTAL_DISSOLVE_MS = DISSOLVE_OUT_MS + STATIC_BURST_MS + DISSOLVE_IN_MS
+const DIGIT_TICK_MS = 120
+const SCAN_STEP_MS = 140
+const POWER_ON_TEXT_DELAY_MS = 250
+const EXIT_CRUMBLE_MS = 300
+const EXIT_COLLAPSE_MS = 250
+const REDUCED_FADE_MS = 200
+const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball'] as const
+
+const AMBER = '#FFB020'
+const GREEN = '#3DDC97'
+const RED = '#FF5A4F'
+const PROJECTOR_GREEN = 'rgb(40, 205, 150)'
+
+const BOARD_FONT_FAMILY = '"DM Sans", "Arial Black", system-ui, sans-serif'
+const BOARD_HEADLINE_WEIGHT = 700 as const
+const BOARD_LABEL_WEIGHT = 600 as const
+const BOARD_HEADLINE_SPACING = '0.06em'
+const BOARD_LABEL_SPACING = '0.16em'
+
+const RASTER_SUPERSAMPLE = 4
+const RASTER_COVERAGE_THRESHOLD = 0.5
+const PAGE_MIN_CAP_RATIO = 0.12
+
+const PROJECTOR_TARGET_COLS = 200
+const PROJECTOR_MIN_DOT_PX = 3
+const PROJECTOR_GAP_RATIO = 0.2
+const PROJECTOR_MIN_CAP_DOTS = 14
+const PROJECTOR_MAX_SINGLE_LINE_RATIO = 0.4
+const PROJECTOR_MAX_MULTI_LINE_RATIO = 0.26
+const PROJECTOR_LINE_GAP_RATIO = 0.35
+const PROJECTOR_LABEL_CAP_RATIO = 0.12
+const PROJECTOR_LABEL_GAP_RATIO = 0.6
+
+const STRIP_TARGET_ROWS = 22
+const STRIP_MIN_DOT_PX = 2
+const STRIP_GAP_RATIO = 0.25
+const STRIP_TARGET_CAP_RATIO = 0.6
+const STRIP_MIN_CAP_RATIO = 0.44
+const STRIP_LABEL_SCALE = 0.86
+const STRIP_LABEL_GAP_RATIO = 1.6
+
+export type DotMatrixTone = 'amber' | 'green' | 'red'
+export type DotMatrixVariant = 'page' | 'projector'
+export type DotMatrixPalette = 'page' | 'projector'
+export type DotMatrixShape = '16:9' | 'wide' | 'strip'
+
+export interface DotMatrixMessageInput {
+  label?: string
+  value?: string
+  headline?: string
+  secondary?: string
+  tertiary?: string
+  tone?: DotMatrixTone
+}
+
+export interface DotMatrixBoardProps {
+  seasonName?: string | null
+  rows?: PublicResultRow[]
+  isLoading?: boolean
+  messages?: DotMatrixMessageInput[]
+  holdMs?: number
+  variant?: DotMatrixVariant
+  palette?: DotMatrixPalette
+  shape?: DotMatrixShape
+  loop?: boolean
+  ariaLabel?: string
+}
+
+type Tone = DotMatrixTone
+type Grid = Uint8Array<ArrayBuffer>
+type FontSpec = { family: string; weight: 600 | 700 }
+
+const BOARD_MAIN_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_HEADLINE_WEIGHT }
+const BOARD_LABEL_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_LABEL_WEIGHT }
+
+const PAGE_TONE_COLORS: Record<Tone, string> = {
+  amber: AMBER,
+  green: GREEN,
+  red: RED,
+}
+
+const PROJECTOR_TONE_COLORS: Record<Tone, string> = {
+  amber: PROJECTOR_GREEN,
+  green: PROJECTOR_GREEN,
+  red: RED,
+}
+
+function getToneColor(palette: DotMatrixPalette, tone: Tone): string {
+  return palette === 'projector' ? PROJECTOR_TONE_COLORS[tone] : PAGE_TONE_COLORS[tone]
+}
+
+interface BoardMessage {
+  id: string
+  sourceKey: string
+  tone: Tone
+  kind: 'headline' | 'metric' | 'player'
+  label?: string
+  primary: string
+  secondary?: string
+  tertiary?: string
+  ariaText: string
+  noTruncate?: boolean
+}
+
+interface GridMetrics {
+  width: number; height: number; dpr: number
+  dot: number; gap: number; pitch: number; cols: number; rows: number
+  offsetX: number; offsetY: number
+}
+
+interface FittedLines {
+  lines: string[]
+  fontSize: number
+  capHeight: number
+  lineGap: number
+  blockHeight: number
+  truncated: boolean
+}
+
+function setLetterSpacing(ctx: CanvasRenderingContext2D, value: string): void {
+  const ext = ctx as CanvasRenderingContext2D & { letterSpacing?: string }
+  if ('letterSpacing' in ext) {
+    ext.letterSpacing = value
+  }
+}
+
+function configureFont(
+  ctx: CanvasRenderingContext2D,
+  font: FontSpec,
+  fontSize: number,
+  spacing: string
+): void {
+  ctx.font = `${font.weight} ${fontSize}px ${font.family}`
+  setLetterSpacing(ctx, spacing)
+}
+
+function measureTextWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: FontSpec,
+  fontSize: number,
+  spacing: string
+): number {
+  if (!text) return 0
+  configureFont(ctx, font, fontSize, spacing)
+  const m = ctx.measureText(text)
+  const ink = (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)
+  return Math.max(m.width, ink)
+}
+
+function measureCapRatio(ctx: CanvasRenderingContext2D, font: FontSpec): number {
+  configureFont(ctx, font, 100, '0em')
+  const m = ctx.measureText('H0')
+  const h = (m.actualBoundingBoxAscent ?? 0) + (m.actualBoundingBoxDescent ?? 0)
+  return h > 25 && h < 115 ? h / 100 : 0.72
+}
+
+function normalizeUpper(text: string): string {
+  return text.replace(/[–—·]/g, '-').replace(/\s+/g, ' ').trim().toUpperCase()
+}
+
+function measureSupersampledWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  font: FontSpec,
+  fontSizeDots: number,
+  spacing: string
+): number {
+  if (!text) return 0
+  return measureTextWidth(ctx, text, font, fontSizeDots * RASTER_SUPERSAMPLE, spacing) / RASTER_SUPERSAMPLE
+}
+
+function truncateSupersampledToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+  font: FontSpec,
+  fontSizeDots: number,
+  spacing: string
+): string {
+  if (measureSupersampledWidth(ctx, text, font, fontSizeDots, spacing) <= maxW) return text
+  let lo = 1
+  let hi = text.length
+  let best = '.'
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const candidate = `${text.slice(0, mid).trimEnd()}.`
+    if (measureSupersampledWidth(ctx, candidate, font, fontSizeDots, spacing) <= maxW) {
+      best = candidate
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return best
+}
+
+// Optimal space-only word partition for 1, 2, or 3 lines minimizing widest line
+function bestPartition(
+  ctx: CanvasRenderingContext2D,
+  words: string[],
+  numLines: 1 | 2 | 3,
+  font: FontSpec,
+  spacing: string
+): string[] | null {
+  if (words.length < numLines) return null
+  if (numLines === 1) return [words.join(' ')]
+
+  const refSize = 32
+  const wMeasure = (s: string) => measureSupersampledWidth(ctx, s, font, refSize, spacing)
+
+  if (numLines === 2) {
+    let best: string[] | null = null
+    let bestMax = Infinity
+    for (let i = 1; i < words.length; i++) {
+      const a = words.slice(0, i).join(' ')
+      const b = words.slice(i).join(' ')
+      const mx = Math.max(wMeasure(a), wMeasure(b))
+      if (mx < bestMax) { bestMax = mx; best = [a, b] }
+    }
+    return best
+  }
+
+  let best: string[] | null = null
+  let bestMax = Infinity
+  for (let i = 1; i < words.length - 1; i++) {
+    const a = words.slice(0, i).join(' ')
+    const wa = wMeasure(a)
+    if (wa >= bestMax) continue
+    for (let j = i + 1; j < words.length; j++) {
+      const b = words.slice(i, j).join(' ')
+      const c = words.slice(j).join(' ')
+      const mx = Math.max(wa, wMeasure(b), wMeasure(c))
+      if (mx < bestMax) { bestMax = mx; best = [a, b, c] }
+    }
+  }
+  return best
+}
+
+function canFitWordsInLines(
+  ctx: CanvasRenderingContext2D,
+  words: string[],
+  maxW: number,
+  maxH: number,
+  minFontSize: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number,
+  maxLines: 1 | 2 | 3
+): boolean {
+  if (words.length === 0) return true
+  let linesUsed = 1
+  let currentLine = words[0]
+  if (measureSupersampledWidth(ctx, currentLine, font, minFontSize, spacing) > maxW) {
+    return false
+  }
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${currentLine} ${words[i]}`
+    if (measureSupersampledWidth(ctx, candidate, font, minFontSize, spacing) <= maxW) {
+      currentLine = candidate
+    } else {
+      linesUsed += 1
+      if (linesUsed > maxLines) return false
+      currentLine = words[i]
+      if (measureSupersampledWidth(ctx, currentLine, font, minFontSize, spacing) > maxW) {
+        return false
+      }
+    }
+  }
+  const blockH = linesUsed * (minFontSize * capRatio) + (linesUsed - 1) * (minFontSize * 0.25)
+  return blockH <= maxH + 0.05
+}
+
+// Split a long message into word-boundary pages so every page fits in <= 3 lines at >= minCapH
+function paginateText(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  maxH: number,
+  minCapH: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number,
+  maxLines: 1 | 2 | 3 = 3
+): string[] {
+  const clean = normalizeUpper(rawText)
+  if (!clean) return []
+  const words = clean.split(' ')
+  const minFontSize = Math.max(5.5, minCapH / capRatio)
+
+  if (canFitWordsInLines(ctx, words, maxW, maxH, minFontSize, font, spacing, capRatio, maxLines)) {
+    return [clean]
+  }
+
+  // Greedy word-boundary pagination: never splits a word and never drops any word
+  const greedyPages: string[][] = []
+  let idx = 0
+  while (idx < words.length) {
+    let end = idx + 1
+    while (
+      end < words.length &&
+      canFitWordsInLines(ctx, words.slice(idx, end + 1), maxW, maxH, minFontSize, font, spacing, capRatio, maxLines)
+    ) {
+      end += 1
+    }
+    greedyPages.push(words.slice(idx, end))
+    idx = end
+  }
+
+  if (greedyPages.length <= 1) {
+    return [clean]
+  }
+
+  // Try balancing pages by character length when it preserves the same page count and every page fits
+  const numPages = greedyPages.length
+  const totalChars = words.reduce((sum, w) => sum + w.length + 1, 0)
+  const targetChars = totalChars / numPages
+  const balancedPages: string[][] = []
+  let cursor = 0
+  let balancedOk = true
+  for (let p = 0; p < numPages; p++) {
+    if (p === numPages - 1) {
+      const slice = words.slice(cursor)
+      if (
+        slice.length === 0 ||
+        (slice.length > 1 &&
+          !canFitWordsInLines(ctx, slice, maxW, maxH, minFontSize, font, spacing, capRatio, maxLines))
+      ) {
+        balancedOk = false
+        break
+      }
+      balancedPages.push(slice)
+      break
+    }
+
+    const remainingPages = numPages - p - 1
+    const maxEnd = words.length - remainingPages
+    let bestEnd = cursor + 1
+    let accChars = 0
+    for (let e = cursor + 1; e <= maxEnd; e++) {
+      const slice = words.slice(cursor, e)
+      const fits =
+        slice.length === 1 ||
+        canFitWordsInLines(ctx, slice, maxW, maxH, minFontSize, font, spacing, capRatio, maxLines)
+      if (!fits) break
+      accChars += words[e - 1].length + 1
+      bestEnd = e
+      if (accChars >= targetChars) break
+    }
+    balancedPages.push(words.slice(cursor, bestEnd))
+    cursor = bestEnd
+  }
+
+  const finalPages = balancedOk && balancedPages.length === numPages ? balancedPages : greedyPages
+  return finalPages.map((pageWords) => pageWords.join(' '))
+}
+
+function fitLines(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  maxH: number,
+  minCapH: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number,
+  maxLineCount: 1 | 2 | 3 = 3,
+  noTruncate = false
+): FittedLines {
+  const clean = normalizeUpper(rawText)
+  if (!clean) return { lines: [], fontSize: 0, capHeight: 0, lineGap: 0, blockHeight: 0, truncated: false }
+
+  const words = clean.split(' ')
+  const minFontSize = Math.max(5.5, minCapH / capRatio)
+  const refSize = 32
+
+  let winner: FittedLines | null = null
+
+  const lineOptions: Array<1 | 2 | 3> = maxLineCount === 1 ? [1] : maxLineCount === 2 ? [1, 2] : [1, 2, 3]
+  for (const n of lineOptions) {
+    const lines = bestPartition(ctx, words, n, font, spacing)
+    if (!lines) continue
+
+    const heightFactor = n * capRatio + (n - 1) * 0.25
+    const maxByH = maxH / heightFactor
+    if (!noTruncate && maxByH < minFontSize * 0.85) continue
+
+    let maxRefW = 0
+    for (const line of lines) {
+      maxRefW = Math.max(maxRefW, measureSupersampledWidth(ctx, line, font, refSize, spacing))
+    }
+    if (maxRefW <= 0) continue
+
+    const maxByW = maxW * (refSize / maxRefW)
+    let size = Math.min(maxByH, maxByW)
+    let fittedLines = lines
+    let truncated = false
+
+    // If a line is too wide even at minimum readable size, either scale down (when noTruncate) or shorten with trailing dot
+    if (size < minFontSize && maxByH >= minFontSize && !noTruncate) {
+      size = Math.min(maxByH, minFontSize)
+      fittedLines = lines.map((line) => truncateSupersampledToWidth(ctx, line, maxW, font, size, spacing))
+      truncated = fittedLines.some((line, idx) => line !== lines[idx])
+    } else {
+      for (let iter = 0; iter < 3; iter++) {
+        let widest = 0
+        for (const line of fittedLines) {
+          widest = Math.max(widest, measureSupersampledWidth(ctx, line, font, size, spacing))
+        }
+        if (widest <= maxW) break
+        size *= (maxW / widest) * 0.99
+      }
+      if (size < minFontSize && maxByH >= minFontSize && !noTruncate) {
+        size = Math.min(maxByH, minFontSize)
+        fittedLines = lines.map((line) => truncateSupersampledToWidth(ctx, line, maxW, font, size, spacing))
+        truncated = fittedLines.some((line, idx) => line !== lines[idx])
+      }
+    }
+
+    const capHeight = size * capRatio
+    const lineGap = size * 0.25
+    const blockHeight = n * capHeight + (n - 1) * lineGap
+    const keptChars = fittedLines.reduce((sum, l) => sum + l.length, 0)
+    const candidate: FittedLines = { lines: fittedLines, fontSize: size, capHeight, lineGap, blockHeight, truncated }
+
+    // Prefer non-truncated layouts; among non-truncated pick largest font size (fewer lines on tie);
+    // among truncated layouts prefer preserving more of the message across lines.
+    const winnerChars = winner ? winner.lines.reduce((sum, l) => sum + l.length, 0) : 0
+    if (
+      !winner ||
+      (!candidate.truncated && winner.truncated) ||
+      (!candidate.truncated && !winner.truncated && candidate.fontSize > winner.fontSize + 0.25) ||
+      (candidate.truncated && winner.truncated && (keptChars > winnerChars || (keptChars === winnerChars && candidate.fontSize > winner.fontSize + 0.25)))
+    ) {
+      winner = candidate
+    }
+  }
+
+  if (winner) return winner
+
+  const fallbackSize = Math.min(maxH / capRatio, minFontSize)
+  const fallbackLine = noTruncate ? clean : truncateSupersampledToWidth(ctx, clean, maxW, font, fallbackSize, spacing)
+  return {
+    lines: [fallbackLine],
+    fontSize: fallbackSize,
+    capHeight: fallbackSize * capRatio,
+    lineGap: fallbackSize * 0.25,
+    blockHeight: fallbackSize * capRatio,
+    truncated: fallbackLine !== clean,
+  }
+}
+
+function getProjectorMaxLines(availH: number, minCapH: number): 1 | 2 | 3 {
+  for (const n of [3, 2] as const) {
+    const needed = minCapH * (n + (n - 1) * PROJECTOR_LINE_GAP_RATIO)
+    if (needed <= availH + 0.05) return n
+  }
+  return 1
+}
+
+function canFitProjectorWordsInLines(
+  ctx: CanvasRenderingContext2D,
+  words: string[],
+  maxW: number,
+  maxH: number,
+  minCapH: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number,
+  maxLines: 1 | 2 | 3
+): boolean {
+  if (words.length === 0) return true
+  const minFontSize = minCapH / capRatio
+  let linesUsed = 1
+  let currentLine = words[0]
+  if (measureSupersampledWidth(ctx, currentLine, font, minFontSize, spacing) > maxW) {
+    return false
+  }
+  for (let i = 1; i < words.length; i++) {
+    const candidate = `${currentLine} ${words[i]}`
+    if (measureSupersampledWidth(ctx, candidate, font, minFontSize, spacing) <= maxW) {
+      currentLine = candidate
+    } else {
+      linesUsed += 1
+      if (linesUsed > maxLines) return false
+      currentLine = words[i]
+      if (measureSupersampledWidth(ctx, currentLine, font, minFontSize, spacing) > maxW) {
+        return false
+      }
+    }
+  }
+  const blockH = minCapH * (linesUsed + (linesUsed - 1) * PROJECTOR_LINE_GAP_RATIO)
+  return blockH <= maxH + 0.05
+}
+
+// Split a long projector message at spaces only so every page fits at >= PROJECTOR_MIN_CAP_DOTS
+function paginateProjectorText(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  maxH: number,
+  minCapH: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number
+): string[] {
+  const clean = normalizeUpper(rawText)
+  if (!clean) return []
+  const words = clean.split(' ')
+  const maxLines = getProjectorMaxLines(maxH, minCapH)
+
+  if (
+    words.length === 1 ||
+    canFitProjectorWordsInLines(ctx, words, maxW, maxH, minCapH, font, spacing, capRatio, maxLines)
+  ) {
+    return [clean]
+  }
+
+  const greedyPages: string[][] = []
+  let idx = 0
+  while (idx < words.length) {
+    let end = idx + 1
+    while (
+      end < words.length &&
+      canFitProjectorWordsInLines(ctx, words.slice(idx, end + 1), maxW, maxH, minCapH, font, spacing, capRatio, maxLines)
+    ) {
+      end += 1
+    }
+    greedyPages.push(words.slice(idx, end))
+    idx = end
+  }
+
+  if (greedyPages.length <= 1) return [clean]
+
+  const numPages = greedyPages.length
+  const totalChars = words.reduce((sum, w) => sum + w.length + 1, 0)
+  const targetChars = totalChars / numPages
+  const balancedPages: string[][] = []
+  let cursor = 0
+  let balancedOk = true
+  for (let p = 0; p < numPages; p++) {
+    if (p === numPages - 1) {
+      const slice = words.slice(cursor)
+      if (
+        slice.length === 0 ||
+        (slice.length > 1 &&
+          !canFitProjectorWordsInLines(ctx, slice, maxW, maxH, minCapH, font, spacing, capRatio, maxLines))
+      ) {
+        balancedOk = false
+        break
+      }
+      balancedPages.push(slice)
+      break
+    }
+
+    const remainingPages = numPages - p - 1
+    const maxEnd = words.length - remainingPages
+    let bestEnd = cursor + 1
+    let accChars = 0
+    for (let e = cursor + 1; e <= maxEnd; e++) {
+      const slice = words.slice(cursor, e)
+      const fits =
+        slice.length === 1 ||
+        canFitProjectorWordsInLines(ctx, slice, maxW, maxH, minCapH, font, spacing, capRatio, maxLines)
+      if (!fits) break
+      accChars += words[e - 1].length + 1
+      bestEnd = e
+      if (accChars >= targetChars) break
+    }
+    balancedPages.push(words.slice(cursor, bestEnd))
+    cursor = bestEnd
+  }
+
+  const finalPages = balancedOk && balancedPages.length === numPages ? balancedPages : greedyPages
+  return finalPages.map((pageWords) => pageWords.join(' '))
+}
+
+function fitProjectorLines(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  maxH: number,
+  rows: number,
+  minCapH: number,
+  font: FontSpec,
+  spacing: string,
+  capRatio: number,
+  maxLineCount: 1 | 2 | 3 = 3
+): FittedLines {
+  const clean = normalizeUpper(rawText)
+  if (!clean) return { lines: [], fontSize: 0, capHeight: 0, lineGap: 0, blockHeight: 0, truncated: false }
+
+  const words = clean.split(' ')
+  const refSize = 32
+  const allowedLines = Math.min(maxLineCount, getProjectorMaxLines(maxH, minCapH)) as 1 | 2 | 3
+  const lineOptions: Array<1 | 2 | 3> = allowedLines === 1 ? [1] : allowedLines === 2 ? [1, 2] : [1, 2, 3]
+
+  let winner: FittedLines | null = null
+
+  for (const n of lineOptions) {
+    const lines = bestPartition(ctx, words, n, font, spacing)
+    if (!lines) continue
+
+    const maxCapByBlockH = maxH / (n + (n - 1) * PROJECTOR_LINE_GAP_RATIO)
+    const maxCapByLineLimit = rows * (n === 1 ? PROJECTOR_MAX_SINGLE_LINE_RATIO : PROJECTOR_MAX_MULTI_LINE_RATIO)
+    const maxCapH = Math.min(maxCapByBlockH, maxCapByLineLimit)
+    if (n > 1 && maxCapH < minCapH - 0.05) continue
+
+    let maxRefW = 0
+    for (const line of lines) {
+      maxRefW = Math.max(maxRefW, measureSupersampledWidth(ctx, line, font, refSize, spacing))
+    }
+    if (maxRefW <= 0) continue
+
+    const maxFontByH = maxCapH / capRatio
+    const maxFontByW = maxW * (refSize / maxRefW)
+    let fontSize = Math.min(maxFontByH, maxFontByW)
+    for (let iter = 0; iter < 3; iter++) {
+      let widest = 0
+      for (const line of lines) {
+        widest = Math.max(widest, measureSupersampledWidth(ctx, line, font, fontSize, spacing))
+      }
+      if (widest <= maxW) break
+      fontSize *= (maxW / widest) * 0.995
+    }
+
+    let fittedLines = lines
+    let truncated = false
+    const effectiveMinCap = Math.min(minCapH, maxCapH)
+    if (fontSize * capRatio < effectiveMinCap) {
+      fontSize = effectiveMinCap / capRatio
+      fittedLines = lines.map((line) => truncateSupersampledToWidth(ctx, line, maxW, font, fontSize, spacing))
+      truncated = fittedLines.some((line, idx) => line !== lines[idx])
+    }
+
+    const capHeight = fontSize * capRatio
+    const lineGap = capHeight * PROJECTOR_LINE_GAP_RATIO
+    const blockHeight = n * capHeight + (n - 1) * lineGap
+    const keptChars = fittedLines.reduce((sum, l) => sum + l.length, 0)
+    const candidate: FittedLines = { lines: fittedLines, fontSize, capHeight, lineGap, blockHeight, truncated }
+
+    const winnerChars = winner ? winner.lines.reduce((sum, l) => sum + l.length, 0) : 0
+    if (
+      !winner ||
+      (!candidate.truncated && winner.truncated) ||
+      (!candidate.truncated && !winner.truncated && candidate.capHeight > winner.capHeight + 0.15) ||
+      (candidate.truncated &&
+        winner.truncated &&
+        (keptChars > winnerChars || (keptChars === winnerChars && candidate.capHeight > winner.capHeight + 0.15)))
+    ) {
+      winner = candidate
+    }
+  }
+
+  if (winner) return winner
+
+  const fallbackCapH = Math.min(minCapH, maxH, rows * PROJECTOR_MAX_SINGLE_LINE_RATIO)
+  const fallbackSize = fallbackCapH / capRatio
+  const fallbackLine = truncateSupersampledToWidth(ctx, clean, maxW, font, fallbackSize, spacing)
+  return {
+    lines: [fallbackLine],
+    fontSize: fallbackSize,
+    capHeight: fallbackCapH,
+    lineGap: fallbackCapH * PROJECTOR_LINE_GAP_RATIO,
+    blockHeight: fallbackCapH,
+    truncated: fallbackLine !== clean,
+  }
+}
+
+function drawSupersampledCenteredText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  font: FontSpec,
+  fontSize: number,
+  spacing: string
+): void {
+  configureFont(ctx, font, fontSize, spacing)
+  ctx.textBaseline = 'alphabetic'
+  const ref = ctx.measureText('H')
+  const hAscent = ref.actualBoundingBoxAscent > 0 ? ref.actualBoundingBoxAscent : fontSize * 0.72
+  const m = ctx.measureText(text)
+  const inkLeft = m.actualBoundingBoxLeft ?? 0
+  const inkRight = m.actualBoundingBoxRight ?? 0
+  const offsetX = inkLeft > 0 || inkRight > 0 ? (inkLeft - inkRight) / 2 : 0
+  ctx.fillText(text, cx + offsetX, cy + hAscent / 2)
+}
+
+function drawSupersampledLeftText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  leftX: number,
+  cy: number,
+  font: FontSpec,
+  fontSize: number,
+  spacing: string
+): void {
+  configureFont(ctx, font, fontSize, spacing)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  const ref = ctx.measureText('H')
+  const hAscent = ref.actualBoundingBoxAscent > 0 ? ref.actualBoundingBoxAscent : fontSize * 0.72
+  ctx.fillText(text, leftX, cy + hAscent / 2)
+}
+
+// Downsample 4x4 supersampled pixels by average coverage; light dot when coverage >= 0.5
+function downsampleSupersampledGrid(
+  ctx: CanvasRenderingContext2D,
+  cols: number,
+  rows: number
+): Grid {
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  const grid: Grid = new Uint8Array(cols * rows)
+  const pixels = ctx.getImageData(0, 0, ssW, ssH).data
+  const ssStride = ssW * 4
+  const thresholdSum = Math.round(255 * RASTER_SUPERSAMPLE * RASTER_SUPERSAMPLE * RASTER_COVERAGE_THRESHOLD)
+  for (let r = 0; r < rows; r++) {
+    const baseY = r * RASTER_SUPERSAMPLE
+    const gridRow = r * cols
+    for (let c = 0; c < cols; c++) {
+      const baseX = c * RASTER_SUPERSAMPLE * 4
+      let sum = 0
+      for (let sy = 0; sy < RASTER_SUPERSAMPLE; sy++) {
+        const off = (baseY + sy) * ssStride + baseX
+        sum += pixels[off] + pixels[off + 4] + pixels[off + 8] + pixels[off + 12]
+      }
+      if (sum >= thresholdSum) grid[gridRow + c] = 1
+    }
+  }
+  return grid
+}
+
+function rasterizeProjectorMessage(
+  message: BoardMessage,
+  cols: number,
+  rows: number,
+  offCanvas: HTMLCanvasElement
+): Grid {
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) return new Uint8Array(cols * rows)
+
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+  rctx.textAlign = 'center'
+
+  const maxW = cols * 0.9
+  const maxH = rows * 0.8
+  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
+  const labelCapRatio = measureCapRatio(rctx, BOARD_LABEL_FONT)
+  const cx = cols / 2
+
+  // Label sizing: 12% of grid height, gap = 0.6 of label cap height before value
+  const labelText = message.label ? normalizeUpper(message.label) : ''
+  let labelCapH = labelText ? rows * PROJECTOR_LABEL_CAP_RATIO : 0
+  let labelSize = labelCapH / labelCapRatio
+  let fittedLabel = labelText
+  if (labelText) {
+    const lw = measureSupersampledWidth(rctx, labelText, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+    if (lw > maxW) {
+      labelSize *= maxW / lw
+      labelCapH = labelSize * labelCapRatio
+    }
+    const minLabelCap = Math.min(rows * PROJECTOR_LABEL_CAP_RATIO, 8)
+    if (labelCapH < minLabelCap) {
+      labelCapH = minLabelCap
+      labelSize = labelCapH / labelCapRatio
+      fittedLabel = truncateSupersampledToWidth(
+        rctx,
+        labelText,
+        maxW,
+        BOARD_LABEL_FONT,
+        labelSize,
+        BOARD_LABEL_SPACING
+      )
+    }
+  }
+  const labelGap = labelText ? labelCapH * PROJECTOR_LABEL_GAP_RATIO : 0
+  const labelSpace = labelText ? labelCapH + labelGap : 0
+
+  // Optional bottom info (team and price on TOP BUY / LAST SOLD)
+  let subLines: string[] = []
+  let subFontSize = 0
+  let subCapH = 0
+  let subLineGap = 0
+  let subBlockH = 0
+  let subGap = 0
+  if (message.kind === 'player' && (message.secondary || message.tertiary)) {
+    const sec = message.secondary ? normalizeUpper(message.secondary) : ''
+    const ter = message.tertiary ? normalizeUpper(message.tertiary) : ''
+    const combined = sec && ter ? `${sec} - ${ter}` : sec || ter
+    const targetSubCap = Math.min(rows * PROJECTOR_LABEL_CAP_RATIO, 14)
+    const targetSubSize = targetSubCap / labelCapRatio
+    const minSubCap = Math.min(targetSubCap, 9)
+
+    if (sec && ter) {
+      const combinedW = measureSupersampledWidth(
+        rctx,
+        combined,
+        BOARD_LABEL_FONT,
+        targetSubSize,
+        BOARD_HEADLINE_SPACING
+      )
+      if (combinedW <= maxW) {
+        subCapH = targetSubCap
+        subFontSize = targetSubSize
+        subLines = [combined]
+        subBlockH = subCapH
+      } else {
+        const twoLineCap = Math.min(rows * 0.105, 12)
+        const twoLineSize = twoLineCap / labelCapRatio
+        const teamLine = truncateSupersampledToWidth(
+          rctx,
+          sec,
+          maxW,
+          BOARD_LABEL_FONT,
+          twoLineSize,
+          BOARD_HEADLINE_SPACING
+        )
+        const priceLine = truncateSupersampledToWidth(
+          rctx,
+          ter,
+          maxW,
+          BOARD_LABEL_FONT,
+          twoLineSize,
+          BOARD_HEADLINE_SPACING
+        )
+        subCapH = twoLineCap
+        subFontSize = twoLineSize
+        subLineGap = subCapH * PROJECTOR_LINE_GAP_RATIO
+        subLines = [teamLine, priceLine]
+        subBlockH = 2 * subCapH + subLineGap
+      }
+    } else if (combined) {
+      let size = targetSubSize
+      const w = measureSupersampledWidth(rctx, combined, BOARD_LABEL_FONT, size, BOARD_HEADLINE_SPACING)
+      if (w > maxW) size *= maxW / w
+      let line = combined
+      if (size * labelCapRatio < minSubCap) {
+        size = minSubCap / labelCapRatio
+        line = truncateSupersampledToWidth(
+          rctx,
+          combined,
+          maxW,
+          BOARD_LABEL_FONT,
+          size,
+          BOARD_HEADLINE_SPACING
+        )
+      }
+      subCapH = size * labelCapRatio
+      subFontSize = size
+      subLines = [line]
+      subBlockH = subCapH
+    }
+    if (subLines.length > 0) subGap = subCapH * PROJECTOR_LABEL_GAP_RATIO
+  }
+  const subSpace = subLines.length > 0 ? subGap + subBlockH : 0
+
+  const availMainH = Math.max(PROJECTOR_MIN_CAP_DOTS, maxH - labelSpace - subSpace)
+  const mainMaxLines: 1 | 2 | 3 =
+    message.kind === 'metric' ? 2 : message.kind === 'player' ? 2 : 3
+  const mainFit = fitProjectorLines(
+    rctx,
+    message.primary,
+    maxW,
+    availMainH,
+    rows,
+    PROJECTOR_MIN_CAP_DOTS,
+    BOARD_MAIN_FONT,
+    BOARD_HEADLINE_SPACING,
+    mainCapRatio,
+    mainMaxLines
+  )
+
+  const totalH = labelSpace + mainFit.blockHeight + subSpace
+  let cursorY = (rows - totalH) / 2
+
+  if (labelText) {
+    drawSupersampledCenteredText(
+      rctx,
+      fittedLabel,
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + labelCapH / 2) * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_FONT,
+      labelSize * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_SPACING
+    )
+    cursorY += labelSpace
+  }
+
+  for (let i = 0; i < mainFit.lines.length; i++) {
+    drawSupersampledCenteredText(
+      rctx,
+      mainFit.lines[i],
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + mainFit.capHeight / 2) * RASTER_SUPERSAMPLE,
+      BOARD_MAIN_FONT,
+      mainFit.fontSize * RASTER_SUPERSAMPLE,
+      BOARD_HEADLINE_SPACING
+    )
+    cursorY += mainFit.capHeight + (i < mainFit.lines.length - 1 ? mainFit.lineGap : 0)
+  }
+
+  if (subLines.length > 0) {
+    cursorY += subGap
+    for (let i = 0; i < subLines.length; i++) {
+      drawSupersampledCenteredText(
+        rctx,
+        subLines[i],
+        cx * RASTER_SUPERSAMPLE,
+        (cursorY + subCapH / 2) * RASTER_SUPERSAMPLE,
+        BOARD_LABEL_FONT,
+        subFontSize * RASTER_SUPERSAMPLE,
+        BOARD_HEADLINE_SPACING
+      )
+      cursorY += subCapH + (i < subLines.length - 1 ? subLineGap : 0)
+    }
+  }
+
+  return downsampleSupersampledGrid(rctx, cols, rows)
+}
+
+function rasterizeStripMessage(
+  message: BoardMessage,
+  cols: number,
+  rows: number,
+  offCanvas: HTMLCanvasElement
+): Grid {
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) return new Uint8Array(cols * rows)
+
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+
+  const maxW = cols * 0.94
+  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
+  const labelCapRatio = measureCapRatio(rctx, BOARD_LABEL_FONT)
+
+  const labelText = message.label ? normalizeUpper(message.label) : ''
+  const rawPrimary = normalizeUpper(message.primary)
+  const rawSecondary = message.secondary ? normalizeUpper(message.secondary) : ''
+  const rawTertiary = message.tertiary ? normalizeUpper(message.tertiary) : ''
+
+  const targetCapH = Math.max(6, rows * STRIP_TARGET_CAP_RATIO)
+  const minCapH = Math.min(targetCapH, Math.max(7, rows * STRIP_MIN_CAP_RATIO))
+
+  const buildValueText = (p: string, s: string, t: string): string => {
+    const parts = [p, s, t].filter(Boolean)
+    return parts.join(' - ')
+  }
+
+  const measureStripTotal = (
+    capH: number,
+    lbl: string,
+    val: string
+  ): { totalW: number; labelW: number; valueW: number; gapW: number; labelSize: number; valueSize: number } => {
+    const valueSize = capH / mainCapRatio
+    const labelSize = (capH * STRIP_LABEL_SCALE) / labelCapRatio
+    const labelW = lbl ? measureSupersampledWidth(rctx, lbl, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING) : 0
+    const valueW = val ? measureSupersampledWidth(rctx, val, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING) : 0
+    const gapW = lbl && val ? Math.max(6, capH * STRIP_LABEL_GAP_RATIO) : 0
+    return { totalW: labelW + gapW + valueW, labelW, valueW, gapW, labelSize, valueSize }
+  }
+
+  let finalLabel = labelText
+  let finalValue = buildValueText(rawPrimary, rawSecondary, rawTertiary)
+  let capH = targetCapH
+
+  let layout = measureStripTotal(capH, finalLabel, finalValue)
+  if (layout.totalW > maxW && layout.totalW > 0) {
+    capH = Math.max(minCapH, capH * (maxW / layout.totalW) * 0.995)
+    layout = measureStripTotal(capH, finalLabel, finalValue)
+    for (let iter = 0; iter < 2 && layout.totalW > maxW && capH > minCapH; iter++) {
+      capH = Math.max(minCapH, capH * (maxW / layout.totalW) * 0.995)
+      layout = measureStripTotal(capH, finalLabel, finalValue)
+    }
+  }
+
+  // If still wider than maxW at minimum readable size, shorten names with trailing dot (no paging/wrapping/scrolling)
+  if (layout.totalW > maxW) {
+    capH = minCapH
+    const valueSize = capH / mainCapRatio
+    const labelSize = (capH * STRIP_LABEL_SCALE) / labelCapRatio
+    const labelW = finalLabel
+      ? measureSupersampledWidth(rctx, finalLabel, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+      : 0
+    const gapW = finalLabel && finalValue ? Math.max(6, capH * STRIP_LABEL_GAP_RATIO) : 0
+    const valueBudget = Math.max(8, maxW - labelW - gapW)
+
+    if (message.kind === 'player' && rawPrimary) {
+      const sep = ' - '
+      const sepW = measureSupersampledWidth(rctx, sep, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+      const priceW = rawTertiary
+        ? measureSupersampledWidth(rctx, rawTertiary, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+        : 0
+
+      if (rawSecondary && rawTertiary) {
+        const nameBudget = valueBudget - priceW - sepW * 2
+        if (nameBudget > 16) {
+          const pW = measureSupersampledWidth(rctx, rawPrimary, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const sW = measureSupersampledWidth(rctx, rawSecondary, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const half = nameBudget / 2
+          let pBudget = half
+          let sBudget = half
+          if (pW <= half) {
+            pBudget = pW
+            sBudget = Math.max(8, nameBudget - pW)
+          } else if (sW <= half) {
+            sBudget = sW
+            pBudget = Math.max(8, nameBudget - sW)
+          }
+          const shortP = truncateSupersampledToWidth(rctx, rawPrimary, pBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const shortS = truncateSupersampledToWidth(rctx, rawSecondary, sBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          finalValue = buildValueText(shortP, shortS, rawTertiary)
+        } else {
+          finalValue = truncateSupersampledToWidth(rctx, finalValue, valueBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+        }
+      } else if (rawTertiary) {
+        const nameBudget = valueBudget - priceW - sepW
+        if (nameBudget > 10) {
+          const shortP = truncateSupersampledToWidth(rctx, rawPrimary, nameBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          finalValue = buildValueText(shortP, '', rawTertiary)
+        } else {
+          finalValue = truncateSupersampledToWidth(rctx, finalValue, valueBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+        }
+      } else if (rawSecondary) {
+        const nameBudget = valueBudget - sepW
+        if (nameBudget > 16) {
+          const pW = measureSupersampledWidth(rctx, rawPrimary, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const sW = measureSupersampledWidth(rctx, rawSecondary, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const half = nameBudget / 2
+          let pBudget = half
+          let sBudget = half
+          if (pW <= half) {
+            pBudget = pW
+            sBudget = Math.max(8, nameBudget - pW)
+          } else if (sW <= half) {
+            sBudget = sW
+            pBudget = Math.max(8, nameBudget - sW)
+          }
+          const shortP = truncateSupersampledToWidth(rctx, rawPrimary, pBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          const shortS = truncateSupersampledToWidth(rctx, rawSecondary, sBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+          finalValue = buildValueText(shortP, shortS, '')
+        } else {
+          finalValue = truncateSupersampledToWidth(rctx, finalValue, valueBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+        }
+      } else {
+        finalValue = truncateSupersampledToWidth(rctx, rawPrimary, valueBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+      }
+    } else if (finalValue) {
+      finalValue = truncateSupersampledToWidth(rctx, finalValue, valueBudget, BOARD_MAIN_FONT, valueSize, BOARD_HEADLINE_SPACING)
+    }
+
+    layout = measureStripTotal(capH, finalLabel, finalValue)
+    if (layout.totalW > maxW && finalLabel) {
+      const remainingForLabel = Math.max(8, maxW - layout.valueW - layout.gapW)
+      finalLabel = truncateSupersampledToWidth(
+        rctx,
+        finalLabel,
+        remainingForLabel,
+        BOARD_LABEL_FONT,
+        layout.labelSize,
+        BOARD_LABEL_SPACING
+      )
+      layout = measureStripTotal(capH, finalLabel, finalValue)
+    }
+  }
+
+  const startX = Math.max(cols * 0.03, (cols - layout.totalW) / 2)
+  const cy = rows / 2
+
+  if (finalLabel) {
+    drawSupersampledLeftText(
+      rctx,
+      finalLabel,
+      startX * RASTER_SUPERSAMPLE,
+      cy * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_FONT,
+      layout.labelSize * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_SPACING
+    )
+  }
+
+  if (finalValue) {
+    const valueX = startX + (finalLabel ? layout.labelW + layout.gapW : 0)
+    drawSupersampledLeftText(
+      rctx,
+      finalValue,
+      valueX * RASTER_SUPERSAMPLE,
+      cy * RASTER_SUPERSAMPLE,
+      BOARD_MAIN_FONT,
+      layout.valueSize * RASTER_SUPERSAMPLE,
+      BOARD_HEADLINE_SPACING
+    )
+  }
+
+  return downsampleSupersampledGrid(rctx, cols, rows)
+}
+
+function expandMessagesForGrid(
+  rawMessages: BoardMessage[],
+  cols: number,
+  rows: number,
+  variant: DotMatrixVariant,
+  shape: DotMatrixShape,
+  isCustom: boolean,
+  offCanvas: HTMLCanvasElement
+): BoardMessage[] {
+  if (shape === 'strip') return rawMessages
+  if (!isCustom && variant === 'page') return rawMessages
+  if (rawMessages.length === 0) return rawMessages
+
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) return rawMessages
+
+  const maxW = cols * 0.9
+  const maxH = rows * 0.8
+  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
+  const labelCapRatio = measureCapRatio(rctx, BOARD_LABEL_FONT)
+
+  if (variant === 'projector') {
+    const expanded: BoardMessage[] = []
+    for (const msg of rawMessages) {
+      if (msg.kind !== 'headline') {
+        expanded.push(msg)
+        continue
+      }
+
+      const labelText = msg.label ? normalizeUpper(msg.label) : ''
+      let labelSpace = 0
+      if (labelText) {
+        let labelCapH = rows * PROJECTOR_LABEL_CAP_RATIO
+        let labelSize = labelCapH / labelCapRatio
+        const lw = measureSupersampledWidth(rctx, labelText, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+        if (lw > maxW) {
+          labelSize *= maxW / lw
+          labelCapH = labelSize * labelCapRatio
+        }
+        labelSpace = labelCapH + labelCapH * PROJECTOR_LABEL_GAP_RATIO
+      }
+
+      const availMainH = Math.max(PROJECTOR_MIN_CAP_DOTS, maxH - labelSpace)
+      const pages = paginateProjectorText(
+        rctx,
+        msg.primary,
+        maxW,
+        availMainH,
+        PROJECTOR_MIN_CAP_DOTS,
+        BOARD_MAIN_FONT,
+        BOARD_HEADLINE_SPACING,
+        mainCapRatio
+      )
+
+      if (pages.length <= 1) {
+        expanded.push(msg)
+      } else {
+        pages.forEach((pageText, pageIdx) => {
+          expanded.push({
+            ...msg,
+            id: `${msg.id}::p${pageIdx}`,
+            primary: pageText,
+            ariaText: msg.label ? `${msg.label}: ${pageText}` : pageText,
+          })
+        })
+      }
+    }
+    return expanded
+  }
+
+  const minCapH = rows * PAGE_MIN_CAP_RATIO
+  const expanded: BoardMessage[] = []
+  for (const msg of rawMessages) {
+    if (msg.kind !== 'headline') {
+      expanded.push(msg)
+      continue
+    }
+
+    const labelText = msg.label ? normalizeUpper(msg.label) : ''
+    let labelSpace = 0
+    if (labelText) {
+      let labelSize = (rows * 0.14) / labelCapRatio
+      const lw = measureSupersampledWidth(rctx, labelText, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+      if (lw > maxW) labelSize *= maxW / lw
+      const labelCapH = labelSize * labelCapRatio
+      labelSpace = labelCapH + labelCapH * 0.5
+    }
+    const availMainH = Math.max(minCapH, maxH - labelSpace)
+    const pages = paginateText(rctx, msg.primary, maxW, availMainH, minCapH, BOARD_MAIN_FONT, BOARD_HEADLINE_SPACING, mainCapRatio, 3)
+
+    if (pages.length <= 1) {
+      expanded.push(msg)
+    } else {
+      pages.forEach((pageText, pageIdx) => {
+        expanded.push({
+          ...msg,
+          id: `${msg.id}::p${pageIdx}`,
+          primary: pageText,
+          ariaText: msg.label ? `${msg.label}: ${pageText}` : pageText,
+          noTruncate: true,
+        })
+      })
+    }
+  }
+  return expanded
+}
+
+function rasterizeMessage(
+  message: BoardMessage,
+  cols: number,
+  rows: number,
+  variant: DotMatrixVariant,
+  shape: DotMatrixShape,
+  offCanvas: HTMLCanvasElement
+): Grid {
+  if (shape === 'strip') {
+    return rasterizeStripMessage(message, cols, rows, offCanvas)
+  }
+  if (variant === 'projector') {
+    return rasterizeProjectorMessage(message, cols, rows, offCanvas)
+  }
+
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) return new Uint8Array(cols * rows)
+
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+  rctx.textAlign = 'center'
+
+  const maxW = cols * 0.9
+  const maxH = rows * 0.8
+  const minCapH = rows * PAGE_MIN_CAP_RATIO
+  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
+  const labelCapRatio = measureCapRatio(rctx, BOARD_LABEL_FONT)
+  const cx = cols / 2
+
+  // Label sizing: ~14% of grid height, gap = 0.5 of label size to value
+  const labelText = message.label ? normalizeUpper(message.label) : ''
+  let labelSize = labelText ? (rows * 0.14) / labelCapRatio : 0
+  let fittedLabel = labelText
+  if (labelText) {
+    const lw = measureSupersampledWidth(rctx, labelText, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+    if (lw > maxW) labelSize *= maxW / lw
+    const minLabelSize = Math.max(5, (rows * 0.10) / labelCapRatio)
+    if (labelSize < minLabelSize) {
+      labelSize = minLabelSize
+      fittedLabel = truncateSupersampledToWidth(rctx, labelText, maxW, BOARD_LABEL_FONT, labelSize, BOARD_LABEL_SPACING)
+    }
+  }
+  const labelCapH = labelSize * labelCapRatio
+  const labelGap = labelText ? labelCapH * 0.5 : 0
+
+  // Optional bottom info (team / price on LAST SOLD & TOP BUY)
+  let subFit: FittedLines | null = null
+  let subGap = 0
+  const hasSub = message.kind === 'player' && Boolean(message.secondary || message.tertiary)
+  if (hasSub) {
+    const combined =
+      message.secondary && message.tertiary
+        ? `${normalizeUpper(message.secondary)} - ${normalizeUpper(message.tertiary)}`
+        : normalizeUpper(message.secondary ?? message.tertiary ?? '')
+    const targetSubCap = rows * 0.12
+    const targetSubSize = targetSubCap / labelCapRatio
+    if (message.secondary && message.tertiary) {
+      const oneLineW = measureSupersampledWidth(rctx, combined, BOARD_LABEL_FONT, targetSubSize, BOARD_HEADLINE_SPACING)
+      if (oneLineW <= maxW) {
+        subFit = fitLines(rctx, combined, maxW, targetSubCap * 1.1, rows * 0.10, BOARD_LABEL_FONT, BOARD_HEADLINE_SPACING, labelCapRatio, 1)
+      } else {
+        const subCap = rows * 0.105
+        const subSize = subCap / labelCapRatio
+        const teamLine = truncateSupersampledToWidth(rctx, normalizeUpper(message.secondary), maxW, BOARD_LABEL_FONT, subSize, BOARD_HEADLINE_SPACING)
+        const priceLine = truncateSupersampledToWidth(rctx, normalizeUpper(message.tertiary), maxW, BOARD_LABEL_FONT, subSize, BOARD_HEADLINE_SPACING)
+        const lg = subSize * 0.25
+        subFit = { lines: [teamLine, priceLine], fontSize: subSize, capHeight: subCap, lineGap: lg, blockHeight: 2 * subCap + lg, truncated: false }
+      }
+    } else if (combined) {
+      subFit = fitLines(rctx, combined, maxW, targetSubCap * 1.25, rows * 0.11, BOARD_LABEL_FONT, BOARD_HEADLINE_SPACING, labelCapRatio, 1)
+    }
+    if (subFit && subFit.lines.length > 0) subGap = subFit.capHeight * 0.5
+  }
+
+  const rawAvailMainH = Math.max(
+    minCapH,
+    maxH - (labelText ? labelCapH + labelGap : 0) - (subFit ? subFit.blockHeight + subGap : 0)
+  )
+  // Cap metric value height at 50% of grid height when a label is shown
+  const availMainH = labelText && message.kind === 'metric' ? Math.min(rawAvailMainH, rows * 0.5) : rawAvailMainH
+  const mainMaxLines: 1 | 2 | 3 = message.kind === 'metric' ? 1 : 3
+  const effectiveMinCapH = message.kind === 'metric' ? Math.min(minCapH, 4.2) : minCapH
+  const mainFit = fitLines(
+    rctx,
+    message.primary,
+    maxW,
+    availMainH,
+    effectiveMinCapH,
+    BOARD_MAIN_FONT,
+    BOARD_HEADLINE_SPACING,
+    mainCapRatio,
+    mainMaxLines,
+    Boolean(message.noTruncate)
+  )
+
+  const totalH =
+    (labelText ? labelCapH + labelGap : 0) +
+    mainFit.blockHeight +
+    (subFit && subFit.lines.length > 0 ? subGap + subFit.blockHeight : 0)
+
+  let cursorY = (rows - totalH) / 2
+
+  if (labelText) {
+    drawSupersampledCenteredText(
+      rctx,
+      fittedLabel,
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + labelCapH / 2) * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_FONT,
+      labelSize * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_SPACING
+    )
+    cursorY += labelCapH + labelGap
+  }
+
+  for (let i = 0; i < mainFit.lines.length; i++) {
+    drawSupersampledCenteredText(
+      rctx,
+      mainFit.lines[i],
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + mainFit.capHeight / 2) * RASTER_SUPERSAMPLE,
+      BOARD_MAIN_FONT,
+      mainFit.fontSize * RASTER_SUPERSAMPLE,
+      BOARD_HEADLINE_SPACING
+    )
+    cursorY += mainFit.capHeight + (i < mainFit.lines.length - 1 ? mainFit.lineGap : 0)
+  }
+
+  if (subFit && subFit.lines.length > 0) {
+    cursorY += subGap
+    for (let i = 0; i < subFit.lines.length; i++) {
+      drawSupersampledCenteredText(
+        rctx,
+        subFit.lines[i],
+        cx * RASTER_SUPERSAMPLE,
+        (cursorY + subFit.capHeight / 2) * RASTER_SUPERSAMPLE,
+        BOARD_LABEL_FONT,
+        subFit.fontSize * RASTER_SUPERSAMPLE,
+        BOARD_HEADLINE_SPACING
+      )
+      cursorY += subFit.capHeight + (i < subFit.lines.length - 1 ? subFit.lineGap : 0)
+    }
+  }
+
+  return downsampleSupersampledGrid(rctx, cols, rows)
+}
+
+function buildCustomMessages(inputs: DotMatrixMessageInput[]): BoardMessage[] {
+  const result: BoardMessage[] = []
+  inputs.forEach((item, idx) => {
+    const tone: Tone = item.tone === 'green' || item.tone === 'red' ? item.tone : 'amber'
+    const label = (item.label ?? '').trim()
+    const value = (item.value ?? '').trim()
+    const headline = (item.headline ?? '').trim()
+    const secondary = (item.secondary ?? '').trim()
+    const tertiary = (item.tertiary ?? '').trim()
+
+    if (headline && (secondary || tertiary)) {
+      const sourceKey = `player|${tone}|${label}|${headline}|${secondary}|${tertiary}`
+      const subParts = [secondary, tertiary].filter(Boolean).join(', ')
+      result.push({
+        id: `custom-${idx}`,
+        sourceKey,
+        tone,
+        kind: 'player',
+        label: label || undefined,
+        primary: headline,
+        secondary: secondary || undefined,
+        tertiary: tertiary || undefined,
+        ariaText: `${label ? `${label}: ` : ''}${headline}${subParts ? `, ${subParts}` : ''}`,
+      })
+      return
+    }
+
+    if (label && value) {
+      const sourceKey = `metric|${tone}|${label}|${value}`
+      result.push({
+        id: `custom-${idx}`,
+        sourceKey,
+        tone,
+        kind: 'metric',
+        label,
+        primary: value,
+        ariaText: `${label}: ${value}`,
+        noTruncate: true,
+      })
+      return
+    }
+
+    const primary = headline || value || label
+    if (!primary) return
+    const effectiveLabel = headline && label ? label : undefined
+    const sourceKey = `headline|${tone}|${effectiveLabel ?? ''}|${primary}`
+    result.push({
+      id: `custom-${idx}`,
+      sourceKey,
+      tone,
+      kind: 'headline',
+      label: effectiveLabel,
+      primary,
+      ariaText: effectiveLabel ? `${effectiveLabel}: ${primary}` : primary,
+      noTruncate: true,
+    })
+  })
+  return result
+}
+
+function buildMessages(seasonName: string | null, rows: PublicResultRow[]): { messages: BoardMessage[]; latestSaleKey: string | null } {
+  const messages: BoardMessage[] = []
+  const season = (seasonName ?? '').trim()
+  if (season) {
+    messages.push({ id: 'season', sourceKey: `headline|amber||${season}`, tone: 'amber', kind: 'headline', primary: season, ariaText: season })
+  }
+
+  let soldCount = 0, totalSpent = 0, remainingCount = 0, unsoldCount = 0, lastSoldTs = -1, topPrice = 0
+  let lastSold: PublicResultRow | null = null
+  let topBuy: PublicResultRow | null = null
+  const sportSold = new Map<string, number>()
+
+  for (const row of rows) {
+    if (row.status === 'sold') {
+      soldCount += 1
+      const price = row.sale_price ?? 0
+      totalSpent += price
+      const ts = row.sold_at ? Date.parse(row.sold_at) : 0
+      const safeTs = Number.isFinite(ts) ? ts : 0
+      if (!lastSold || safeTs > lastSoldTs || (safeTs === lastSoldTs && row.athlete_code > lastSold.athlete_code)) {
+        lastSold = row; lastSoldTs = safeTs
+      }
+      if (price > topPrice) { topBuy = row; topPrice = price }
+      const sport = (row.sport || '').trim()
+      if (sport) {
+        const key = SPORT_ORDER.find((s) => s.toLowerCase() === sport.toLowerCase()) ?? sport
+        sportSold.set(key, (sportSold.get(key) ?? 0) + 1)
+      }
+    } else if (row.status === 'unsold') unsoldCount += 1
+    else remainingCount += 1
+  }
+
+  if (soldCount > 0) messages.push({ id: 'total-sold', sourceKey: `metric|green|TOTAL SOLD|${soldCount}`, tone: 'green', kind: 'metric', label: 'TOTAL SOLD', primary: String(soldCount), ariaText: `Total sold: ${soldCount}` })
+  if (totalSpent > 0) {
+    const spent = formatPoints(totalSpent)
+    messages.push({ id: 'total-spent', sourceKey: `metric|amber|TOTAL SPENT|${spent}`, tone: 'amber', kind: 'metric', label: 'TOTAL SPENT', primary: spent, ariaText: `Total spent: ${spent}` })
+  }
+  if (lastSold) {
+    const price = lastSold.sale_price != null ? formatPoints(lastSold.sale_price) : undefined
+    const team = (lastSold.team_name ?? '').trim() || undefined
+    messages.push({
+      id: 'last-sold', sourceKey: `player|green|LAST SOLD|${lastSold.name}|${team ?? ''}|${price ?? ''}`, tone: 'green', kind: 'player', label: 'LAST SOLD',
+      primary: lastSold.name, secondary: team, tertiary: price,
+      ariaText: `Last sold: ${lastSold.name}${team ? `, ${team}` : ''}${price ? `, ${price}` : ''}`,
+    })
+  }
+  if (topBuy && topPrice > 0) {
+    const price = formatPoints(topPrice)
+    messages.push({ id: 'top-buy', sourceKey: `player|amber|TOP BUY|${topBuy.name}|${price}`, tone: 'amber', kind: 'player', label: 'TOP BUY', primary: topBuy.name, secondary: price, ariaText: `Top buy: ${topBuy.name}, ${price}` })
+  }
+  if (remainingCount > 0) messages.push({ id: 'remaining', sourceKey: `metric|amber|REMAINING|${remainingCount}`, tone: 'amber', kind: 'metric', label: 'REMAINING', primary: String(remainingCount), ariaText: `Remaining players: ${remainingCount}` })
+  if (unsoldCount > 0) messages.push({ id: 'unsold', sourceKey: `metric|red|UNSOLD|${unsoldCount}`, tone: 'red', kind: 'metric', label: 'UNSOLD', primary: String(unsoldCount), ariaText: `Unsold players: ${unsoldCount}` })
+  for (const sport of SPORT_ORDER) {
+    const count = sportSold.get(sport) ?? 0
+    if (count > 0) messages.push({ id: `sport-${sport.toLowerCase()}`, sourceKey: `metric|green|${sport} SOLD|${count}`, tone: 'green', kind: 'metric', label: `${sport} SOLD`, primary: String(count), ariaText: `${sport} sold: ${count}` })
+  }
+  return { messages, latestSaleKey: lastSold ? `${lastSold.player_id}:${lastSold.sold_at ?? ''}:${lastSold.sale_price ?? ''}` : null }
+}
+
+export function computeGridMetrics(
+  width: number,
+  height: number,
+  variant: DotMatrixVariant = 'page',
+  shape: DotMatrixShape = '16:9'
+): GridMetrics {
+  const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+  if (shape === 'strip') {
+    const pad = Math.min(8, Math.max(4, Math.round(height * 0.08)))
+    const innerW = Math.max(40, width - pad * 2)
+    const innerH = Math.max(16, height - pad * 2)
+    const minDotDev = Math.max(2, Math.ceil(STRIP_MIN_DOT_PX * dpr))
+    const rawPitch = innerH / STRIP_TARGET_ROWS
+    const rawDot = Math.min(rawPitch - 1 / dpr, rawPitch / (1 + STRIP_GAP_RATIO))
+    const dotFloor = Math.max(minDotDev, Math.floor(rawDot * dpr))
+    const dotCeil = Math.max(minDotDev, Math.ceil(rawDot * dpr))
+
+    let bestDotDev = dotFloor
+    let bestGapDev = Math.max(1, Math.round(dotFloor * STRIP_GAP_RATIO))
+    let bestErr = Infinity
+    for (const candDotDev of dotFloor === dotCeil ? [dotFloor] : [dotFloor, dotCeil]) {
+      const candGapDev = Math.max(1, Math.round(candDotDev * STRIP_GAP_RATIO))
+      const candPitch = (candDotDev + candGapDev) / dpr
+      const candRows = Math.max(8, Math.floor((innerH + candGapDev / dpr) / candPitch))
+      const err = Math.abs(candRows - STRIP_TARGET_ROWS)
+      if (err < bestErr) {
+        bestErr = err
+        bestDotDev = candDotDev
+        bestGapDev = candGapDev
+      }
+    }
+
+    const pitchDev = bestDotDev + bestGapDev
+    const dot = bestDotDev / dpr
+    const gap = bestGapDev / dpr
+    const pitch = pitchDev / dpr
+    const cols = Math.max(24, Math.floor((innerW + gap) / pitch))
+    const rows = Math.max(8, Math.floor((innerH + gap) / pitch))
+    const offsetX = Math.floor((width * dpr - (cols * pitchDev - bestGapDev)) / 2) / dpr
+    const offsetY = Math.floor((height * dpr - (rows * pitchDev - bestGapDev)) / 2) / dpr
+    return { width, height, dpr, dot, gap, pitch, cols, rows, offsetX, offsetY }
+  }
+  if (variant === 'projector') {
+    const pad = Math.min(12, Math.max(6, Math.round(Math.min(width, height) * 0.015)))
+    const innerW = Math.max(40, width - pad * 2)
+    const innerH = Math.max(20, height - pad * 2)
+    const minDotDev = Math.ceil(PROJECTOR_MIN_DOT_PX * dpr)
+    const rawPitch = innerW / PROJECTOR_TARGET_COLS
+    const rawDot = Math.min(rawPitch - 1 / dpr, rawPitch / (1 + PROJECTOR_GAP_RATIO))
+    const dotFloor = Math.max(minDotDev, Math.floor(rawDot * dpr))
+    const dotCeil = Math.max(minDotDev, Math.ceil(rawDot * dpr))
+
+    let bestDotDev = dotFloor
+    let bestGapDev = Math.max(1, Math.ceil(dotFloor * PROJECTOR_GAP_RATIO))
+    let bestErr = Infinity
+    for (const candDotDev of dotFloor === dotCeil ? [dotFloor] : [dotFloor, dotCeil]) {
+      const candGapDev = Math.max(1, Math.ceil(candDotDev * PROJECTOR_GAP_RATIO))
+      const candPitch = (candDotDev + candGapDev) / dpr
+      const candCols = Math.max(24, Math.floor((innerW + candGapDev / dpr) / candPitch))
+      const err = Math.abs(candCols - PROJECTOR_TARGET_COLS)
+      if (err < bestErr) {
+        bestErr = err
+        bestDotDev = candDotDev
+        bestGapDev = candGapDev
+      }
+    }
+
+    const pitchDev = bestDotDev + bestGapDev
+    const dot = bestDotDev / dpr
+    const gap = bestGapDev / dpr
+    const pitch = pitchDev / dpr
+    const cols = Math.max(24, Math.floor((innerW + gap) / pitch))
+    const rows = Math.max(18, Math.floor((innerH + gap) / pitch))
+    const offsetX = Math.floor((width * dpr - (cols * pitchDev - bestGapDev)) / 2) / dpr
+    const offsetY = Math.floor((height * dpr - (rows * pitchDev - bestGapDev)) / 2) / dpr
+    return { width, height, dpr, dot, gap, pitch, cols, rows, offsetX, offsetY }
+  }
+  const dot = width < 460 ? 4 : width < 640 ? 5 : 6
+  const gap = 1
+  const pitch = dot + gap
+  const pad = width < 640 ? 10 : 14
+  const cols = Math.max(24, Math.floor((width - pad * 2 + gap) / pitch))
+  const rows = Math.max(18, Math.floor((height - pad * 2 + gap) / pitch))
+  return {
+    width, height, dpr, dot, gap, pitch, cols, rows,
+    offsetX: Math.floor((width - (cols * pitch - gap)) / 2),
+    offsetY: Math.floor((height - (rows * pitch - gap)) / 2),
+  }
+}
+
+const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
+  seasonName = null,
+  rows = [],
+  isLoading = false,
+  messages: customMessagesProp,
+  holdMs = MESSAGE_HOLD_MS,
+  variant = 'page',
+  palette = 'page',
+  shape = '16:9',
+  loop = true,
+  ariaLabel,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const engineRef = useRef<{
+    onDataUpdate: () => void
+    onConfigChange: () => void
+    startExitCrumble: () => void
+  } | null>(null)
+
+  const [liveText, setLiveText] = useState('')
+  const [isPresent, safeToRemove] = usePresence()
+  const safeToRemoveRef = useRef(safeToRemove)
+  safeToRemoveRef.current = safeToRemove
+  const prefersReducedMotion = Boolean(useReducedMotion())
+  const powerAnimation = variant === 'projector'
+  const [exitPhase, setExitPhase] = useState<'none' | 'crumble' | 'collapse'>('none')
+
+  const isCustomMessages = customMessagesProp !== undefined
+  const safeHoldMs = Math.max(500, Number.isFinite(holdMs) ? holdMs : MESSAGE_HOLD_MS)
+
+  const { rawMessages, latestSaleKey } = useMemo(() => {
+    if (customMessagesProp !== undefined) {
+      return { rawMessages: buildCustomMessages(customMessagesProp), latestSaleKey: null }
+    }
+    const built = buildMessages(seasonName, rows)
+    return { rawMessages: built.messages, latestSaleKey: built.latestSaleKey }
+  }, [customMessagesProp, seasonName, rows])
+
+  const stateRef = useRef({
+    rawMessages: [] as BoardMessage[],
+    displayMessages: [] as BoardMessage[],
+    isCustomMessages,
+    isLoading,
+    holdMs: safeHoldMs,
+    variant,
+    palette,
+    shape,
+    loop,
+    powerAnimation,
+    exiting: false,
+    fontsReady: false,
+    currentIdx: 0,
+    currentId: '',
+    currentSourceKey: '',
+    currentKind: 'headline' as BoardMessage['kind'],
+    currentLabel: '' as string,
+    currentPrimary: '',
+    pendingJumpId: null as string | null,
+    prevSaleKey: null as string | null,
+    hasHydratedSales: false,
+    mode: (powerAnimation ? 'blank' : 'scanning') as
+      | 'blank'
+      | 'scanning'
+      | 'hold'
+      | 'dissolve'
+      | 'tick'
+      | 'exit-crumble',
+    phaseStartMs: 0,
+    holdRemainingMs: safeHoldMs,
+    lastScanMs: 0,
+    lastStaticMs: 0,
+    fromGrid: new Uint8Array(0) as Grid,
+    toGrid: new Uint8Array(0) as Grid,
+    frameBuf: new Uint8Array(0) as Grid,
+    scanGrid: new Uint8Array(0) as Grid,
+    staticGrid: new Uint8Array(0) as Grid,
+    delayOut: new Float32Array(0),
+    delayIn: new Float32Array(0),
+    fromTone: (palette === 'projector' ? 'green' : 'amber') as Tone,
+    toTone: (palette === 'projector' ? 'green' : 'amber') as Tone,
+    metrics: null as GridMetrics | null,
+    bgCanvas: null as HTMLCanvasElement | null,
+    bgKey: '',
+    rasterCanvas: null as HTMLCanvasElement | null,
+    visible: true,
+    inView: true,
+    reducedMotion: prefersReducedMotion,
+    rafId: null as number | null,
+    holdTimer: null as number | null,
+    powerOnTimer: null as number | null,
+  })
+
+  useEffect(() => {
+    const st = stateRef.current
+    const visualChanged = st.variant !== variant || st.palette !== palette || st.shape !== shape
+    st.holdMs = safeHoldMs
+    st.variant = variant
+    st.palette = palette
+    st.shape = shape
+    st.loop = loop
+    st.powerAnimation = powerAnimation
+    st.reducedMotion = prefersReducedMotion
+    if (visualChanged) {
+      engineRef.current?.onConfigChange()
+    }
+  }, [safeHoldMs, variant, palette, shape, loop, powerAnimation, prefersReducedMotion])
+
+  useEffect(() => {
+    const st = stateRef.current
+    st.rawMessages = rawMessages
+    st.isCustomMessages = isCustomMessages
+    st.isLoading = isLoading
+    if (!isCustomMessages && !isLoading) {
+      if (!st.hasHydratedSales) {
+        st.hasHydratedSales = true
+        st.prevSaleKey = latestSaleKey
+      } else if (latestSaleKey && latestSaleKey !== st.prevSaleKey) {
+        st.prevSaleKey = latestSaleKey
+        st.pendingJumpId = 'last-sold'
+      }
+    }
+    engineRef.current?.onDataUpdate()
+  }, [isCustomMessages, isLoading, latestSaleKey, rawMessages])
+
+  // Coordinate AnimatePresence exit: 300ms stipple crumble -> 250ms panel collapse & fade (or 200ms plain fade under reduced motion)
+  useEffect(() => {
+    if (!powerAnimation) {
+      if (!isPresent) safeToRemoveRef.current?.()
+      return
+    }
+    if (isPresent) {
+      stateRef.current.exiting = false
+      setExitPhase('none')
+      return
+    }
+
+    stateRef.current.exiting = true
+
+    if (prefersReducedMotion) {
+      setExitPhase('collapse')
+      const timer = window.setTimeout(() => {
+        safeToRemoveRef.current?.()
+      }, REDUCED_FADE_MS + 10)
+      return () => window.clearTimeout(timer)
+    }
+
+    setExitPhase('crumble')
+    engineRef.current?.startExitCrumble()
+
+    const collapseTimer = window.setTimeout(() => {
+      setExitPhase('collapse')
+    }, EXIT_CRUMBLE_MS)
+
+    const removeTimer = window.setTimeout(() => {
+      safeToRemoveRef.current?.()
+    }, EXIT_CRUMBLE_MS + EXIT_COLLAPSE_MS + 20)
+
+    return () => {
+      window.clearTimeout(collapseTimer)
+      window.clearTimeout(removeTimer)
+    }
+  }, [isPresent, powerAnimation, prefersReducedMotion])
+
+  useEffect(() => {
+    const container = containerRef.current
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!container || !canvas || !ctx) return
+
+    let cancelled = false
+    const mountedAtMs = performance.now()
+    const st = stateRef.current
+    if (!st.rasterCanvas) st.rasterCanvas = document.createElement('canvas')
+    const rasterCanvas = st.rasterCanvas
+    const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+    st.reducedMotion = Boolean(motionQuery?.matches)
+    st.visible = document.visibilityState !== 'hidden'
+
+    const clearHold = () => {
+      if (st.holdTimer !== null) {
+        window.clearTimeout(st.holdTimer)
+        st.holdTimer = null
+      }
+    }
+    const clearPowerOnTimer = () => {
+      if (st.powerOnTimer !== null) {
+        window.clearTimeout(st.powerOnTimer)
+        st.powerOnTimer = null
+      }
+    }
+    const stopRaf = () => {
+      if (st.rafId !== null) {
+        window.cancelAnimationFrame(st.rafId)
+        st.rafId = null
+      }
+    }
+    const ensureBuffers = (n: number) => {
+      if (st.delayOut.length === n) return
+      st.delayOut = new Float32Array(n)
+      st.delayIn = new Float32Array(n)
+      st.staticGrid = new Uint8Array(n)
+      st.scanGrid = new Uint8Array(n)
+      st.frameBuf = new Uint8Array(n)
+    }
+    const populateSparse = (target: Grid, density: number) => {
+      target.fill(0)
+      for (let i = Math.max(4, Math.floor(target.length * density)); i > 0; i--) {
+        target[Math.floor(Math.random() * target.length)] = 1
+      }
+    }
+
+    const rebuildDisplayMessages = () => {
+      const m = st.metrics
+      if (!m || !st.fontsReady) {
+        st.displayMessages = st.rawMessages
+        return
+      }
+      st.displayMessages = expandMessagesForGrid(
+        st.rawMessages,
+        m.cols,
+        m.rows,
+        st.variant,
+        st.shape,
+        st.isCustomMessages,
+        rasterCanvas
+      )
+    }
+
+    const drawGrid = (lit: Grid, tone: Tone) => {
+      const m = st.metrics
+      if (!m) return
+      const color = getToneColor(st.palette, tone)
+      if (st.palette === 'projector') {
+        const dotDev = Math.max(1, Math.round(m.dot * m.dpr))
+        const pitchDev = Math.max(1, Math.round(m.pitch * m.dpr))
+        const oxDev = Math.round(m.offsetX * m.dpr)
+        const oyDev = Math.round(m.offsetY * m.dpr)
+        const key = `proj:${m.width}x${m.height}:${m.dpr}:${m.cols}x${m.rows}:${dotDev}:${pitchDev}:${oxDev}:${oyDev}`
+        if (!st.bgCanvas || st.bgKey !== key) {
+          const off = st.bgCanvas ?? document.createElement('canvas')
+          off.width = Math.max(1, Math.round(m.width * m.dpr))
+          off.height = Math.max(1, Math.round(m.height * m.dpr))
+          const octx = off.getContext('2d')
+          if (octx) {
+            octx.setTransform(1, 0, 0, 1, 0, 0)
+            octx.globalAlpha = 1
+            octx.fillStyle = '#0B100D'
+            octx.fillRect(0, 0, off.width, off.height)
+            octx.fillStyle = PROJECTOR_GREEN
+            octx.globalAlpha = 0.05
+            for (let r = 0; r < m.rows; r++) {
+              const y = oyDev + r * pitchDev
+              for (let c = 0; c < m.cols; c++) {
+                octx.fillRect(oxDev + c * pitchDev, y, dotDev, dotDev)
+              }
+            }
+            st.bgCanvas = off
+            st.bgKey = key
+          }
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.globalAlpha = 1
+        if (st.bgCanvas) {
+          ctx.drawImage(st.bgCanvas, 0, 0)
+        } else {
+          ctx.fillStyle = '#0B100D'
+          ctx.fillRect(0, 0, canvas.width, canvas.height)
+        }
+        // Flat, non-neon crisp dots at integer device pixels with no glow pass
+        ctx.fillStyle = color
+        for (let r = 0; r < m.rows; r++) {
+          const y = oyDev + r * pitchDev
+          const rowOff = r * m.cols
+          for (let c = 0; c < m.cols; c++) {
+            if (lit[rowOff + c]) ctx.fillRect(oxDev + c * pitchDev, y, dotDev, dotDev)
+          }
+        }
+        return
+      }
+
+      const key = `${m.width}x${m.height}:${m.dpr}:${m.cols}x${m.rows}:${m.dot}:${m.gap}:${color}`
+      if (!st.bgCanvas || st.bgKey !== key) {
+        const off = st.bgCanvas ?? document.createElement('canvas')
+        off.width = Math.max(1, Math.round(m.width * m.dpr))
+        off.height = Math.max(1, Math.round(m.height * m.dpr))
+        const octx = off.getContext('2d')
+        if (octx) {
+          octx.setTransform(m.dpr, 0, 0, m.dpr, 0, 0)
+          octx.clearRect(0, 0, m.width, m.height)
+          octx.fillStyle = color
+          octx.globalAlpha = 0.05
+          for (let r = 0; r < m.rows; r++) {
+            const y = m.offsetY + r * m.pitch
+            for (let c = 0; c < m.cols; c++) octx.fillRect(m.offsetX + c * m.pitch, y, m.dot, m.dot)
+          }
+          st.bgCanvas = off
+          st.bgKey = key
+        }
+      }
+      ctx.setTransform(m.dpr, 0, 0, m.dpr, 0, 0)
+      ctx.clearRect(0, 0, m.width, m.height)
+      if (st.bgCanvas) {
+        ctx.globalAlpha = 1
+        ctx.drawImage(st.bgCanvas, 0, 0, m.width, m.height)
+      }
+      ctx.fillStyle = color
+      // Page palette: subtle 2px glow halo + crisp flat lit dots without shadowBlur overhead
+      for (const pass of [0, 1] as const) {
+        ctx.globalAlpha = pass === 0 ? 0.14 : 1
+        const pad = pass === 0 ? -1 : 0
+        const size = m.dot + (pass === 0 ? 2 : 0)
+        for (let r = 0; r < m.rows; r++) {
+          const y = m.offsetY + r * m.pitch + pad
+          const rowOff = r * m.cols
+          for (let c = 0; c < m.cols; c++) {
+            if (lit[rowOff + c]) ctx.fillRect(m.offsetX + c * m.pitch + pad, y, size, size)
+          }
+        }
+      }
+    }
+
+    const scheduleHold = (ms: number) => {
+      clearHold()
+      if (st.exiting || !st.visible || !st.inView || st.displayMessages.length <= 1) return
+      if (!st.loop && st.currentIdx >= st.displayMessages.length - 1) return
+      st.holdRemainingMs = ms
+      st.phaseStartMs = performance.now()
+      st.holdTimer = window.setTimeout(() => {
+        st.holdTimer = null
+        advanceToNext()
+      }, Math.max(50, ms))
+    }
+
+    const startTransitionTo = (nextIdx: number, kind: 'dissolve' | 'tick', startAtIn = false) => {
+      if (st.exiting) return
+      const m = st.metrics
+      const nextMsg = st.displayMessages[nextIdx]
+      if (!m || !nextMsg || !st.fontsReady) return
+      const nextGrid = rasterizeMessage(nextMsg, m.cols, m.rows, st.variant, st.shape, rasterCanvas)
+      st.currentIdx = nextIdx
+      st.currentId = nextMsg.id
+      st.currentSourceKey = nextMsg.sourceKey
+      st.currentKind = nextMsg.kind
+      st.currentLabel = nextMsg.label ?? ''
+      st.currentPrimary = nextMsg.primary
+      setLiveText(nextMsg.ariaText)
+      if (st.reducedMotion) {
+        stopRaf()
+        st.toGrid = nextGrid
+        st.toTone = nextMsg.tone
+        st.mode = 'hold'
+        drawGrid(st.toGrid, st.toTone)
+        scheduleHold(st.holdMs)
+        return
+      }
+      clearHold()
+      ensureBuffers(m.cols * m.rows)
+      st.fromGrid =
+        st.mode === 'dissolve' && st.frameBuf.length === nextGrid.length
+          ? new Uint8Array(st.frameBuf)
+          : st.toGrid.length === nextGrid.length
+            ? new Uint8Array(st.toGrid)
+            : new Uint8Array(nextGrid.length)
+      st.fromTone = st.toTone
+      st.toGrid = nextGrid
+      st.toTone = nextMsg.tone
+      for (let r = 0; r < m.rows; r++) {
+        for (let c = 0; c < m.cols; c++) {
+          const i = r * m.cols + c
+          st.delayOut[i] = Math.random() * DISSOLVE_OUT_MS
+          st.delayIn[i] =
+            kind === 'tick'
+              ? Math.random() * DIGIT_TICK_MS
+              : ((r + c) & 1) === 0
+                ? Math.random() * (DISSOLVE_IN_MS * 0.58)
+                : DISSOLVE_IN_MS * 0.42 + Math.random() * (DISSOLVE_IN_MS * 0.58)
+        }
+      }
+      st.mode = kind
+      st.lastStaticMs = 0
+      st.phaseStartMs = startAtIn ? performance.now() - (DISSOLVE_OUT_MS + STATIC_BURST_MS) : performance.now()
+      startRaf()
+    }
+
+    const advanceToNext = () => {
+      if (st.exiting || st.isLoading || st.displayMessages.length <= 1 || !st.fontsReady) return
+      if (!st.loop && st.currentIdx >= st.displayMessages.length - 1) return
+      let nextIdx = (st.currentIdx + 1) % st.displayMessages.length
+      if (st.pendingJumpId) {
+        const jumpIdx = st.displayMessages.findIndex((msg) => msg.id === st.pendingJumpId)
+        st.pendingJumpId = null
+        if (jumpIdx !== -1) nextIdx = jumpIdx
+      }
+      startTransitionTo(nextIdx, 'dissolve')
+    }
+
+    const renderFrame = (now: number) => {
+      st.rafId = null
+      if (!st.visible || !st.inView || !st.metrics) return
+      const total = st.metrics.cols * st.metrics.rows
+      ensureBuffers(total)
+      if (st.mode === 'blank') {
+        st.frameBuf.fill(0)
+        drawGrid(st.frameBuf, st.palette === 'projector' ? 'green' : 'amber')
+        return
+      }
+      if (st.mode === 'scanning') {
+        if (now - st.lastScanMs >= SCAN_STEP_MS || st.lastScanMs === 0) {
+          st.lastScanMs = now
+          populateSparse(st.scanGrid, 0.022)
+          drawGrid(st.scanGrid, st.palette === 'projector' ? 'green' : 'amber')
+        }
+        if (!st.reducedMotion) st.rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
+      const elapsed = now - st.phaseStartMs
+      const frame = st.frameBuf
+      if (st.mode === 'exit-crumble') {
+        if (elapsed >= EXIT_CRUMBLE_MS) {
+          frame.fill(0)
+          drawGrid(frame, st.fromTone)
+          return
+        }
+        frame.fill(0)
+        const inDust = elapsed >= EXIT_CRUMBLE_MS * 0.45 && elapsed <= EXIT_CRUMBLE_MS * 0.92
+        if (inDust && now - st.lastStaticMs >= 42) {
+          st.lastStaticMs = now
+          populateSparse(st.staticGrid, 0.018)
+        }
+        for (let i = 0; i < total; i++) {
+          if ((st.fromGrid[i] && elapsed < st.delayOut[i]) || (inDust && st.staticGrid[i])) {
+            frame[i] = 1
+          }
+        }
+        drawGrid(frame, st.fromTone)
+        st.rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
+      if (st.mode === 'tick') {
+        if (elapsed >= DIGIT_TICK_MS) {
+          st.mode = 'hold'
+          drawGrid(st.toGrid, st.toTone)
+          scheduleHold(Math.max(1200, st.holdRemainingMs))
+          return
+        }
+        for (let i = 0; i < total; i++) {
+          frame[i] =
+            st.fromGrid[i] === st.toGrid[i]
+              ? st.toGrid[i]
+              : elapsed >= st.delayIn[i]
+                ? st.toGrid[i]
+                : Math.random() < 0.45
+                  ? 1
+                  : 0
+        }
+        drawGrid(frame, st.toTone)
+        st.rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
+      if (st.mode === 'dissolve') {
+        if (elapsed >= TOTAL_DISSOLVE_MS) {
+          st.mode = 'hold'
+          drawGrid(st.toGrid, st.toTone)
+          scheduleHold(st.holdMs)
+          return
+        }
+        frame.fill(0)
+        const inStatic = elapsed >= DISSOLVE_OUT_MS - 60 && elapsed <= DISSOLVE_OUT_MS + STATIC_BURST_MS + 40
+        if (inStatic && now - st.lastStaticMs >= 42) {
+          st.lastStaticMs = now
+          populateSparse(st.staticGrid, 0.032)
+        }
+        let tone: Tone = st.fromTone
+        if (elapsed < DISSOLVE_OUT_MS) {
+          for (let i = 0; i < total; i++) {
+            if ((st.fromGrid[i] && elapsed < st.delayOut[i]) || (inStatic && st.staticGrid[i])) frame[i] = 1
+          }
+        } else if (elapsed < DISSOLVE_OUT_MS + STATIC_BURST_MS) {
+          tone = st.toTone
+          frame.set(st.staticGrid)
+        } else {
+          tone = st.toTone
+          const inElapsed = elapsed - (DISSOLVE_OUT_MS + STATIC_BURST_MS)
+          for (let i = 0; i < total; i++) {
+            if ((st.toGrid[i] && inElapsed >= st.delayIn[i]) || (inStatic && st.staticGrid[i])) frame[i] = 1
+          }
+        }
+        drawGrid(frame, tone)
+        st.rafId = window.requestAnimationFrame(renderFrame)
+      }
+    }
+
+    const startRaf = () => {
+      if (st.rafId === null && st.visible && st.inView) {
+        st.rafId = window.requestAnimationFrame(renderFrame)
+      }
+    }
+
+    const syncSizeAndDraw = () => {
+      // Prefer untransformed layout dimensions so scaleY power-on/off never triggers bogus resizes
+      const rawW = container.clientWidth || container.getBoundingClientRect().width
+      const rawH = container.clientHeight || container.getBoundingClientRect().height
+      if (rawW < 10 || rawH < 10) return
+      const m = computeGridMetrics(Math.round(rawW), Math.round(rawH), st.variant, st.shape)
+      st.metrics = m
+      canvas.width = Math.round(m.width * m.dpr)
+      canvas.height = Math.round(m.height * m.dpr)
+      st.bgKey = ''
+      ensureBuffers(m.cols * m.rows)
+      rebuildDisplayMessages()
+
+      if (st.exiting) {
+        st.frameBuf.fill(0)
+        drawGrid(st.frameBuf, st.fromTone)
+        return
+      }
+
+      if (st.mode === 'blank' && st.powerAnimation && !st.reducedMotion) {
+        st.frameBuf.fill(0)
+        drawGrid(st.frameBuf, st.palette === 'projector' ? 'green' : 'amber')
+        return
+      }
+
+      if (!st.fontsReady || st.isLoading || st.displayMessages.length === 0) {
+        if (st.powerAnimation) {
+          st.mode = 'blank'
+          st.frameBuf.fill(0)
+          drawGrid(st.frameBuf, st.palette === 'projector' ? 'green' : 'amber')
+          return
+        }
+        st.mode = 'scanning'
+        populateSparse(st.scanGrid, 0.022)
+        drawGrid(st.scanGrid, st.palette === 'projector' ? 'green' : 'amber')
+        if (!st.reducedMotion) startRaf()
+        return
+      }
+
+      const idx = Math.min(st.currentIdx, st.displayMessages.length - 1)
+      const msg = st.displayMessages[idx]
+      st.currentIdx = idx
+      st.currentId = msg.id
+      st.currentSourceKey = msg.sourceKey
+      st.currentKind = msg.kind
+      st.currentLabel = msg.label ?? ''
+      st.currentPrimary = msg.primary
+      st.toGrid = rasterizeMessage(msg, m.cols, m.rows, st.variant, st.shape, rasterCanvas)
+      st.toTone = msg.tone
+      st.mode = 'hold'
+      setLiveText(msg.ariaText)
+      drawGrid(st.toGrid, st.toTone)
+      scheduleHold(st.holdMs)
+    }
+
+    engineRef.current = {
+      onConfigChange: () => {
+        syncSizeAndDraw()
+      },
+      startExitCrumble: () => {
+        clearPowerOnTimer()
+        clearHold()
+        stopRaf()
+        const m = st.metrics
+        if (!m) return
+        const total = m.cols * m.rows
+        ensureBuffers(total)
+        if (st.mode === 'blank') {
+          st.frameBuf.fill(0)
+          drawGrid(st.frameBuf, st.palette === 'projector' ? 'green' : 'amber')
+          return
+        }
+        st.fromGrid =
+          st.mode === 'dissolve' && st.frameBuf.length === total
+            ? new Uint8Array(st.frameBuf)
+            : st.toGrid.length === total
+              ? new Uint8Array(st.toGrid)
+              : new Uint8Array(total)
+        st.fromTone = st.toTone
+        for (let i = 0; i < total; i++) {
+          st.delayOut[i] = Math.random() * EXIT_CRUMBLE_MS
+        }
+        st.mode = 'exit-crumble'
+        st.lastStaticMs = 0
+        st.phaseStartMs = performance.now()
+        startRaf()
+      },
+      onDataUpdate: () => {
+        if (st.exiting || !st.metrics || !st.fontsReady) return
+        rebuildDisplayMessages()
+        if (st.mode === 'blank') {
+          if (st.powerOnTimer !== null) return
+          if (!st.isLoading && st.displayMessages.length > 0) {
+            startTransitionTo(0, 'dissolve', true)
+          }
+          return
+        }
+        if (st.isLoading || st.displayMessages.length === 0) {
+          if (st.powerAnimation) {
+            clearHold()
+            stopRaf()
+            st.mode = 'blank'
+            st.frameBuf.fill(0)
+            drawGrid(st.frameBuf, st.palette === 'projector' ? 'green' : 'amber')
+            return
+          }
+          if (st.mode !== 'scanning') syncSizeAndDraw()
+          return
+        }
+        if (st.mode === 'scanning') {
+          startTransitionTo(0, 'dissolve', true)
+          return
+        }
+
+        if (st.isCustomMessages) {
+          // If the exact currently displayed message (including its full unpaginated sourceKey) still exists, stay on it smoothly
+          const exactIdx = st.displayMessages.findIndex(
+            (msg) => msg.sourceKey === st.currentSourceKey && msg.primary === st.currentPrimary
+          )
+          if (exactIdx !== -1) {
+            const matched = st.displayMessages[exactIdx]
+            st.currentIdx = exactIdx
+            st.currentId = matched.id
+            if (st.mode === 'hold') {
+              if (st.displayMessages.length <= 1) {
+                clearHold()
+              } else if (st.holdTimer === null) {
+                scheduleHold(st.holdMs)
+              }
+            }
+            return
+          }
+
+          // If a currently shown metric kept the same label and changed value, tick the digits smoothly
+          if (st.currentKind === 'metric' && st.currentLabel) {
+            const metricIdx = st.displayMessages.findIndex(
+              (msg) => msg.kind === 'metric' && (msg.label ?? '') === st.currentLabel
+            )
+            if (metricIdx !== -1) {
+              st.currentIdx = metricIdx
+              if (st.mode === 'hold') {
+                startTransitionTo(metricIdx, 'tick')
+              }
+              return
+            }
+          }
+
+          // Otherwise (new/edited/cleared broadcast or switched message set): dissolve within ~750ms and restart from page 1
+          startTransitionTo(0, 'dissolve')
+          return
+        }
+
+        const sameIdx = st.displayMessages.findIndex((msg) => msg.id === st.currentId)
+        if (sameIdx === -1) return
+        const updated = st.displayMessages[sameIdx]
+        st.currentIdx = sameIdx
+        if (st.pendingJumpId === 'last-sold' && st.currentId === 'last-sold') {
+          st.pendingJumpId = null
+          startTransitionTo(sameIdx, 'dissolve')
+        } else if (updated.kind === 'metric' && updated.primary !== st.currentPrimary && st.mode === 'hold') {
+          startTransitionTo(sameIdx, 'tick')
+        }
+      },
+    }
+
+    const pauseAll = () => {
+      stopRaf()
+      if (st.mode === 'hold' && st.holdTimer !== null) {
+        st.holdRemainingMs = Math.max(200, st.holdRemainingMs - (performance.now() - st.phaseStartMs))
+      }
+      clearHold()
+    }
+    const resumeAll = () => {
+      if (st.exiting || !st.visible || !st.inView) return
+      if (st.mode === 'hold') scheduleHold(st.holdRemainingMs)
+      else if (st.mode === 'scanning' && st.reducedMotion) drawGrid(st.scanGrid, st.palette === 'projector' ? 'green' : 'amber')
+      else if (st.mode !== 'blank') startRaf()
+    }
+
+    let resizeRaf: number | null = null
+    const resizeObserver = new ResizeObserver(() => {
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf)
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = null
+        syncSizeAndDraw()
+      })
+    })
+    resizeObserver.observe(container)
+
+    const onVisibility = () => {
+      st.visible = document.visibilityState !== 'hidden'
+      if (st.visible) resumeAll()
+      else pauseAll()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const hit = Boolean(entries[0]?.isIntersecting)
+              if (hit !== st.inView) {
+                st.inView = hit
+                if (hit) resumeAll()
+                else pauseAll()
+              }
+            },
+            { threshold: 0.01 }
+          )
+        : null
+    io?.observe(container)
+
+    const onMotion = () => {
+      st.reducedMotion = Boolean(motionQuery?.matches)
+      if (st.reducedMotion) {
+        stopRaf()
+        if (st.mode === 'dissolve' || st.mode === 'tick') {
+          st.mode = 'hold'
+          drawGrid(st.toGrid, st.toTone)
+          scheduleHold(st.holdMs)
+        }
+      } else if (st.mode === 'scanning') {
+        startRaf()
+      }
+    }
+    motionQuery?.addEventListener?.('change', onMotion)
+
+    syncSizeAndDraw()
+
+    void (async () => {
+      if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.load === 'function') {
+        try {
+          await Promise.allSettled([
+            document.fonts.load(`${BOARD_HEADLINE_WEIGHT} 32px ${BOARD_FONT_FAMILY}`),
+            document.fonts.load(`${BOARD_LABEL_WEIGHT} 24px ${BOARD_FONT_FAMILY}`),
+          ])
+        } catch {
+          // Fall back to Arial Black / system-ui bold
+        }
+      }
+      if (cancelled || st.exiting) return
+      st.fontsReady = true
+      rebuildDisplayMessages()
+
+      if (st.powerAnimation) {
+        if (st.reducedMotion) {
+          st.mode = 'hold'
+          syncSizeAndDraw()
+          return
+        }
+        const remaining = Math.max(0, POWER_ON_TEXT_DELAY_MS - (performance.now() - mountedAtMs))
+        clearPowerOnTimer()
+        st.powerOnTimer = window.setTimeout(() => {
+          st.powerOnTimer = null
+          if (cancelled || st.exiting) return
+          rebuildDisplayMessages()
+          if (!st.isLoading && st.displayMessages.length > 0) {
+            startTransitionTo(0, 'dissolve', true)
+          } else {
+            syncSizeAndDraw()
+          }
+        }, remaining)
+        return
+      }
+
+      if (!st.isLoading && st.displayMessages.length > 0 && st.mode === 'scanning') {
+        startTransitionTo(0, 'dissolve', true)
+      } else {
+        syncSizeAndDraw()
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      engineRef.current = null
+      clearPowerOnTimer()
+      pauseAll()
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf)
+      resizeObserver.disconnect()
+      io?.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
+      motionQuery?.removeEventListener?.('change', onMotion)
+    }
+  }, [])
+
+  const isProjectorVariant = variant === 'projector'
+  const isProjectorPalette = palette === 'projector'
+  const isCollapsing = exitPhase === 'collapse'
+
+  const { motionInitial, motionAnimate, motionTransition } = useMemo(() => {
+    const borderRest = isProjectorPalette ? 'rgba(40, 205, 150, 0.55)' : 'rgba(255, 176, 32, 0.85)'
+    const borderFlash = isProjectorPalette ? 'rgba(135, 245, 205, 0.95)' : 'rgba(255, 224, 150, 0.95)'
+    const borderHot = isProjectorPalette ? 'rgba(40, 205, 150, 1)' : 'rgba(255, 176, 32, 1)'
+    const flashGlowStart = isProjectorPalette
+      ? '0 0 20px rgba(40, 205, 150, 0.7), inset 0 0 10px rgba(40, 205, 150, 0.35)'
+      : '0 0 20px rgba(255, 176, 32, 0.7), inset 0 0 10px rgba(255, 176, 32, 0.35)'
+    const flashGlowMid = isProjectorPalette
+      ? '0 0 10px rgba(40, 205, 150, 0.3), inset 0 0 3px rgba(40, 205, 150, 0.12)'
+      : '0 0 10px rgba(255, 176, 32, 0.3), inset 0 0 3px rgba(255, 176, 32, 0.12)'
+    const flashGlowRest = '0 0 0px rgba(0, 0, 0, 0), inset 1px 1px 0 rgba(255, 255, 255, 0.06)'
+    const collapseGlow = isProjectorPalette
+      ? '0 0 10px rgba(40, 205, 150, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
+      : '0 0 10px rgba(255, 176, 32, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
+
+    return {
+      motionInitial: prefersReducedMotion
+        ? { opacity: 0 }
+        : {
+            scaleY: 0.004,
+            opacity: 0.88,
+            borderColor: borderHot,
+            boxShadow: flashGlowStart,
+          },
+      motionAnimate: prefersReducedMotion
+        ? { opacity: isPresent ? 1 : 0 }
+        : isCollapsing
+          ? {
+              scaleY: 0.004,
+              opacity: 0,
+              borderColor: borderHot,
+              boxShadow: collapseGlow,
+            }
+          : {
+              scaleY: 1,
+              opacity: 1,
+              borderColor: [borderHot, borderFlash, borderRest],
+              boxShadow: [flashGlowStart, flashGlowMid, flashGlowRest],
+            },
+      motionTransition: prefersReducedMotion
+        ? { duration: REDUCED_FADE_MS / 1000, ease: 'easeOut' as const }
+        : isCollapsing
+          ? {
+              scaleY: { duration: EXIT_COLLAPSE_MS / 1000, ease: [0.4, 0, 1, 1] as const },
+              opacity: { duration: EXIT_COLLAPSE_MS / 1000, delay: 0.03, ease: 'easeIn' as const },
+              borderColor: { duration: 0.14, ease: 'easeOut' as const },
+              boxShadow: { duration: 0.18, ease: 'easeOut' as const },
+            }
+          : {
+              scaleY: { duration: 0.35, ease: [0.22, 1, 0.36, 1] as const },
+              opacity: { duration: 0.18, ease: 'easeOut' as const },
+              borderColor: { duration: 0.42, times: [0, 0.3, 1], ease: 'easeOut' as const },
+              boxShadow: { duration: 0.42, times: [0, 0.3, 1], ease: 'easeOut' as const },
+            },
+    }
+  }, [isCollapsing, isPresent, isProjectorPalette, prefersReducedMotion])
+
+  const shapeClass = isProjectorVariant
+    ? 'h-full'
+    : shape === 'strip'
+      ? 'aspect-[12/1] min-h-[44px]'
+      : shape === 'wide'
+        ? 'aspect-[21/9] min-h-[180px] sm:min-h-[220px]'
+        : 'aspect-[4/3] sm:aspect-[16/9] min-h-[240px] sm:min-h-[320px]'
+
+  const borderClass = isProjectorPalette
+    ? 'border-[1.5px] border-[rgba(40,205,150,0.55)]'
+    : 'border-2 border-points shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]'
+
+  const radiusClass =
+    shape === 'strip' ? 'rounded-[12px]' : isProjectorVariant ? 'rounded-[16px]' : 'rounded-[14px]'
+  const panelClassName = `relative w-full ${shapeClass} ${radiusClass} ${borderClass} bg-[#0B100D] overflow-hidden`
+
+  if (!powerAnimation) {
+    return (
+      <section aria-label={ariaLabel || 'Live auction display board'} className="w-full">
+        <div ref={containerRef} className={panelClassName}>
+          <canvas ref={canvasRef} aria-hidden="true" className="block w-full h-full" />
+          <span className="sr-only" aria-live="polite" aria-atomic="true">
+            {liveText}
+          </span>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <section aria-label={ariaLabel || 'Projector display board'} className="w-full h-full">
+      <motion.div
+        ref={containerRef}
+        initial={motionInitial}
+        animate={motionAnimate}
+        transition={motionTransition}
+        style={{ transformOrigin: 'center center' }}
+        className={panelClassName}
+      >
+        <canvas ref={canvasRef} aria-hidden="true" className="block w-full h-full" />
+        <span className="sr-only" aria-live="polite" aria-atomic="true">
+          {liveText}
+        </span>
+      </motion.div>
+    </section>
+  )
+}
+
+export default DotMatrixBoard
