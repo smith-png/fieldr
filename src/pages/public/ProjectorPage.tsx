@@ -11,6 +11,7 @@ import {
 import { AnimatedCounter } from '../../components/home/AnimatedCounter'
 import { BrandMark } from '../../components/layout/BrandMark'
 import { AuctionTicker } from '../../components/projector/AuctionTicker'
+import { BroadcastImageOverlay } from '../../components/projector/BroadcastImageOverlay'
 import { IdleBoard } from '../../components/projector/IdleBoard'
 import {
   clampProjectorIdleStyle,
@@ -2540,67 +2541,10 @@ export const ProjectorPage: React.FC = () => {
       </main>
 
       {/* Ephemeral Idle Broadcast Image Overlay */}
-      <AnimatePresence>
-        {projectorState.mode === PROJECTOR_MODES.IDLE && broadcastImage && (
-          <motion.div
-            key="projector-broadcast-image-overlay"
-            initial={{ opacity: 0 }}
-            animate={{
-              opacity: 1,
-              transition: {
-                duration: shouldReduceMotion ? 0.15 : 0.35,
-                ease: broadcastStripEase
-              }
-            }}
-            exit={{
-              opacity: 0,
-              transition: {
-                duration: shouldReduceMotion ? 0.15 : 0.25,
-                ease: broadcastStripEase
-              }
-            }}
-            className="fixed inset-0 z-40 bg-bg/90 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 md:p-8"
-          >
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={broadcastImage.id}
-                initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.97 }}
-                animate={{
-                  opacity: 1,
-                  scale: 1,
-                  transition: {
-                    duration: shouldReduceMotion ? 0.15 : 0.32,
-                    ease: broadcastStripEase
-                  }
-                }}
-                exit={{
-                  opacity: 0,
-                  scale: shouldReduceMotion ? 1 : 0.97,
-                  transition: {
-                    duration: shouldReduceMotion ? 0.15 : 0.22,
-                    ease: broadcastStripEase
-                  }
-                }}
-                className="w-[min(92vw,1400px)] max-h-[88vh] rounded-[32px] bg-surface border border-border overflow-hidden shadow-2xl p-4 sm:p-6 md:p-8 flex flex-col items-center gap-4 sm:gap-6"
-              >
-                <div className="w-full min-h-0 flex items-center justify-center">
-                  <img
-                    role="img"
-                    src={broadcastImage.dataUrl}
-                    alt={broadcastImage.caption || 'Announcement image'}
-                    className="block max-w-full w-auto h-auto max-h-[70vh] object-contain rounded-2xl"
-                  />
-                </div>
-                {broadcastImage.caption && (
-                  <p className="w-full shrink-0 pt-4 sm:pt-5 border-t border-border text-text font-syne font-bold text-center text-2xl sm:text-4xl tracking-tight leading-snug break-words">
-                    {broadcastImage.caption}
-                  </p>
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <BroadcastImageOverlay
+        image={projectorState.mode === PROJECTOR_MODES.IDLE ? broadcastImage : null}
+        reducedMotion={shouldReduceMotion}
+      />
     </div>
   )
 }

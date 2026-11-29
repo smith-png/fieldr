@@ -166,7 +166,10 @@ async function compressProjectorImage(file: File): Promise<string> {
   ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
 
   for (const quality of PROJECTOR_IMAGE_QUALITY_STEPS) {
-    const dataUrl = canvas.toDataURL('image/jpeg', quality)
+    const webpDataUrl = canvas.toDataURL('image/webp', quality)
+    const dataUrl = webpDataUrl.startsWith('data:image/webp')
+      ? webpDataUrl
+      : canvas.toDataURL('image/jpeg', quality)
     if (dataUrl.length < PROJECTOR_IMAGE_MAX_CHARS) {
       return dataUrl
     }
