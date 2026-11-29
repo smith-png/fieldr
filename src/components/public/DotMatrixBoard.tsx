@@ -49,6 +49,22 @@ const STRIP_MIN_CAP_RATIO = 0.44
 const STRIP_LABEL_SCALE = 0.86
 const STRIP_LABEL_GAP_RATIO = 1.6
 
+const PHONE_PAGE_MAX_WIDTH_PX = 520
+const PHONE_PAGE_TARGET_COLS = 120
+const PHONE_PAGE_MIN_DOT_PX = 2.5
+const PHONE_MAIN_MIN_CAP_DOTS = 14
+const PHONE_MAIN_MAX_SINGLE_RATIO = 0.4
+const PHONE_MAIN_MAX_MULTI_RATIO = 0.26
+const PHONE_DIGIT_WITH_LABEL_MAX_RATIO = 0.45
+const PHONE_LABEL_MIN_CAP_DOTS = 9
+const PHONE_LABEL_TARGET_RATIO = 0.12
+const PHONE_LABEL_SPACING = '0.1em'
+const PHONE_WEIGHT_600_THRESHOLD_CAP = 18
+const PHONE_BLOCK_MAX_W_RATIO = 0.92
+const PHONE_BLOCK_MAX_H_RATIO = 0.8
+const PHONE_LINE_GAP_RATIO = 0.28
+const COUNTER_CHECK_CHARS = new Set(['0', '6', '8', '9', 'O', 'D', 'B', 'G', 'S'])
+
 export type DotMatrixTone = 'amber' | 'green' | 'red'
 export type DotMatrixVariant = 'page' | 'projector'
 export type DotMatrixPalette = 'page' | 'projector'
@@ -116,6 +132,7 @@ interface GridMetrics {
   width: number; height: number; dpr: number
   dot: number; gap: number; pitch: number; cols: number; rows: number
   offsetX: number; offsetY: number
+  isPhonePage?: boolean
 }
 
 interface FittedLines {
@@ -1231,19 +1248,598 @@ function expandMessagesForGrid(
   return expanded
 }
 
+function isNumericDisplayValue(text: string): boolean {
+  const clean = text.trim()
+  return clean.length > 0 && /^[0-9,.\s+-]+$/.test(clean)
+}
+
+function largestOffComponentInBox(
+  grid: Uint8Array,
+  w: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): number {
+  if (x1 < x0 || y1 < y0) return 0
+  const visited = new Uint8Array(grid.length)
+  const queue = new Int32Array(grid.length)
+  let best = 0
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const idx = y * w + x
+      if (grid[idx] !== 0 || visited[idx]) continue
+      let head = 0
+      let tail = 0
+      queue[tail++] = idx
+      visited[idx] = 1
+      let count = 0
+      while (head < tail) {
+        const cur = queue[head++]
+        count += 1
+        const cx = cur % w
+        const cy = (cur - cx) / w
+        if (cx > x0) {
+          const n = cur - 1
+          if (grid[n] === 0 && !visited[n]) { visited[n] = 1; queue[tail++] = n }
+        }
+        if (cx < x1) {
+          const n = cur + 1
+          if (grid[n] === 0 && !visited[n]) { visited[n] = 1; queue[tail++] = n }
+        }
+        if (cy > y0) {
+          const n = cur - w
+          if (grid[n] === 0 && !visited[n]) { visited[n] = 1; queue[tail++] = n }
+        }
+        if (cy < y1) {
+          const n = cur + w
+          if (grid[n] === 0 && !visited[n]) { visited[n] = 1; queue[tail++] = n }
+        }
+      }
+      if (count > best) best = count
+    }
+  }
+  return best
+}
+
+function checkGlyphCounterOpen(
+  ch: string,
+  font: FontSpec,
+  fontSizeDots: number,
+  probeCanvas: HTMLCanvasElement
+): boolean {
+  const patchCols = Math.max(12, Math.min(64, Math.ceil(fontSizeDots * 1.5) + 6))
+  const patchRows = Math.max(12, Math.min(64, Math.ceil(fontSizeDots * 1.5) + 6))
+  const ssW = patchCols * RASTER_SUPERSAMPLE
+  const ssH = patchRows * RASTER_SUPERSAMPLE
+  if (probeCanvas.width !== ssW) probeCanvas.width = ssW
+  if (probeCanvas.height !== ssH) probeCanvas.height = ssH
+  const pctx = probeCanvas.getContext('2d', { willReadFrequently: true })
+  if (!pctx) return true
+
+  pctx.imageSmoothingEnabled = true
+  pctx.fillStyle = '#000000'
+  pctx.fillRect(0, 0, ssW, ssH)
+  pctx.fillStyle = '#FFFFFF'
+  pctx.textAlign = 'center'
+  drawSupersampledCenteredText(
+    pctx,
+    ch,
+    (patchCols / 2) * RASTER_SUPERSAMPLE,
+    (patchRows / 2) * RASTER_SUPERSAMPLE,
+    font,
+    fontSizeDots * RASTER_SUPERSAMPLE,
+    '0em'
+  )
+
+  const grid = downsampleSupersampledGrid(pctx, patchCols, patchRows)
+
+  let minX = patchCols
+  let maxX = -1
+  let minY = patchRows
+  let maxY = -1
+  for (let y = 0; y < patchRows; y++) {
+    const rowOff = y * patchCols
+    for (let x = 0; x < patchCols; x++) {
+      if (grid[rowOff + x]) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return true
+
+  const bw = maxX - minX + 1
+  const bh = maxY - minY + 1
+  if (bw < 3 || bh < 4) return false
+
+  // Copy glyph into a 1-dot zero-padded buffer to separate enclosed holes from exterior background
+  const pw = bw + 2
+  const ph = bh + 2
+  const padGrid = new Uint8Array(pw * ph)
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      padGrid[(y + 1) * pw + (x + 1)] = grid[(minY + y) * patchCols + (minX + x)]
+    }
+  }
+
+  const exterior = new Uint8Array(pw * ph)
+  const queue = new Int32Array(pw * ph)
+  let head = 0
+  let tail = 0
+  exterior[0] = 1
+  queue[tail++] = 0
+  while (head < tail) {
+    const cur = queue[head++]
+    const cx = cur % pw
+    const cy = (cur - cx) / pw
+    if (cx > 0) {
+      const n = cur - 1
+      if (padGrid[n] === 0 && !exterior[n]) { exterior[n] = 1; queue[tail++] = n }
+    }
+    if (cx + 1 < pw) {
+      const n = cur + 1
+      if (padGrid[n] === 0 && !exterior[n]) { exterior[n] = 1; queue[tail++] = n }
+    }
+    if (cy > 0) {
+      const n = cur - pw
+      if (padGrid[n] === 0 && !exterior[n]) { exterior[n] = 1; queue[tail++] = n }
+    }
+    if (cy + 1 < ph) {
+      const n = cur + pw
+      if (padGrid[n] === 0 && !exterior[n]) { exterior[n] = 1; queue[tail++] = n }
+    }
+  }
+
+  // Count enclosed hole components of >= 2 dots
+  const visited = new Uint8Array(pw * ph)
+  let bigHoles = 0
+  for (let i = 0; i < padGrid.length; i++) {
+    if (padGrid[i] !== 0 || exterior[i] || visited[i]) continue
+    let qh = 0
+    let qt = 0
+    visited[i] = 1
+    queue[qt++] = i
+    let size = 0
+    while (qh < qt) {
+      const cur = queue[qh++]
+      size += 1
+      const cx = cur % pw
+      const cy = (cur - cx) / pw
+      if (cx > 0) {
+        const n = cur - 1
+        if (padGrid[n] === 0 && !exterior[n] && !visited[n]) { visited[n] = 1; queue[qt++] = n }
+      }
+      if (cx + 1 < pw) {
+        const n = cur + 1
+        if (padGrid[n] === 0 && !exterior[n] && !visited[n]) { visited[n] = 1; queue[qt++] = n }
+      }
+      if (cy > 0) {
+        const n = cur - pw
+        if (padGrid[n] === 0 && !exterior[n] && !visited[n]) { visited[n] = 1; queue[qt++] = n }
+      }
+      if (cy + 1 < ph) {
+        const n = cur + pw
+        if (padGrid[n] === 0 && !exterior[n] && !visited[n]) { visited[n] = 1; queue[qt++] = n }
+      }
+    }
+    if (size >= 2) bigHoles += 1
+  }
+
+  if (ch === '8' || ch === 'B') {
+    return bigHoles >= 2
+  }
+  if (ch === '0' || ch === '6' || ch === '9' || ch === 'O' || ch === 'D') {
+    return bigHoles === 1
+  }
+  if (ch === 'G') {
+    if (bigHoles > 0) return false
+    const innerTop = minY + Math.max(2, Math.floor(bh * 0.18))
+    const innerBot = maxY - Math.max(2, Math.floor(bh * 0.18))
+    const bay = largestOffComponentInBox(grid, patchCols, minX + 1, innerTop, maxX - 1, innerBot)
+    return bay >= 2
+  }
+  if (ch === 'S') {
+    if (bigHoles > 0) return false
+    const midY = minY + Math.floor(bh / 2)
+    const innerTop = minY + Math.max(2, Math.floor(bh * 0.18))
+    const innerBot = maxY - Math.max(2, Math.floor(bh * 0.18))
+    const upperBay = largestOffComponentInBox(grid, patchCols, minX + 1, innerTop, maxX - 1, midY)
+    const lowerBay = largestOffComponentInBox(grid, patchCols, minX + 1, midY, maxX - 1, innerBot)
+    return upperBay >= 2 && lowerBay >= 2
+  }
+  return true
+}
+
+function checkLinesCountersOpen(
+  lines: readonly string[],
+  font: FontSpec,
+  fontSizeDots: number,
+  probeCanvas: HTMLCanvasElement
+): boolean {
+  const checked = new Set<string>()
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i]
+      if (!COUNTER_CHECK_CHARS.has(ch) || checked.has(ch)) continue
+      checked.add(ch)
+      if (!checkGlyphCounterOpen(ch, font, fontSizeDots, probeCanvas)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function fitPhonePageLines(
+  ctx: CanvasRenderingContext2D,
+  rawText: string,
+  maxW: number,
+  maxH: number,
+  rows: number,
+  minCapH: number,
+  singleLineMaxRatio: number,
+  spacing: string,
+  maxLineCount: 1 | 2 | 3,
+  forceWeight600: boolean,
+  noTruncate = false
+): FittedLines & { font: FontSpec } {
+  const clean = normalizeUpper(rawText)
+  const fallbackFont = forceWeight600 || minCapH < PHONE_WEIGHT_600_THRESHOLD_CAP ? BOARD_LABEL_FONT : BOARD_MAIN_FONT
+  if (!clean) {
+    return { lines: [], fontSize: 0, capHeight: 0, lineGap: 0, blockHeight: 0, truncated: false, font: fallbackFont }
+  }
+
+  const words = clean.split(' ')
+  const refSize = 32
+  const lineOptions: Array<1 | 2 | 3> = maxLineCount === 1 ? [1] : maxLineCount === 2 ? [1, 2] : [1, 2, 3]
+  const capRatio700 = measureCapRatio(ctx, BOARD_MAIN_FONT)
+  const capRatio600 = measureCapRatio(ctx, BOARD_LABEL_FONT)
+
+  let winner: (FittedLines & { font: FontSpec }) | null = null
+
+  for (const n of lineOptions) {
+    const maxCapByBlockH = maxH / (n + (n - 1) * PHONE_LINE_GAP_RATIO)
+    const maxCapByLineLimit = rows * (n === 1 ? singleLineMaxRatio : PHONE_MAIN_MAX_MULTI_RATIO)
+    const maxCapH = Math.min(maxCapByBlockH, maxCapByLineLimit)
+    if (n > 1 && maxCapH < minCapH - 0.05) continue
+
+    const prelimFont = forceWeight600 || maxCapH < PHONE_WEIGHT_600_THRESHOLD_CAP ? BOARD_LABEL_FONT : BOARD_MAIN_FONT
+    const lines = bestPartition(ctx, words, n, prelimFont, spacing)
+    if (!lines) continue
+
+    const solveForFont = (font: FontSpec, capRatio: number): FittedLines & { font: FontSpec } => {
+      let maxRefW = 0
+      for (const line of lines) {
+        maxRefW = Math.max(maxRefW, measureSupersampledWidth(ctx, line, font, refSize, spacing))
+      }
+      const maxFontByH = maxCapH / capRatio
+      const maxFontByW = maxRefW > 0 ? maxW * (refSize / maxRefW) : maxFontByH
+      let fontSize = Math.min(maxFontByH, maxFontByW)
+      for (let iter = 0; iter < 3; iter++) {
+        let widest = 0
+        for (const line of lines) {
+          widest = Math.max(widest, measureSupersampledWidth(ctx, line, font, fontSize, spacing))
+        }
+        if (widest <= maxW) break
+        fontSize *= (maxW / widest) * 0.995
+      }
+
+      let fittedLines = lines
+      let truncated = false
+      const effectiveMinCap = Math.min(minCapH, maxCapH)
+      if (!noTruncate && fontSize * capRatio < effectiveMinCap) {
+        fontSize = effectiveMinCap / capRatio
+        fittedLines = lines.map((line) => truncateSupersampledToWidth(ctx, line, maxW, font, fontSize, spacing))
+        truncated = fittedLines.some((line, idx) => line !== lines[idx])
+      }
+
+      const capHeight = fontSize * capRatio
+      const lineGap = capHeight * PHONE_LINE_GAP_RATIO
+      const blockHeight = n * capHeight + (n - 1) * lineGap
+      return { lines: fittedLines, fontSize, capHeight, lineGap, blockHeight, truncated, font }
+    }
+
+    let candidate = solveForFont(prelimFont, prelimFont.weight === 600 ? capRatio600 : capRatio700)
+    // Switch to DM Sans 600 whenever chosen cap height falls below 18 dots
+    if (!forceWeight600 && candidate.font.weight === 700 && candidate.capHeight < PHONE_WEIGHT_600_THRESHOLD_CAP) {
+      candidate = solveForFont(BOARD_LABEL_FONT, capRatio600)
+    }
+
+    const winnerChars = winner ? winner.lines.reduce((sum, l) => sum + l.length, 0) : 0
+    const keptChars = candidate.lines.reduce((sum, l) => sum + l.length, 0)
+    if (
+      !winner ||
+      (!candidate.truncated && winner.truncated) ||
+      (!candidate.truncated && !winner.truncated && candidate.capHeight > winner.capHeight + 0.15) ||
+      (candidate.truncated &&
+        winner.truncated &&
+        (keptChars > winnerChars || (keptChars === winnerChars && candidate.capHeight > winner.capHeight + 0.15)))
+    ) {
+      winner = candidate
+    }
+  }
+
+  if (winner) return winner
+
+  const fallbackCapH = Math.min(minCapH, maxH, rows * singleLineMaxRatio)
+  const font = forceWeight600 || fallbackCapH < PHONE_WEIGHT_600_THRESHOLD_CAP ? BOARD_LABEL_FONT : BOARD_MAIN_FONT
+  const capRatio = font.weight === 600 ? capRatio600 : capRatio700
+  const fallbackSize = fallbackCapH / capRatio
+  const fallbackLine = noTruncate
+    ? clean
+    : truncateSupersampledToWidth(ctx, clean, maxW, font, fallbackSize, spacing)
+  return {
+    lines: [fallbackLine],
+    fontSize: fallbackSize,
+    capHeight: fallbackCapH,
+    lineGap: fallbackCapH * PHONE_LINE_GAP_RATIO,
+    blockHeight: fallbackCapH,
+    truncated: fallbackLine !== clean,
+    font,
+  }
+}
+
+function rasterizePhonePageMessage(
+  message: BoardMessage,
+  cols: number,
+  rows: number,
+  offCanvas: HTMLCanvasElement,
+  probeCanvas: HTMLCanvasElement
+): Grid {
+  const ssW = cols * RASTER_SUPERSAMPLE
+  const ssH = rows * RASTER_SUPERSAMPLE
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  const rctx = offCanvas.getContext('2d', { willReadFrequently: true })
+  if (!rctx) return new Uint8Array(cols * rows)
+
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+  rctx.textAlign = 'center'
+
+  const maxW = cols * PHONE_BLOCK_MAX_W_RATIO
+  const maxH = rows * PHONE_BLOCK_MAX_H_RATIO
+  const labelCapRatio = measureCapRatio(rctx, BOARD_LABEL_FONT)
+  const cx = cols / 2
+
+  // Label: minimum 9 dots, target 12% of grid height, letter spacing 0.1em
+  const labelText = message.label ? normalizeUpper(message.label) : ''
+  let labelCapH = labelText ? Math.max(PHONE_LABEL_MIN_CAP_DOTS, rows * PHONE_LABEL_TARGET_RATIO) : 0
+  let labelSize = labelCapH / labelCapRatio
+  let fittedLabel = labelText
+  if (labelText) {
+    const lw = measureSupersampledWidth(rctx, labelText, BOARD_LABEL_FONT, labelSize, PHONE_LABEL_SPACING)
+    if (lw > maxW) {
+      labelSize *= maxW / lw
+      labelCapH = labelSize * labelCapRatio
+    }
+    if (labelCapH < PHONE_LABEL_MIN_CAP_DOTS) {
+      labelCapH = PHONE_LABEL_MIN_CAP_DOTS
+      labelSize = labelCapH / labelCapRatio
+      fittedLabel = truncateSupersampledToWidth(
+        rctx,
+        labelText,
+        maxW,
+        BOARD_LABEL_FONT,
+        labelSize,
+        PHONE_LABEL_SPACING
+      )
+    }
+  }
+
+  // Optional bottom info (team and price on LAST SOLD / TOP BUY)
+  let subLines: string[] = []
+  let subFontSize = 0
+  let subCapH = 0
+  let subLineGap = 0
+  let subBlockH = 0
+  let subGap = 0
+  if (message.kind === 'player' && (message.secondary || message.tertiary)) {
+    const sec = message.secondary ? normalizeUpper(message.secondary) : ''
+    const ter = message.tertiary ? normalizeUpper(message.tertiary) : ''
+    const combined = sec && ter ? `${sec} - ${ter}` : sec || ter
+    const targetSubCap = Math.max(PHONE_LABEL_MIN_CAP_DOTS, rows * 0.115)
+    const targetSubSize = targetSubCap / labelCapRatio
+
+    if (sec && ter) {
+      const combinedW = measureSupersampledWidth(rctx, combined, BOARD_LABEL_FONT, targetSubSize, BOARD_HEADLINE_SPACING)
+      if (combinedW <= maxW) {
+        subCapH = targetSubCap
+        subFontSize = targetSubSize
+        subLines = [combined]
+        subBlockH = subCapH
+      } else {
+        const twoLineCap = PHONE_LABEL_MIN_CAP_DOTS
+        const twoLineSize = twoLineCap / labelCapRatio
+        const teamLine = truncateSupersampledToWidth(rctx, sec, maxW, BOARD_LABEL_FONT, twoLineSize, BOARD_HEADLINE_SPACING)
+        const priceLine = truncateSupersampledToWidth(rctx, ter, maxW, BOARD_LABEL_FONT, twoLineSize, BOARD_HEADLINE_SPACING)
+        subCapH = twoLineCap
+        subFontSize = twoLineSize
+        subLineGap = subCapH * 0.25
+        subLines = [teamLine, priceLine]
+        subBlockH = 2 * subCapH + subLineGap
+      }
+    } else if (combined) {
+      let size = targetSubSize
+      const w = measureSupersampledWidth(rctx, combined, BOARD_LABEL_FONT, size, BOARD_HEADLINE_SPACING)
+      if (w > maxW) size *= maxW / w
+      let line = combined
+      if (size * labelCapRatio < PHONE_LABEL_MIN_CAP_DOTS) {
+        size = PHONE_LABEL_MIN_CAP_DOTS / labelCapRatio
+        line = truncateSupersampledToWidth(rctx, combined, maxW, BOARD_LABEL_FONT, size, BOARD_HEADLINE_SPACING)
+      }
+      subCapH = size * labelCapRatio
+      subFontSize = size
+      subLines = [line]
+      subBlockH = subCapH
+    }
+    if (subLines.length > 0) subGap = subCapH * (subLines.length >= 2 ? 0.36 : 0.48)
+  }
+  const effectiveLabelGap = labelText ? labelCapH * (subLines.length >= 2 ? 0.38 : 0.5) : 0
+  const effectiveLabelSpace = labelText ? labelCapH + effectiveLabelGap : 0
+  const subSpace = subLines.length > 0 ? subGap + subBlockH : 0
+
+  const availMainH = Math.max(PHONE_MAIN_MIN_CAP_DOTS, maxH - effectiveLabelSpace - subSpace)
+  const digitsWithLabel = Boolean(labelText) && isNumericDisplayValue(message.primary)
+  const singleLineMaxRatio = digitsWithLabel ? PHONE_DIGIT_WITH_LABEL_MAX_RATIO : PHONE_MAIN_MAX_SINGLE_RATIO
+  const mainMaxLines: 1 | 2 | 3 = digitsWithLabel ? 1 : 3
+  const noTruncateMain = digitsWithLabel || Boolean(message.noTruncate)
+  let mainSpacing = BOARD_HEADLINE_SPACING
+
+  let mainFit = fitPhonePageLines(
+    rctx,
+    message.primary,
+    maxW,
+    availMainH,
+    rows,
+    PHONE_MAIN_MIN_CAP_DOTS,
+    singleLineMaxRatio,
+    mainSpacing,
+    mainMaxLines,
+    false,
+    noTruncateMain
+  )
+
+  // Verify holes of >= 2 dots stay open in 0, 6, 8, 9, O, D, B, G, S.
+  // If any is closed, retry once at weight 600, then at a 1-dot larger cap height if it still fails.
+  if (mainFit.lines.length > 0 && !checkLinesCountersOpen(mainFit.lines, mainFit.font, mainFit.fontSize, probeCanvas)) {
+    if (mainFit.font.weight !== 600) {
+      mainFit = fitPhonePageLines(
+        rctx,
+        message.primary,
+        maxW,
+        availMainH,
+        rows,
+        PHONE_MAIN_MIN_CAP_DOTS,
+        singleLineMaxRatio,
+        mainSpacing,
+        mainMaxLines,
+        true,
+        noTruncateMain
+      )
+    }
+    if (!checkLinesCountersOpen(mainFit.lines, mainFit.font, mainFit.fontSize, probeCanvas)) {
+      const bumpedMinCap = Math.min(availMainH, mainFit.capHeight + 1)
+      let bumpedSpacing = mainSpacing
+      let bumpedFit = fitPhonePageLines(
+        rctx,
+        message.primary,
+        maxW,
+        availMainH,
+        rows,
+        bumpedMinCap,
+        singleLineMaxRatio,
+        bumpedSpacing,
+        mainMaxLines,
+        true,
+        noTruncateMain
+      )
+      if ((bumpedFit.truncated && !mainFit.truncated) || bumpedFit.capHeight < mainFit.capHeight + 0.5) {
+        const tightFit = fitPhonePageLines(
+          rctx,
+          message.primary,
+          maxW,
+          availMainH,
+          rows,
+          bumpedMinCap,
+          singleLineMaxRatio,
+          '0.02em',
+          mainMaxLines,
+          true,
+          noTruncateMain
+        )
+        if ((!tightFit.truncated || mainFit.truncated) && tightFit.capHeight > mainFit.capHeight + 0.25) {
+          bumpedFit = tightFit
+          bumpedSpacing = '0.02em'
+        }
+      }
+      if ((!bumpedFit.truncated || mainFit.truncated) && bumpedFit.capHeight > mainFit.capHeight + 0.1) {
+        mainFit = bumpedFit
+        mainSpacing = bumpedSpacing
+      }
+    }
+  }
+
+  // Re-ensure offCanvas is sized and clean after probe checks
+  if (offCanvas.width !== ssW) offCanvas.width = ssW
+  if (offCanvas.height !== ssH) offCanvas.height = ssH
+  rctx.imageSmoothingEnabled = true
+  rctx.fillStyle = '#000000'
+  rctx.fillRect(0, 0, ssW, ssH)
+  rctx.fillStyle = '#FFFFFF'
+  rctx.textAlign = 'center'
+
+  const totalH = effectiveLabelSpace + mainFit.blockHeight + subSpace
+  let cursorY = (rows - totalH) / 2
+
+  if (labelText) {
+    drawSupersampledCenteredText(
+      rctx,
+      fittedLabel,
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + labelCapH / 2) * RASTER_SUPERSAMPLE,
+      BOARD_LABEL_FONT,
+      labelSize * RASTER_SUPERSAMPLE,
+      PHONE_LABEL_SPACING
+    )
+    cursorY += effectiveLabelSpace
+  }
+
+  for (let i = 0; i < mainFit.lines.length; i++) {
+    drawSupersampledCenteredText(
+      rctx,
+      mainFit.lines[i],
+      cx * RASTER_SUPERSAMPLE,
+      (cursorY + mainFit.capHeight / 2) * RASTER_SUPERSAMPLE,
+      mainFit.font,
+      mainFit.fontSize * RASTER_SUPERSAMPLE,
+      mainSpacing
+    )
+    cursorY += mainFit.capHeight + (i < mainFit.lines.length - 1 ? mainFit.lineGap : 0)
+  }
+
+  if (subLines.length > 0) {
+    cursorY += subGap
+    for (let i = 0; i < subLines.length; i++) {
+      drawSupersampledCenteredText(
+        rctx,
+        subLines[i],
+        cx * RASTER_SUPERSAMPLE,
+        (cursorY + subCapH / 2) * RASTER_SUPERSAMPLE,
+        BOARD_LABEL_FONT,
+        subFontSize * RASTER_SUPERSAMPLE,
+        BOARD_HEADLINE_SPACING
+      )
+      cursorY += subCapH + (i < subLines.length - 1 ? subLineGap : 0)
+    }
+  }
+
+  return downsampleSupersampledGrid(rctx, cols, rows)
+}
+
 function rasterizeMessage(
   message: BoardMessage,
   cols: number,
   rows: number,
   variant: DotMatrixVariant,
   shape: DotMatrixShape,
-  offCanvas: HTMLCanvasElement
+  isPhonePage: boolean,
+  offCanvas: HTMLCanvasElement,
+  probeCanvas?: HTMLCanvasElement
 ): Grid {
   if (shape === 'strip') {
     return rasterizeStripMessage(message, cols, rows, offCanvas)
   }
   if (variant === 'projector') {
     return rasterizeProjectorMessage(message, cols, rows, offCanvas)
+  }
+  if (isPhonePage) {
+    return rasterizePhonePageMessage(message, cols, rows, offCanvas, probeCanvas ?? offCanvas)
   }
 
   const ssW = cols * RASTER_SUPERSAMPLE
@@ -1580,6 +2176,39 @@ export function computeGridMetrics(
     const offsetY = Math.floor((height * dpr - (rows * pitchDev - bestGapDev)) / 2) / dpr
     return { width, height, dpr, dot, gap, pitch, cols, rows, offsetX, offsetY }
   }
+  if (variant === 'page' && width <= PHONE_PAGE_MAX_WIDTH_PX) {
+    const pad = 4
+    const innerW = Math.max(40, width - pad * 2)
+    const innerH = Math.max(40, height - pad * 2)
+    const gapDev = 1
+    const minDotDev = Math.max(2, Math.ceil(PHONE_PAGE_MIN_DOT_PX * dpr))
+    const rawPitchDev = (innerW * dpr + gapDev) / PHONE_PAGE_TARGET_COLS
+    const rawDotDev = rawPitchDev - gapDev
+    const dotFloor = Math.max(minDotDev, Math.floor(rawDotDev))
+    const dotCeil = Math.max(minDotDev, Math.ceil(rawDotDev))
+
+    let bestDotDev = dotFloor
+    let bestErr = Infinity
+    for (const candDotDev of dotFloor === dotCeil ? [dotFloor] : [dotFloor, dotCeil]) {
+      const candPitchDev = candDotDev + gapDev
+      const candCols = Math.max(24, Math.floor((innerW * dpr + gapDev) / candPitchDev))
+      const err = Math.abs(candCols - PHONE_PAGE_TARGET_COLS)
+      if (err < bestErr) {
+        bestErr = err
+        bestDotDev = candDotDev
+      }
+    }
+
+    const pitchDev = bestDotDev + gapDev
+    const dot = bestDotDev / dpr
+    const gap = gapDev / dpr
+    const pitch = pitchDev / dpr
+    const cols = Math.max(24, Math.floor((innerW * dpr + gapDev) / pitchDev))
+    const rows = Math.max(18, Math.floor((innerH * dpr + gapDev) / pitchDev))
+    const offsetX = Math.floor((width * dpr - (cols * pitchDev - gapDev)) / 2) / dpr
+    const offsetY = Math.floor((height * dpr - (rows * pitchDev - gapDev)) / 2) / dpr
+    return { width, height, dpr, dot, gap, pitch, cols, rows, offsetX, offsetY, isPhonePage: true }
+  }
   const dot = width < 460 ? 4 : width < 640 ? 5 : 6
   const gap = 1
   const pitch = dot + gap
@@ -1678,12 +2307,14 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     bgCanvas: null as HTMLCanvasElement | null,
     bgKey: '',
     rasterCanvas: null as HTMLCanvasElement | null,
+    probeCanvas: null as HTMLCanvasElement | null,
     visible: true,
     inView: true,
     reducedMotion: prefersReducedMotion,
     rafId: null as number | null,
     holdTimer: null as number | null,
     powerOnTimer: null as number | null,
+    interruptedMidTransition: false,
   })
 
   useEffect(() => {
@@ -1767,7 +2398,9 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     const mountedAtMs = performance.now()
     const st = stateRef.current
     if (!st.rasterCanvas) st.rasterCanvas = document.createElement('canvas')
+    if (!st.probeCanvas) st.probeCanvas = document.createElement('canvas')
     const rasterCanvas = st.rasterCanvas
+    const probeCanvas = st.probeCanvas
     const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
     st.reducedMotion = Boolean(motionQuery?.matches)
     st.visible = document.visibilityState !== 'hidden'
@@ -1874,6 +2507,54 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         return
       }
 
+      if (m.isPhonePage) {
+        const dotDev = Math.max(2, Math.round(m.dot * m.dpr))
+        const pitchDev = Math.max(3, Math.round(m.pitch * m.dpr))
+        const oxDev = Math.round(m.offsetX * m.dpr)
+        const oyDev = Math.round(m.offsetY * m.dpr)
+        const key = `phone:${m.width}x${m.height}:${m.dpr}:${m.cols}x${m.rows}:${dotDev}:${pitchDev}:${oxDev}:${oyDev}:${color}`
+        if (!st.bgCanvas || st.bgKey !== key) {
+          const off = st.bgCanvas ?? document.createElement('canvas')
+          off.width = Math.max(1, Math.round(m.width * m.dpr))
+          off.height = Math.max(1, Math.round(m.height * m.dpr))
+          const octx = off.getContext('2d')
+          if (octx) {
+            octx.setTransform(1, 0, 0, 1, 0, 0)
+            octx.clearRect(0, 0, off.width, off.height)
+            octx.fillStyle = color
+            octx.globalAlpha = 0.05
+            for (let r = 0; r < m.rows; r++) {
+              const y = oyDev + r * pitchDev
+              for (let c = 0; c < m.cols; c++) {
+                octx.fillRect(oxDev + c * pitchDev, y, dotDev, dotDev)
+              }
+            }
+            st.bgCanvas = off
+            st.bgKey = key
+          }
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        if (st.bgCanvas) {
+          ctx.globalAlpha = 1
+          ctx.drawImage(st.bgCanvas, 0, 0)
+        }
+        ctx.fillStyle = color
+        for (const pass of [0, 1] as const) {
+          ctx.globalAlpha = pass === 0 ? 0.14 : 1
+          const pad = pass === 0 ? -1 : 0
+          const size = dotDev + (pass === 0 ? 2 : 0)
+          for (let r = 0; r < m.rows; r++) {
+            const y = oyDev + r * pitchDev + pad
+            const rowOff = r * m.cols
+            for (let c = 0; c < m.cols; c++) {
+              if (lit[rowOff + c]) ctx.fillRect(oxDev + c * pitchDev + pad, y, size, size)
+            }
+          }
+        }
+        return
+      }
+
       const key = `${m.width}x${m.height}:${m.dpr}:${m.cols}x${m.rows}:${m.dot}:${m.gap}:${color}`
       if (!st.bgCanvas || st.bgKey !== key) {
         const off = st.bgCanvas ?? document.createElement('canvas')
@@ -1932,17 +2613,29 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       const m = st.metrics
       const nextMsg = st.displayMessages[nextIdx]
       if (!m || !nextMsg || !st.fontsReady) return
-      const nextGrid = rasterizeMessage(nextMsg, m.cols, m.rows, st.variant, st.shape, rasterCanvas)
+      const nextGrid = rasterizeMessage(
+        nextMsg,
+        m.cols,
+        m.rows,
+        st.variant,
+        st.shape,
+        Boolean(m.isPhonePage),
+        rasterCanvas,
+        probeCanvas
+      )
       st.currentIdx = nextIdx
       st.currentId = nextMsg.id
       st.currentSourceKey = nextMsg.sourceKey
       st.currentKind = nextMsg.kind
       st.currentLabel = nextMsg.label ?? ''
       st.currentPrimary = nextMsg.primary
+      st.interruptedMidTransition = false
       setLiveText(nextMsg.ariaText)
       if (st.reducedMotion) {
         stopRaf()
+        ensureBuffers(m.cols * m.rows)
         st.toGrid = nextGrid
+        st.frameBuf.set(nextGrid)
         st.toTone = nextMsg.tone
         st.mode = 'hold'
         drawGrid(st.toGrid, st.toTone)
@@ -2035,7 +2728,9 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       if (st.mode === 'tick') {
         if (elapsed >= DIGIT_TICK_MS) {
           st.mode = 'hold'
-          drawGrid(st.toGrid, st.toTone)
+          st.interruptedMidTransition = false
+          for (let i = 0; i < total; i++) frame[i] = st.toGrid[i] ? 1 : 0
+          drawGrid(frame, st.toTone)
           scheduleHold(Math.max(1200, st.holdRemainingMs))
           return
         }
@@ -2056,7 +2751,10 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       if (st.mode === 'dissolve') {
         if (elapsed >= TOTAL_DISSOLVE_MS) {
           st.mode = 'hold'
-          drawGrid(st.toGrid, st.toTone)
+          st.interruptedMidTransition = false
+          // Final explicit snap: set every dot strictly to target mask (0 or 1)
+          for (let i = 0; i < total; i++) frame[i] = st.toGrid[i] ? 1 : 0
+          drawGrid(frame, st.toTone)
           scheduleHold(st.holdMs)
           return
         }
@@ -2092,17 +2790,70 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       }
     }
 
+    const snapToCurrentTarget = (rebuildMask: boolean) => {
+      stopRaf()
+      clearHold()
+      st.interruptedMidTransition = false
+      const m = st.metrics
+      if (!m) return
+      const total = m.cols * m.rows
+      ensureBuffers(total)
+      if (rebuildMask && st.fontsReady && !st.isLoading && st.displayMessages.length > 0) {
+        const idx = Math.min(st.currentIdx, st.displayMessages.length - 1)
+        const msg = st.displayMessages[idx]
+        st.currentIdx = idx
+        st.currentId = msg.id
+        st.currentSourceKey = msg.sourceKey
+        st.currentKind = msg.kind
+        st.currentLabel = msg.label ?? ''
+        st.currentPrimary = msg.primary
+        st.toGrid = rasterizeMessage(
+          msg,
+          m.cols,
+          m.rows,
+          st.variant,
+          st.shape,
+          Boolean(m.isPhonePage),
+          rasterCanvas,
+          probeCanvas
+        )
+        st.toTone = msg.tone
+        setLiveText(msg.ariaText)
+      }
+      if (st.toGrid.length === total) {
+        for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
+        st.mode = 'hold'
+        drawGrid(st.frameBuf, st.toTone)
+        if (st.visible && st.inView) {
+          scheduleHold(st.holdMs)
+        }
+      }
+    }
+
     const syncSizeAndDraw = () => {
+      // Cancel any active dissolve/tick frame loop before resizing and snapping to the rebuilt target mask
+      const wasInTransition = st.mode === 'dissolve' || st.mode === 'tick'
+      if (!st.exiting) {
+        stopRaf()
+        clearHold()
+      }
       // Prefer untransformed layout dimensions so scaleY power-on/off never triggers bogus resizes
       const rawW = container.clientWidth || container.getBoundingClientRect().width
       const rawH = container.clientHeight || container.getBoundingClientRect().height
-      if (rawW < 10 || rawH < 10) return
+      if (rawW < 10 || rawH < 10) {
+        if (wasInTransition) st.interruptedMidTransition = true
+        return
+      }
+      if (!st.exiting) {
+        st.interruptedMidTransition = false
+      }
       const m = computeGridMetrics(Math.round(rawW), Math.round(rawH), st.variant, st.shape)
       st.metrics = m
       canvas.width = Math.round(m.width * m.dpr)
       canvas.height = Math.round(m.height * m.dpr)
       st.bgKey = ''
-      ensureBuffers(m.cols * m.rows)
+      const total = m.cols * m.rows
+      ensureBuffers(total)
       rebuildDisplayMessages()
 
       if (st.exiting) {
@@ -2139,11 +2890,21 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       st.currentKind = msg.kind
       st.currentLabel = msg.label ?? ''
       st.currentPrimary = msg.primary
-      st.toGrid = rasterizeMessage(msg, m.cols, m.rows, st.variant, st.shape, rasterCanvas)
+      st.toGrid = rasterizeMessage(
+        msg,
+        m.cols,
+        m.rows,
+        st.variant,
+        st.shape,
+        Boolean(m.isPhonePage),
+        rasterCanvas,
+        probeCanvas
+      )
       st.toTone = msg.tone
+      for (let i = 0; i < total; i++) st.frameBuf[i] = st.toGrid[i] ? 1 : 0
       st.mode = 'hold'
       setLiveText(msg.ariaText)
-      drawGrid(st.toGrid, st.toTone)
+      drawGrid(st.frameBuf, st.toTone)
       scheduleHold(st.holdMs)
     }
 
@@ -2259,6 +3020,9 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
 
     const pauseAll = () => {
       stopRaf()
+      if (st.mode === 'dissolve' || st.mode === 'tick') {
+        st.interruptedMidTransition = true
+      }
       if (st.mode === 'hold' && st.holdTimer !== null) {
         st.holdRemainingMs = Math.max(200, st.holdRemainingMs - (performance.now() - st.phaseStartMs))
       }
@@ -2266,6 +3030,11 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     }
     const resumeAll = () => {
       if (st.exiting || !st.visible || !st.inView) return
+      if (st.interruptedMidTransition || st.mode === 'dissolve' || st.mode === 'tick') {
+        // Rebuild target mask and snap cleanly so no dots remain in a half-dissolved state
+        snapToCurrentTarget(true)
+        return
+      }
       if (st.mode === 'hold') scheduleHold(st.holdRemainingMs)
       else if (st.mode === 'scanning' && st.reducedMotion) drawGrid(st.scanGrid, st.palette === 'projector' ? 'green' : 'amber')
       else if (st.mode !== 'blank') startRaf()
@@ -2309,9 +3078,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
       if (st.reducedMotion) {
         stopRaf()
         if (st.mode === 'dissolve' || st.mode === 'tick') {
-          st.mode = 'hold'
-          drawGrid(st.toGrid, st.toTone)
-          scheduleHold(st.holdMs)
+          snapToCurrentTarget(false)
         }
       } else if (st.mode === 'scanning') {
         startRaf()
