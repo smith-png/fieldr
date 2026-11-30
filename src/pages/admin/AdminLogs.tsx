@@ -27,6 +27,7 @@ import {
   ADMIN_SELECT,
   ADMIN_TABLE_SHELL
 } from '../../components/admin/adminStyles'
+import { TestResultsCard } from '../../components/admin/TestResultsCard'
 
 interface AdminLogsProps {
   activeSeason: Season | null
@@ -567,6 +568,8 @@ export const AdminLogs: React.FC<AdminLogsProps> = ({ activeSeason, teams }) => 
           </div>
         )}
       </section>
+
+      <TestResultsCard />
     </div>
   )
 }
