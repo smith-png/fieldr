@@ -47,7 +47,7 @@ fieldr-main/
     │   ├── seasonBackup.ts       # Full season state export/import
     │   ├── queryCache.ts / publicCache.ts / resultsPoller.ts  # Caching & live polling utilities
     │   └── AuthContext.tsx / theme.tsx / ToastContext.tsx
-    ├── hooks/                # Custom hooks (useAutoSlideshow, useDebounce, useBodyScrollLock, useTheme)
+    ├── hooks/                # Custom hooks (useAutoSlideshow, useBodyScrollLock, useTheme)
     └── types/                # Shared TypeScript domain interfaces
 ```
 

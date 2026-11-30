@@ -261,35 +261,35 @@ In addition to Supabase Realtime, same-browser projector image broadcasts use th
 
 ## 7. Database in Words and Tables Only
 
-Fieldr uses Supabase (PostgreSQL). There are no `supabase/*.sql` migration or schema files in this repository — all tables, views, CHECK constraints, triggers, RLS policies, and RPC bodies live in the Supabase project. Every table, view, column, RPC, and storage bucket below is verified from frontend queries in `src/`; exact server-side DDL and constraints are **Not found in code**.
+Fieldr uses Supabase (PostgreSQL). There are no `supabase/*.sql` migration or schema files in this repository — all tables, views, CHECK constraints, triggers, RLS policies, and RPC bodies live in the Supabase project. Every table, view, column, RPC, and storage bucket below is verified from frontend queries in `src/`; exact live columns, RLS policies and function bodies are in `supabase/LIVE_SCHEMA_SNAPSHOT.md` (reference only, never re-run). CHECK constraints, triggers and views are not included there and remain **Not found in code**.
 
 ### Tables
 
 | Table | Purpose | Verified Columns Used in Code | Repo Schema Notes |
 |---|---|---|---|
 | `profiles` | Maps Supabase Auth users to application roles | `id`, `role` (`admin`, `projector`, `owner`), `created_at` | Exact DDL and CHECK constraints Not found in code |
-| `seasons` | Stores tournament seasons and marks which one is active | `id`, `name`, `is_active`, `start_date`, `end_date`, `description`, `created_at` | Exact DDL Not found in code |
-| `sports` | Lists supported sports and their ordered playing role lists | `id`, `name`, `roles` (text array), `created_at` | Exact DDL Not found in code |
-| `athletes` | Universal athlete directory preserved across seasons | `id`, `athlete_code` (permanent numeric ID), `name`, `roll_no`, `academic_year`, `photo_url`, `photo_thumb_url`, `notes`, `created_at` | Exact DDL Not found in code |
-| `players` | Seasonal registration linking an athlete to a sport, role, base value, and team | `id`, `season_id`, `athlete_id`, `player_code`, `name`, `academic_year`, `sport`, `playing_role`, `base_points`, `status` (`available`, `sold`, `unsold`), `team_id`, `purchase_price`, `photo_url`, `photo_thumb_url`, `created_at` | Exact DDL Not found in code |
+| `seasons` | Stores tournament seasons and marks which one is active | `id`, `name`, `is_active`, `start_date`, `end_date`, `description`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `sports` | Lists supported sports and their ordered playing role lists | `id`, `name`, `roles` (text array), `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `athletes` | Universal athlete directory preserved across seasons | `id`, `athlete_code` (permanent numeric ID), `name`, `roll_no`, `academic_year`, `photo_url`, `photo_thumb_url`, `notes`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `players` | Seasonal registration linking an athlete to a sport, role, base value, and team | `id`, `season_id`, `athlete_id`, `player_code`, `name`, `academic_year`, `sport`, `playing_role`, `base_points`, `status` (`available`, `sold`, `unsold`), `team_id`, `purchase_price`, `photo_url`, `photo_thumb_url`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
 | `teams` | Franchise teams registered for a season, including purse balances | `id`, `season_id`, `name`, `short_code`, `sport`, `color`, `logo_url`, `starting_purse`, `current_purse`, `owner_display_name`, `owner_photo_url`, `created_at` | Exact DDL and owner auth user linkage column Not found in code |
-| `purse_transactions` | Ledger of every points credit, deduction, purchase, refund, reset, or manual set | `id`, `season_id`, `team_id`, `player_id`, `type` (`initial`, `add`, `deduct`, `set`, `purchase`, `refund`), `amount`, `balance_after`, `note`, `created_at` | Exact DDL Not found in code |
+| `purse_transactions` | Ledger of every points credit, deduction, purchase, refund, reset, or manual set | `id`, `season_id`, `team_id`, `player_id`, `type` (`initial`, `add`, `deduct`, `set`, `purchase`, `refund`), `amount`, `balance_after`, `note`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
 | `projector_state` | Single live state row per season driving the auditorium screen | `season_id`, `mode`, `player_id`, `team_id`, `current_bid`, `sale_event_id`, `sale_player_id`, `sale_team_id`, `sale_price`, `sale_at`, `auto_sport`, `auto_filter`, `auto_interval_seconds`, `auto_started_at`, `broadcast_message`, `confetti_at`, `updated_at` | Exact DDL and server-side CHECK constraints (including whether `'credits'` or `'summary'` are enforced in a `mode` CHECK constraint) Not found in code |
-| `carousel_items` | Messages shown on the Home page dot-matrix ticker strip | `id`, `season_id`, `text`, `is_active`, `display_order`, `created_at` | Exact DDL Not found in code |
-| `site_settings` | Key-value JSON settings for pages, ticker speed, confetti speed, primary icon, projector idle style, and Holo settings | `key`, `value`, `updated_at` | Exact DDL Not found in code |
-| `auction_settings` | Per-season rules and animation timings for bidding and Secured reveal | `season_id`, `bid_increments`, `max_squad_size`, `secured_enabled`, `secured_duration_seconds`, `price_countup_seconds`, `bid_update_ms`, `catchup_window_seconds` | Exact DDL Not found in code |
-| `auction_queue` | Ordered queue of players waiting to come to the live auction stage | `id`, `season_id`, `sport`, `player_id`, `position`, `created_at` | Exact DDL Not found in code |
-| `auction_bids` | Individual bid events placed during live bidding on a player | `id`, `season_id`, `player_id`, `team_id`, `amount`, `created_at` | Exact DDL Not found in code |
-| `auction_sales` | Completed auction sales records (including reversal tracking) | `id`, `season_id`, `player_id`, `team_id`, `price`, `undone_at`, `created_at` | Exact DDL Not found in code |
-| `credits_people` | People displayed in the About page Credits section and projector Credits scene | `id`, `name`, `role`, `description`, `photo_url`, `kind` (`core` or `contributor`), `sort_order`, `created_at` | Exact DDL Not found in code |
-| `handbook_settings` | Single-row (`id = 1`) configuration holding the Handbook access code | `id`, `access_code`, `updated_at` | Exact DDL Not found in code |
-| `handbooks` | Metadata for uploaded Handbook PDFs | `id`, `title`, `file_path`, `created_at` | Exact DDL Not found in code |
-| `rules_documents` | Metadata for uploaded Auction Rules PDFs | `id`, `title`, `file_path`, `created_at` | Exact DDL Not found in code |
-| `owner_announcements` | Season-scoped announcements pushed by admins to the Owner Panel ticker strip | `id`, `season_id`, `message`, `is_active`, `created_at` | Exact DDL Not found in code |
-| `registration_settings` | Configuration for public athlete self-registration | Read/written via `src/lib/data/registrations.ts` | Exact DDL Not found in code |
-| `athlete_registrations` | Pending/approved/rejected public athlete self-registrations | Managed via `src/lib/data/registrations.ts` and registration RPCs | Exact DDL Not found in code |
-| `reel_settings` | Configuration for public tournament reels and submissions | Read/written via `src/lib/data/reels.ts` | Exact DDL Not found in code |
-| `reel_submissions` | Submitted tournament reel entries for gallery/moderation | Read/written via `src/lib/data/reels.ts` | Exact DDL Not found in code |
+| `carousel_items` | Messages shown on the Home page dot-matrix ticker strip | `id`, `season_id`, `text`, `is_active`, `display_order`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `site_settings` | Key-value JSON settings for pages, ticker speed, confetti speed, primary icon, projector idle style, and Holo settings | `key`, `value`, `updated_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `auction_settings` | Per-season rules and animation timings for bidding and Secured reveal | `season_id`, `bid_increments`, `max_squad_size`, `secured_enabled`, `secured_duration_seconds`, `price_countup_seconds`, `bid_update_ms`, `catchup_window_seconds` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `auction_queue` | Ordered queue of players waiting to come to the live auction stage | `id`, `season_id`, `sport`, `player_id`, `position`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `auction_bids` | Individual bid events placed during live bidding on a player | `id`, `season_id`, `player_id`, `team_id`, `amount`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `auction_sales` | Completed auction sales records (including reversal tracking) | `id`, `season_id`, `player_id`, `team_id`, `price`, `undone_at`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `credits_people` | People displayed in the About page Credits section and projector Credits scene | `id`, `name`, `role`, `description`, `photo_url`, `kind` (`core` or `contributor`), `sort_order`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `handbook_settings` | Single-row (`id = 1`) configuration holding the Handbook access code | `id`, `access_code`, `updated_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `handbooks` | Metadata for uploaded Handbook PDFs | `id`, `title`, `file_path`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `rules_documents` | Metadata for uploaded Auction Rules PDFs | `id`, `title`, `file_path`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `owner_announcements` | Season-scoped announcements pushed by admins to the Owner Panel ticker strip | `id`, `season_id`, `message`, `is_active`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `registration_settings` | Configuration for public athlete self-registration | Read/written via `src/lib/data/registrations.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `athlete_registrations` | Pending/approved/rejected public athlete self-registrations | Managed via `src/lib/data/registrations.ts` and registration RPCs | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `reel_settings` | Configuration for public tournament reels and submissions | Read/written via `src/lib/data/reels.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+| `reel_submissions` | Submitted tournament reel entries for gallery/moderation | Read/written via `src/lib/data/reels.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
 
 Note on unused table: `owner_shortlist` is no longer queried anywhere in `src/` after the Shortlist section was removed from the Owner Panel.
 
@@ -299,14 +299,14 @@ Note on `projector_state` constraints: Frontend code (`PROJECTOR_MODES` in `src/
 
 | View | Purpose | Verified Columns Used in Code | Notes |
 |---|---|---|---|
-| `public_players` | Safe public projection of seasonal players (hides private roll numbers and internal notes) | `id`, `player_code`, `athlete_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `sport`, `playing_role`, `season_id`, `athlete_id`, `status`, `team_id`, `base_points` | View DDL Not found in code |
-| `public_teams` | Safe public projection of franchise teams (hides private purse balances) | `id`, `season_id`, `name`, `short_code`, `sport`, `color`, `logo_url`, `owner_display_name`, `owner_photo_url` | View DDL Not found in code |
-| `public_squads` | Public view joining drafted players with their franchise team details | `player_id`, `season_id`, `sport`, `player_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `playing_role`, `purchase_price`, `team_id`, `team_name`, `team_short_code`, `team_color`, `team_logo_url` | View DDL Not found in code |
-| `public_results` | Public auction ledger consumed by `resultsPoller` for `/results`, `AuctionTicker`, and `SummaryScene` | `player_id`, `season_id`, `athlete_code`, `name`, `photo_thumb_url`, `sport`, `playing_role`, `academic_year`, `base_points`, `status`, `purchase_price`, `sold_at`, `team_id`, `team_name`, `team_short_code`, `team_color` | View DDL Not found in code |
+| `public_players` | Safe public projection of seasonal players (hides private roll numbers and internal notes) | `id`, `player_code`, `athlete_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `sport`, `playing_role`, `season_id`, `athlete_id`, `status`, `team_id`, `base_points` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
+| `public_teams` | Safe public projection of franchise teams (hides private purse balances) | `id`, `season_id`, `name`, `short_code`, `sport`, `color`, `logo_url`, `owner_display_name`, `owner_photo_url` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
+| `public_squads` | Public view joining drafted players with their franchise team details | `player_id`, `season_id`, `sport`, `player_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `playing_role`, `purchase_price`, `team_id`, `team_name`, `team_short_code`, `team_color`, `team_logo_url` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
+| `public_results` | Public auction ledger consumed by `resultsPoller` for `/results`, `AuctionTicker`, and `SummaryScene` | `player_id`, `season_id`, `athlete_code`, `name`, `photo_thumb_url`, `sport`, `playing_role`, `academic_year`, `base_points`, `status`, `purchase_price`, `sold_at`, `team_id`, `team_name`, `team_short_code`, `team_color` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
 
 ### Database Functions (RPCs)
 
-Server-side SQL definitions and exact access grants for all RPCs are **Not found in code**; their purposes below are verified from how the frontend (and GitHub Actions) invoke them.
+Server-side function bodies for the RPCs are in `supabase/LIVE_SCHEMA_SNAPSHOT.md` (section 3); exact access grants are **Not found in code**; their purposes below are verified from how the frontend (and GitHub Actions) invoke them.
 
 | RPC Name | What It Does | Caller (Verified in Code) |
 |---|---|---|
@@ -355,14 +355,14 @@ Server-side SQL definitions and exact access grants for all RPCs are **Not found
 
 | Bucket Name | Stored Files | Used By | Server-Side Bucket Policies |
 |---|---|---|---|
-| `fieldr-assets` | Athlete full photos, athlete thumbnails, team logos, and owner photos | `src/lib/data/storage.ts`, `AdminAthletes`, `AdminTeams` | Exact live storage policies Not found in code (public URLs are generated via `getPublicUrl`) |
-| `credits` | Portrait photos for Credits people (JPG/PNG/WebP up to 5 MB) | `src/lib/data/credits.ts`, `CreditsSetupCard`, `CreditsSection`, `CreditsScene` | Exact live storage policies Not found in code |
-| `handbooks` | Uploaded Handbook PDFs (up to 20 MB) | `HandbookSetupCard`, `HandbookPage` | Exact live storage policies Not found in code (public URLs used after code gate) |
-| `rules` | Uploaded Auction Rules PDFs (up to 20 MB) | `src/lib/data/rules.ts`, `RulesSetupCard`, `RulesPage` | Exact live storage policies Not found in code |
-| `registration-pending` | Temporary athlete photos uploaded during public self-registration | `src/lib/data/registrations.ts`, `RegisterPage` | Exact live storage policies Not found in code |
+| `fieldr-assets` | Athlete full photos, athlete thumbnails, team logos, and owner photos | `src/lib/data/storage.ts`, `AdminAthletes`, `AdminTeams` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 (public URLs are generated via `getPublicUrl`) |
+| `credits` | Portrait photos for Credits people (JPG/PNG/WebP up to 5 MB) | `src/lib/data/credits.ts`, `CreditsSetupCard`, `CreditsSection`, `CreditsScene` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
+| `handbooks` | Uploaded Handbook PDFs (up to 20 MB) | `HandbookSetupCard`, `HandbookPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 (public URLs used after code gate) |
+| `rules` | Uploaded Auction Rules PDFs (up to 20 MB) | `src/lib/data/rules.ts`, `RulesSetupCard`, `RulesPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
+| `registration-pending` | Temporary athlete photos uploaded during public self-registration | `src/lib/data/registrations.ts`, `RegisterPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
 
 ### Security Rules in Plain Words
-Based on frontend access patterns (exact live RLS policies are **Not found in code** because no SQL files exist in the repository):
+Based on frontend access patterns (exact live RLS policies are listed in `supabase/LIVE_SCHEMA_SNAPSHOT.md`, section 2):
 - **Public visitors** read public views (`public_players`, `public_teams`, `public_squads`, `public_results`), active seasons, sports, ticker items, site settings, credits, rules documents, and public registration/reel RPCs. They do not read raw private purse balances, roll numbers, admin logs, or raw `handbook_settings` access codes.
 - **Handbook access** is gated behind the `handbook_list` RPC so the access code is checked on the server rather than downloaded to the browser.
 - **Owners** view their own franchise's confidential finances through `owner_team_overview`, scoped to the logged-in user on the server, and read active season rows from `owner_announcements`.
