@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
-import { NavigationMenu } from '../../components/layout/NavigationMenu'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import { SportArt, useInViewOnce } from '../../components/home/SportArt'
 import {
@@ -166,7 +166,7 @@ export const RostersPage: React.FC = () => {
   return (
     <div className={PUBLIC_PAGE_SHELL}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <NavigationMenu
+      <LazyNavigationMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
       />

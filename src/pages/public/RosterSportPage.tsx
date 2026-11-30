@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Funnel } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
-import { NavigationMenu } from '../../components/layout/NavigationMenu'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
@@ -417,7 +417,7 @@ export const RosterSportPage: React.FC = () => {
     return (
       <div className={PUBLIC_PAGE_SHELL}>
         <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-        <NavigationMenu
+        <LazyNavigationMenu
           isOpen={isMenuOpen}
           onClose={() => setIsMenuOpen(false)}
         />
@@ -452,7 +452,7 @@ export const RosterSportPage: React.FC = () => {
   return (
     <div className={PUBLIC_PAGE_SHELL}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <NavigationMenu
+      <LazyNavigationMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
       />

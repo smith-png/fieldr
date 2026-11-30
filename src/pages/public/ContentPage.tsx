@@ -3,7 +3,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
-import { NavigationMenu } from '../../components/layout/NavigationMenu'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import FooterMark, { type FlameColor } from '../../components/layout/FooterMark'
 import { CreditsSection } from '../../components/credits/CreditsSection'
@@ -126,7 +126,7 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
   return (
     <div className={PUBLIC_PAGE_SHELL}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <NavigationMenu
+      <LazyNavigationMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
       />

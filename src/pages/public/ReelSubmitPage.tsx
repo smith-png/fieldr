@@ -2,7 +2,7 @@ import React, { Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle, Info, Lock, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
-import { NavigationMenu } from '../../components/layout/NavigationMenu'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
@@ -237,7 +237,7 @@ export const ReelSubmitPage: React.FC = () => {
   return (
     <div className={PUBLIC_PAGE_SHELL}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <NavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
+      <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       <main className={PUBLIC_MAIN_NARROW}>
         <div className="mb-6">
