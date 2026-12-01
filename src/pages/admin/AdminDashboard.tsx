@@ -30,7 +30,6 @@ import {
 import { supabase } from '../../lib/data/client'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { useToast } from '../../lib/ToastContext'
-import { SplashScreenSettingCard } from '../../components/admin/SplashScreenSettingCard'
 import type { AdminTab, Player, PurseTransaction, Season, Team } from '../../types'
 
 interface OwnerAnnouncementRow {
@@ -497,9 +496,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </section>
       </div>
-
-      {/* Splash Screen Setting Card */}
-      <SplashScreenSettingCard />
 
       {/* Owner Announcements Card */}
       <section className={ADMIN_CARD}>
