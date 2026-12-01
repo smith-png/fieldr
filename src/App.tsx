@@ -18,6 +18,7 @@ import { AppToaster } from './components/ui/Toast'
 import { RouteTitle } from './components/layout/RouteTitle'
 import { ScrollToTop } from './components/layout/ScrollToTop'
 import { SkipLink } from './components/layout/SkipLink'
+import { FieldrLogoSplash } from './components/brand/FieldrLogoSplash'
 
 import { HomePage } from './pages/public/HomePage'
 const LoginPage = lazyWithRetry(() =>
@@ -123,6 +124,7 @@ export default function App() {
           <SkipLink />
           <AuthProvider>
             <ToastProvider>
+              <FieldrLogoSplash />
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route

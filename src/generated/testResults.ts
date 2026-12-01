@@ -3,9 +3,9 @@ import type { TestReport } from '../lib/testReport'
 
 export const testReport: TestReport = {
   "status": "ok",
-  "generatedAt": "2026-11-30T20:53:41.284Z",
+  "generatedAt": "2026-12-01T13:28:16.214Z",
   "commit": null,
-  "durationMs": 5958,
+  "durationMs": 4003,
   "total": 94,
   "passed": 94,
   "failed": 0,
@@ -27,7 +27,7 @@ export const testReport: TestReport = {
         {
           "name": "getRelativeFanOffset wraps around the ends of the hand",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getRelativeFanOffset handles an even number of cards",
@@ -62,12 +62,12 @@ export const testReport: TestReport = {
         {
           "name": "getFanPose handles zero spacing",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getPhonePose shows the resting top card",
           "status": "passed",
-          "durationMs": 60
+          "durationMs": 7
         },
         {
           "name": "getPhonePose flies the top card away in the dismiss direction",
@@ -112,22 +112,22 @@ export const testReport: TestReport = {
         {
           "name": "hand selection ignores duplicate codes",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "hand selection keeps the same hand on a second call without reshuffling",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "hand selection drops chosen players that no longer exist",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 3
         },
         {
           "name": "hand selection reshuffle avoids excluded players when enough others exist",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 2
         },
         {
           "name": "hand selection reshuffle falls back to excluded players when there are too few others",
@@ -137,12 +137,12 @@ export const testReport: TestReport = {
         {
           "name": "hand selection reshuffle handles an empty player list and empty exclusions",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "hand selection setDeckEmpty clears the hand and the season",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         }
       ]
     },
@@ -162,7 +162,7 @@ export const testReport: TestReport = {
         {
           "name": "academic year constants keeps the values list in sync with the definitions",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         }
       ]
     },
@@ -207,7 +207,7 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError is true for an Error whose message starts with Stale:",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for the conflict database codes",
@@ -217,7 +217,7 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError reads the code from originalError",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for a plain string or message object starting with Stale:",
@@ -257,7 +257,7 @@ export const testReport: TestReport = {
         {
           "name": "AppError keeps the message, name, code and original error",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "AppError works without options",
@@ -282,7 +282,7 @@ export const testReport: TestReport = {
         {
           "name": "query cache stores and returns data with a timestamp",
           "status": "passed",
-          "durationMs": 53
+          "durationMs": 2
         },
         {
           "name": "query cache overwrites an existing entry",
@@ -292,7 +292,7 @@ export const testReport: TestReport = {
         {
           "name": "query cache can store null and empty values",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "query cache is fresh until the 60 second default ttl",
@@ -317,17 +317,17 @@ export const testReport: TestReport = {
         {
           "name": "prefetch helpers ignores the home route and empty paths",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 6
         },
         {
           "name": "prefetch helpers ignores unknown routes",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "prefetch helpers returns a cleanup function that cancels the scheduled prefetch",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 2
         }
       ]
     },
@@ -337,12 +337,12 @@ export const testReport: TestReport = {
         {
           "name": "formatReelDateTime returns null for null, undefined, empty and invalid input",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 34
         },
         {
           "name": "formatReelDateTime formats a valid date",
           "status": "passed",
-          "durationMs": 29
+          "durationMs": 24
         },
         {
           "name": "formatReelCountdown formats days and hours",
@@ -382,7 +382,7 @@ export const testReport: TestReport = {
         {
           "name": "matchesSport matches strings ignoring case and spaces",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 3
         },
         {
           "name": "matchesSport matches a Sport object by name or id",
@@ -412,7 +412,7 @@ export const testReport: TestReport = {
         {
           "name": "formatPoints formats numbers with the locale formatter",
           "status": "passed",
-          "durationMs": 82
+          "durationMs": 26
         },
         {
           "name": "formatPoints treats null and undefined as 0",
@@ -477,7 +477,7 @@ export const testReport: TestReport = {
         {
           "name": "toNullableFiniteNumber returns null for empty, NaN and infinite input",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "validatePdfFile accepts a PDF by mime type or by extension",
@@ -502,12 +502,12 @@ export const testReport: TestReport = {
         {
           "name": "formatDocumentDate returns an empty string for null, undefined, empty and invalid dates",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 0
         },
         {
           "name": "formatDocumentDate formats a valid date with the year",
           "status": "passed",
-          "durationMs": 12
+          "durationMs": 7
         }
       ]
     }
