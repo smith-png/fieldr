@@ -1,824 +1,635 @@
 # Fieldr Project Reference
 
-This document describes how Fieldr is built and how it works, based directly on the files in this repository. It is written in plain language for anyone operating, reviewing, or maintaining the project. Wherever server-side details or deployment procedures cannot be verified from the repository files alone, this guide states **Not found in code**.
+Fieldr is a live sports player auction and tournament operations web app built for college sports tournaments. It lets organisers manage tournament seasons, athlete self-registration, franchise teams, purses, live bidding, a full-screen hall projector, public rosters and live results, access-coded handbooks, rules documents, and a reel competition. Team owners get a private franchise panel inside their team page showing live purse balances, remaining squad slots, role coverage, and organiser announcements.
+
+Last verified: 1 Dec 2026 against the repository main branch
+
+**Where to look**
+
+- `supabase/LIVE_SCHEMA_SNAPSHOT.md`: Exact live database tables, views, columns, row-level security policies, and SQL function bodies exported from Supabase on 30 Nov 2026.
+- `README.md`: Short setup guide for running the app locally and checking environment variables.
+- `docs/PROJECT_REFERENCE.md`: This full plain-language reference for organisers, handbook authors, and maintainers.
 
 ---
 
 ## 1. Overview
 
-Fieldr is a live sports player auction web application built for campus or club tournaments. It combines a public tournament site, a private admin command center, a team owner portal, and a synchronized big-screen auditorium projector display.
+Fieldr runs an entire college sports player auction from preparation through auction day and post-auction reporting:
 
-### Who Uses Fieldr
-- **Visitors and spectators:** Browse registered athletes by sport, follow live auction results, inspect teams and drafted squads, register as athletes, browse or submit tournament reels, read help and about pages, view official auction rules PDFs, and unlock the handbook with a code.
-- **Admins (auction operators):** Manage seasons, universal athlete profiles, seasonal registrations, franchise teams, team purses, live auction bidding, projector scenes, owner announcements, site content, documents, and staff accounts.
-- **Projector operators:** Sign in on an auditorium computer to display the synchronized `/projector` screen in fullscreen without needing admin write access.
-- **Team owners:** Sign in to view their own franchise's confidential Owner Panel, showing live owner announcements, remaining points purse, total spend, max bid, role coverage, and a shareable squad summary.
-
-### The Three Sports
-Fieldr ships with three primary tournament sports configured across the public site and default seed data:
-- **Cricket** (default roles: Batsman, Bowler, All-Rounder, Wicket-Keeper)
-- **Futsal** (default roles: Forward, Midfielder, Defender, Goalkeeper)
-- **Volleyball** (default roles: Setter, Outside Hitter, Middle Blocker, Libero, Opposite)
-
-Admins can customize playing roles for each sport inside System Setup.
-
-### How a Season Works
-Fieldr separates **universal athlete profiles** (stored once in the `athletes` table with a permanent 4-digit code such as `#0001`) from **seasonal player entries** (stored per season in the `players` table).
-- One season is marked **Active** at a time. The public site, Home page counters, rosters, teams directory, and projector automatically display the active season.
-- When a new season starts, admins create it, switch it to Active, register teams for that season, and enroll existing or new athletes into the new season's player pool without losing their past tournament history.
-
-### Real-World Auction Flow (Registration to Sale)
-1. **Athlete creation:** An admin creates a universal athlete profile (name, roll number, academic year, optional photo). Fieldr assigns a permanent sequential 4-digit code.
-2. **Season registration:** The athlete is registered into the active season for a specific sport, playing role, and base point value (individually or in bulk). They enter the pool with status **available**.
-3. **Team and purse setup:** Admins create franchise teams for each sport with a starting points purse (for example, 1,000 PTS) and optionally provision an owner login per team.
-4. **Queueing:** Before or during the auction, the operator adds available or unsold players into the sport's auction queue (one by one or by pasting a comma-separated list of 4-digit codes) and orders them.
-5. **Live stage:** Bringing a player to stage switches the auditorium projector to the live auction scene showing the player's photo, role, year, base points, and current bid.
-6. **Bidding:** As team representatives raise paddles in the room, the admin clicks team tiles or bid increment buttons. Each bid updates the database, triggers a team-colour flash on the projector, and records a row in the bid log.
-7. **Securing or passing:**
-   - **Secure (Sold):** The winning team's purse is deducted, the player is assigned to that team as **sold**, a sale record and purse transaction are written, and the projector plays the Secured reveal animation before settling on a static SOLD card.
-   - **Mark unsold:** The player is marked **unsold**, cleared from leading bids, and can be re-queued later.
-   - **Undo last sale:** If a mistake happens, the operator can reverse the latest sale, refunding the team's purse and returning the player to the pool.
+- **Before auction day**: Organisers create a season (and optionally a rehearsal season for practice), configure sports and playing roles, publish rules PDFs and access-coded handbooks, open athlete self-registration with photo cropping and an organiser code, review and approve registrations, register franchises, allocate starting purses, and create team owner logins.
+- **During auction day**: Organisers run the auction from the Admin Auction Room while a separate screen or browser tab displays the full-screen Projector (`/projector`). Every bid, sale, unsold call, and reversal runs inside atomic database functions on Supabase, updating team purses, player statuses, and the hall projector in real time. Spectators follow results on `/results` and squads on `/teams` and `/rosters`, while team owners sign in via `/owner-login` to monitor their live purse and max-bid math.
+- **After auction day**: Organisers can share squad cards, keep public rosters and results browsable across seasons, run a reel competition on `/reels`, display organiser credits on the projector, and download a full JSON season backup from the Seasons tab.
 
 ---
 
 ## 2. Tech Stack
 
-All packages below and their exact version constraints come from `package.json`.
-
-### Runtime Dependencies
-
-| Package / Service | Version (`package.json`) | Purpose in Fieldr |
-|---|---|---|
-| `react` | `^19.0.1` | Core user interface library |
-| `react-dom` | `^19.0.1` | Browser rendering for React |
-| `react-router-dom` | `^7.18.5` | Client-side page routing, redirects, and URL query parameters |
-| `@supabase/supabase-js` | `^2.119.0` | Database queries, authentication, realtime subscriptions, file storage, RPCs, and Edge Function calls |
-| `motion` | `^12.23.24` | Smooth animations and scene transitions (used mainly on the Projector, Secured reveal, and navigation) |
-| `@phosphor-icons/react` | `^2.1.10` | Rounded icon set used across public, admin, and projector interfaces |
-| `react-markdown` | `^10.1.0` | Renders Markdown content for the Help and About public pages |
-| `remark-gfm` | `^4.0.1` | Adds GitHub-flavored Markdown support (tables, checklists, strikethrough) to Help and About pages |
-| `remark-breaks` | `^4.0.0` | Converts single line breaks in Markdown into visible line breaks |
-| `sonner` | `^2.0.8` | Toast notifications across the application |
-| `@vercel/analytics` | `^2.0.1` | Privacy-friendly page view analytics mounted in `App.tsx` |
-| `@vercel/speed-insights` | `^2.1.0` | Real-user performance monitoring mounted in `App.tsx` |
-| `vgpu` | `^0.6.0` | WebGPU/WGSL shader plugin and runtime used by the `/holo` feature |
-
-### Development Dependencies
-
-| Package | Version (`package.json`) | Purpose |
-|---|---|---|
-| `vite` | `^8.3.0` | Frontend development server and production bundler |
-| `@tailwindcss/vite` | `^4.3.3` | Tailwind CSS v4 Vite integration for utility styling |
-| `tailwindcss` | `^4.3.3` | Utility-first CSS framework |
-| `typescript` | `^7.0.2` | Static type checking (`tsc --noEmit`) |
-| `@types/react` | `^19.3.0` | TypeScript definitions for React |
-| `@types/react-dom` | `^19.3.0` | TypeScript definitions for React DOM |
-| `@types/node` | `^22.14.0` | TypeScript definitions for Node built-ins used in `vite.config.ts` |
-
-### External Services
-- **Supabase:** Hosts the PostgreSQL database, row-level security policies, RPC functions, realtime pub/sub channels, user authentication, file storage buckets, and the `manage-owner` Edge Function.
-- **Vercel:** Hosts the compiled static single-page application (SPA), Analytics, and Speed Insights.
-- **Google Fonts:** Loads `DM Sans`, `Syne`, and `DotGothic16` stylesheets via `index.html`.
-- **GitHub Actions:** Runs a scheduled keepalive workflow every two days to keep the Supabase project warm.
+| Layer | Technology | Exact Version / Notes |
+| --- | --- | --- |
+| Front-end framework | React + React DOM | `react` and `react-dom` `^19.2.4` |
+| Language & type-checking | TypeScript | `typescript` `^7.0.2` (with `@typescript/typescript6` `^6.0.2` used by ESLint via a resolver shim in `eslint.config.js`) |
+| Build tool | Vite + `@vitejs/plugin-react` | `vite` `^8.0.3`, `@vitejs/plugin-react` `^6.0.1` |
+| Routing | React Router | `react-router-dom` `^7.13.2` |
+| Styling | Tailwind CSS v4 | `tailwindcss` `^4.2.2`, `@tailwindcss/vite` `^4.2.2` |
+| Self-hosted fonts | Fontsource packages | `@fontsource/syne`, `@fontsource/dm-sans`, `@fontsource/dotgothic16` (imported in `src/main.tsx`, no external Google Fonts request) |
+| Icons | Phosphor Icons | `@phosphor-icons/react` `^2.1.10` |
+| Motion & animations | Motion | `motion` `^12.38.0` |
+| Backend, auth, realtime & storage | Supabase JS SDK | `@supabase/supabase-js` `^2.98.0` (hosted in Mumbai region per `supabase/LIVE_SCHEMA_SNAPSHOT.md`) |
+| Markdown rendering | `react-markdown` + `remark-gfm` | Used on About, Help, Reels, and Admin content preview |
+| 3D / visual page | Three.js | `three` `^0.183.2` (lazy-loaded only on `/holo`) |
+| Hosting & telemetry | Vercel | `@vercel/analytics`, `@vercel/speed-insights`, static SPA config in `vercel.json` |
+| Testing | Vitest | `vitest` `^4.1.2` (6 unit test files, 94 passing tests) |
+| Linting | ESLint | `eslint` `^10.1.0`, `typescript-eslint` `^8.57.2`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh` |
 
 ---
 
 ## 3. Project Structure
 
-### Root Files
-- `index.html`: HTML shell, anti-flicker theme initialization script, metadata, favicon link, and Google Fonts preloads.
-- `package.json`: Project scripts (`dev`, `build`, `preview`, `lint`) and dependency versions.
-- `vite.config.ts`: Vite build and dev server settings (React plugin, Tailwind v4 plugin, `wgslVitePlugin`, `@` alias, Rolldown vendor code splitting, `DISABLE_HMR` toggle).
-- `tsconfig.json`: TypeScript compiler options (`ES2022`, `react-jsx`, `noEmit`).
-- `vercel.json`: Catch-all rewrite so all SPA routes resolve to `index.html`.
-- `.env.example`: Template listing public Supabase environment variable names.
-- `.github/workflows/keepalive.yml`: Scheduled workflow pinging the Supabase `keepalive` RPC.
-- `docs/PROJECT_REFERENCE.md`: This reference document.
-- `README.md`: High-level repository overview.
-- Note: There is no `supabase/` SQL directory in this repository; all database DDL, RLS policies, RPC bodies, and Edge Function code live only in the Supabase project.
-
-### `public/` Folder
-- `public/favicon.svg`: Site vector favicon.
-- `public/robots.txt`: Crawler rules allowing public routes and disallowing `/admin`, `/projector`, and `/login`.
-- `public/images/rosters/cricket.jpg`: Cricket sport card photograph.
-- `public/images/rosters/futsal.jpg`: Futsal sport card photograph.
-- `public/images/rosters/volleyball.jpg`: Volleyball sport card photograph.
-
-### `src/` Folder
-- `src/main.tsx`: React root entry point mounting `<App />`.
-- `src/App.tsx`: Top-level router, providers (`ThemeProvider`, `AuthProvider`, `ToastProvider`), global `ErrorBoundary`, `lazyWithRetry` route definitions, Vercel Analytics, and Speed Insights.
-- `src/index.css`: Theme color variables, typography classes, animations, scrollbars, and `.frost` utilities.
-- `src/types/index.ts`: Shared TypeScript interfaces for seasons, athletes, players, teams, purses, auction entities, projector state, credits, rules, and auth users.
-- `src/features/holo/`: WebGPU/shader interactive card page mounted at `/holo` plus admin Holo glitter/pulsate setup cards.
-- `src/hooks/`
-  - `useAdminRealtime.tsx`: Consolidated admin realtime provider managing the single season `postgres_changes` channel (`admin_db_sync_<seasonId>`) and the admin Broadcast + Presence channel (`admin-sync`).
-  - `useAutoSlideshow.ts`: Synchronized timer hook for projector team and player slideshows.
-  - `useBodyScrollLock.ts`: Reference-counted scroll locking for modals and drawers.
-  - `useTheme.ts`: Convenience re-export of theme context hook.
-- `src/lib/`
-  - `AuthContext.tsx`: React context tracking signed-in user session, role, login/logout helpers, and auth state listener.
-  - `ToastContext.tsx`: Toast notification wrapper built on `sonner`.
-  - `theme.tsx`: Light/dark/system theme state provider and projector theme helper.
-  - `constants.ts`: Shared constants for statuses, `PROJECTOR_MODES`, slideshow intervals, public view column lists, and `localStorage` keys.
-  - `adminRealtime.ts`: Broadcast helper for emitting `entity_changed` signals over `admin-sync`.
-  - `resultsPoller.ts`: Singleton public results poller (`usePublicResults`) using version-check polling with backoff and tab-visibility pausing.
-  - `shareResultsImage.ts` and `shareCanvasUtils.ts`: Canvas 2D generator for the `1080x1350` shareable auction results PNG and Web Share / download helper.
-  - `shareSquadImage.ts`: Canvas 2D generator for shareable franchise squad images.
-  - `lazyWithRetry.ts`: Dynamic import retry wrapper for lazy-loaded routes.
-  - `sports.ts`: Canonical metadata for Cricket, Futsal, and Volleyball.
-  - `academicYears.ts`: Academic year options and display label formatter.
-  - `errors.ts`: `AppError` wrapper class for structured error handling.
-  - `imageCompression.ts`: Client-side image validation (JPG/PNG/WebP up to 5 MB), thumbnail creation, and canvas resizing.
-  - `publicCache.ts`: In-memory cache singleton shared across public pages plus change-detection helper.
-  - `queryCache.ts`: In-memory TTL query cache plus route and admin tab code-prefetching helpers.
-  - `utils.ts`: Shared helpers for sport matching, points formatting, and CSV sanitization.
-  - `data.ts`: Barrel re-exporting everything from `src/lib/data/index.ts`.
-  - `data/`: Domain data modules (`client.ts`, `auth.ts`, `seasons.ts`, `athletes.ts`, `players.ts`, `teams.ts`, `purses.ts`, `auction.ts`, `projector.ts`, `projectorImage.ts`, `logs.ts`, `site.ts`, `credits.ts`, `rules.ts`, `registrations.ts`, `reels.ts`, `storage.ts`, `types.ts`, `index.ts`).
-- `src/components/`
-  - `admin/`: Admin navigation (`AdminNav.tsx`), shared admin style tokens (`adminStyles.ts`), bulk athlete registration drawer (`BulkRegisterPanel.tsx`), photo optimizer (`PhotoOptimizerCard.tsx`), and System Setup cards (`CreditsSetupCard.tsx`, `HandbookSetupCard.tsx`, `RulesSetupCard.tsx`, registration and reels setup cards).
-  - `common/`: Markdown renderer (`MarkdownContent.tsx`).
-  - `credits/`: Public About page Credits showcase (`CreditsSection.tsx`).
-  - `home/`: Home page components (`HomeBackdrop.tsx`, `TickerStrip.tsx`, `SportCardsGrid.tsx`, `AnimatedCounter.tsx`).
-  - `layout/`: Shared navigation and chrome (`HeaderBar.tsx`, `NavigationMenu.tsx`, `SiteFooter.tsx`, `BrandMark.tsx`, `FooterMark.tsx`, `RouteGuard.tsx`, `ErrorBoundary.tsx`).
-  - `projector/`: Projector scene components and overlays (`IdleBoard.tsx`, `SummaryScene.tsx`, `CreditsScene.tsx`, `AuctionTicker.tsx`, `BroadcastImageOverlay.tsx`, `idleStyleSettings.ts`, `ProjectorConfetti.tsx`, `SecuredSequence.tsx`).
-  - `public/`: Shared public visual tokens (`publicStyles.ts`), LED dot-matrix board (`DotMatrixBoard.tsx`), Owner Panel announcement ticker (`OwnerAnnouncementStrip.tsx`), and Results page sections under `results/` (`ResultsOverviewCard.tsx`, `SoldFeedSection.tsx`, `StatsSection.tsx`).
-  - `roster/`: Roster athlete card (`RosterPlayerCard.tsx`) and floating detail modal (`RosterScoutModal.tsx`).
-  - `ui/`: Reusable UI primitives (`Button.tsx`, `Dialog.tsx`, `EmptyState.tsx`, `ErrorState.tsx`, `PageHeader.tsx`, `Pagination.tsx`, `SegmentedControl.tsx`, `Skeleton.tsx`, `Spinner.tsx`, `Toast.tsx`).
-- `src/pages/public/`: Public, owner, login, and projector pages (`HomePage.tsx`, `ResultsPage.tsx`, `RostersPage.tsx`, `RosterSportPage.tsx`, `PlayerProfilePage.tsx`, `TeamsPage.tsx`, `SeasonTeamDetailPage.tsx`, `RegisterPage.tsx`, `ReelsPage.tsx`, `ReelSubmitPage.tsx`, `ContentPage.tsx`, `RulesPage.tsx`, `HandbookPage.tsx`, `LoginPage.tsx`, `OwnerLoginPage.tsx`, `ProjectorPage.tsx`).
-- `src/pages/admin/`: Admin shell and workspace pages (`AdminPage.tsx`, `AdminLayout.tsx`, `AdminDashboard.tsx`, `AdminAuction.tsx`, `AdminProjectorControl.tsx`, `AdminAthletes.tsx`, `AdminPlayers.tsx`, `AdminTeams.tsx`, `AdminPurses.tsx`, `AdminSeasons.tsx`, `AdminLogs.tsx`, `AdminAccounts.tsx`, `AdminSetup.tsx`).
+| Path | Purpose |
+| --- | --- |
+| `index.html` | Single-page app entry HTML, inline theme-init script to avoid light/dark flash, title and metadata. |
+| `src/main.tsx` | App entry point; imports self-hosted fonts (`dm-sans`, `syne`, `dotgothic16`), `src/index.css`, and mounts `<App />`. |
+| `src/App.tsx` | All client-side routes, startup Supabase configuration guard, route guards, lazy loading, global error boundary, scroll-to-top, and analytics. |
+| `src/index.css` | Tailwind CSS v4 import, light and dark CSS variables, typography tokens, frosted surface utilities, and reduced-motion rules. |
+| `src/pages/public/` | 16 public, owner, and projector pages (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `PlayerProfilePage`, `RostersPage`, `RosterSportPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `RulesPage`, `HandbookPage`, `ContentPage`, `LoginPage`, `OwnerLoginPage`, `ProjectorPage`). |
+| `src/pages/admin/` | 13 admin pages (`AdminPage`, `AdminLayout`, `AdminDashboard`, `AdminAuction`, `AdminProjectorControl`, `AdminAthletes`, `AdminPlayers`, `AdminTeams`, `AdminPurses`, `AdminSeasons`, `AdminLogs`, `AdminAccounts`, `AdminSetup`). |
+| `src/components/admin/` | Admin-specific UI components (`AdminNav`, `AdminRegistrationsTab`, `BulkRegisterPanel`, `CreditsSetupCard`, `HandbookSetupCard`, `PhotoOptimizerCard`, `ReelsSetupCard`, `ReelSubmissionsCard`, `RegistrationSetupCard`, `RulesSetupCard`, `TestResultsCard`, `TickerItemDialog`, `AdminHoloGlitterCard`, `AdminHoloPulsateCard`, `adminStyles.ts`). |
+| `src/components/projector/` | Projector display scenes and helpers (`IdleBoard`, `AuctionTicker`, `BroadcastImageOverlay`, `CreditsScene`, `ProjectorConfetti`, `SecuredSequence`, `SummaryScene`, `idleStyleSettings.ts`). |
+| `src/components/public/` | Shared public UI components, including the dot-matrix canvas board (`DotMatrixBoard.tsx`, 3,871 lines), results widgets, and roster cards. |
+| `src/components/layout/` | Shared navigation and shell components (`HeaderBar`, `NavigationMenu`, `LazyNavigationMenu`, `SiteFooter`, `BrandMark`, `FooterMark`, `RouteGuard`, `RouteTitle`, `ScrollToTop`, `SkipLink`, `ConnectionBanner`, `ConnectionDot`, `ErrorBoundary`). |
+| `src/components/home/` | Home page hero balls, sport cards, ticker strip, quick links, animated counter, and lazy-loaded athlete card deck. |
+| `src/components/ui/` | Reusable buttons, dialogs, skeletons, empty/error states, pagination, and toast notifications. |
+| `src/features/holo/` | Standalone interactive 3D visual scene mounted at `/holo` with glitter and pulsate settings. |
+| `src/hooks/` | Custom React hooks (`useAdminRealtime`, `useAutoSlideshow`, `useBodyScrollLock`, `useConnectionStatus`, `useTheme`). |
+| `src/lib/` | Auth context, toast context, theme provider, error helpers, image compression, results polling, season backup/restore, share-image generators, query cache, logger, and constants. |
+| `src/lib/data/` | Modular Supabase data layer (`client`, `auth`, `auction`, `credits`, `logs`, `players`, `projector`, `projectorImage`, `purses`, `reels`, `registrations`, `rules`, `seasons`, `site`, `storage`, `teams`, `types`). |
+| `src/generated/` | Auto-generated build-time files (`testResults.ts` written by `scripts/generate-test-report.mjs`). |
+| `scripts/generate-test-report.mjs` | Runs Vitest in JSON mode during `npm run build` and writes `src/generated/testResults.ts`. |
+| `public/` | Static assets (`favicon.svg`, `robots.txt`, flame loop/still images, `about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`, `icons/icon-192.png`). There is no `public/images/rosters/` directory. |
+| `supabase/` | Contains `LIVE_SCHEMA_SNAPSHOT.md` (read-only export of the live database). Edge Function source code is not stored in this repository. |
+| `.github/workflows/` | GitHub Actions workflows (`apply-update.yml` and `keepalive.yml`). |
 
 ---
 
 ## 4. Routes and Pages
 
-Every route declared in `src/App.tsx` is listed below.
+All routes except `/` (`HomePage`) are code-split and lazy-loaded (`lazyWithRetry` in `src/App.tsx`). `/projector` uses a dedicated preloader (`projectorRouteComponent`) passed into `RouteGuard`. Unknown paths redirect to `/`.
 
-| Route | Component | Who Can Open It | What It Shows |
-|---|---|---|---|
-| `/` | `HomePage` | Everyone | Hero headline (`DRAFT. BID. WIN.`), active season summary, dot-matrix ticker strip, and Explore sport cards |
-| `/results` | `ResultsPage` | Everyone | Live auction results with green dot-matrix board, Overview progress card, Sold so far feed, Auction stats, and shareable results image |
-| `/rosters` | `RostersPage` | Everyone | Official Rosters hub with photo cards and active-season athlete counts for Cricket, Futsal, and Volleyball |
-| `/rosters/:sport` | `RosterSportPage` | Everyone | Filterable, endlessly scrollable athlete roster for one sport, with Academic Year and Playing Role filter pills and athlete modal |
-| `/players/:code` | `PlayerProfilePage` | Everyone | Universal athlete profile by 4-digit code showing photo, permanent ID, and multi-season tournament history |
-| `/teams` | `TeamsPage` | Everyone | Active season franchise teams grouped by sport, tinted by team color, showing owner display name and squad count |
-| `/season` | Redirect | Everyone | Redirects automatically to `/teams` |
-| `/season/:id` | Redirect | Everyone | Redirects automatically to `/teams` |
-| `/season/:id/teams/:teamId` | `SeasonTeamDetailPage` | Everyone (Owner Panel only for that team's signed-in owner) | Team identity, drafted squad list, and inline confidential Owner Panel when opened by that franchise's owner |
-| `/register` | `RegisterPage` | Everyone | Public self-registration form for athletes (when registration is open in Setup) |
-| `/reels` | `ReelsPage` | Everyone | Public tournament reels gallery |
-| `/reels/submit` | `ReelSubmitPage` | Everyone | Public reel submission form |
-| `/help` | `ContentPage` (`help_page`) | Everyone | Admin-editable Markdown Help and Instructions page |
-| `/about` | `ContentPage` (`about_page`) | Everyone | Admin-editable Markdown About page followed by the Credits section (Main people and Contributors) |
-| `/rules` | `RulesPage` | Everyone | Public list of uploaded Auction Rules PDFs with Open and Download buttons |
-| `/handbook` | `HandbookPage` | Anyone with the valid access code | Access-code gate that unlocks a list of uploaded Handbook PDFs with Open and Download buttons |
-| `/holo` | `HoloPage` | Everyone | Interactive WebGPU holographic card showcase (`src/features/holo`) |
-| `/login` | `LoginPage` | Everyone | Staff sign-in form for Admin and Projector accounts |
-| `/owner-login` | `OwnerLoginPage` | Everyone | Franchise owner sign-in using Login ID and password; redirects signed-in owners to `/teams` |
-| `/admin` | `AdminPage` | `admin` only | Full Admin Command Center with sidebar/mobile navigation across all management tabs |
-| `/admin/logs` | `AdminPage` (opens `logs` tab) | `admin` only | Direct deep-link into the Activity Log tab of the Admin Command Center |
-| `/projector` | `ProjectorPage` | `admin` and `projector` | Synchronized auditorium display showing idle screen, summary board, credits roll, live auction stage, secured animation, unsold state, teams/purses, and player spotlight |
-| `*` (any other path) | Redirect | Everyone | Catch-all redirect back to `/` |
+| Route | Page Component | Loading Mode | Who Can Access | Purpose |
+| --- | --- | --- | --- | --- |
+| `/` | `HomePage` | Static (in entry bundle) | Public | Landing page with `Fieldr` hero wordmark, ticker strip, sport cards, athlete deck, and quick links. |
+| `/teams` | `TeamsPage` | Lazy | Public | Lists franchise teams by season and sport. Owners land here after staff/owner login if they have multiple or no single auto-redirected team. |
+| `/season` | Redirect to `/teams` | Redirect | Public | Legacy path redirect. |
+| `/season/:id` | Redirect to `/teams` | Redirect | Public | Legacy path redirect. |
+| `/season/:id/teams/:teamId` | `SeasonTeamDetailPage` | Lazy | Public (Owner Panel shown only to the team's signed-in owner) | Franchise roster grouped by playing role, shareable squad image, and confidential Owner Panel for the linked owner account. |
+| `/players/:code` | `PlayerProfilePage` | Lazy | Public | Individual athlete profile page looked up by athlete code. |
+| `/rosters` | `RostersPage` | Lazy | Public | Sport selector for browsing registered tournament rosters. |
+| `/rosters/:sport` | `RosterSportPage` | Lazy | Public | All athletes registered in a chosen sport for the active or selected season. |
+| `/results` | `ResultsPage` | Lazy | Public | Live auction overview, stats, dot-matrix board, and searchable/filterable feed of sold, unsold, and remaining players (auto-polled). |
+| `/register` | `RegisterPage` | Lazy | Public | Self-registration form for athletes (when open and within the configured time window). |
+| `/reels` | `ReelsPage` | Lazy | Public | Reel competition overview, rules, prizes, judging criteria, FAQs, and approved public gallery (when visible). |
+| `/reels/submit` | `ReelSubmitPage` | Lazy | Public | Reel competition entry submission form (when open). |
+| `/rules` | `RulesPage` | Lazy | Public | Published tournament rules PDFs. |
+| `/handbook` | `HandbookPage` | Lazy | Public with access code | Access-code gated organiser and team owner handbook PDFs. |
+| `/help` | `ContentPage` (`help_page`) | Lazy | Public | Markdown help and instructions page edited in Admin Setup. |
+| `/about` | `ContentPage` (`about_page`) | Lazy | Public | Markdown about page edited in Admin Setup. |
+| `/login` | `LoginPage` | Lazy | Public | Staff sign-in page (email and password). Routes `admin` to `/admin`, `owner` to `/teams`, and other roles (such as `projector`) to `/projector`. |
+| `/owner-login` | `OwnerLoginPage` | Lazy | Public | Team owner sign-in page (owner login ID or email, plus password). Routes to the owner's linked team page when found, otherwise `/teams`. |
+| `/admin` | `AdminPage` | Lazy | `admin` only | Main organiser console (Dashboard, Auction, Projector, Athletes, Teams, Seasons, Logs, Accounts, Setup). |
+| `/admin/logs` | `AdminPage` (Logs tab) | Lazy | `admin` only | Direct link to the Admin Logs tab (Activity Log + Automated Tests card). |
+| `/projector` | `ProjectorPage` | Lazy (preloaded by `RouteGuard`) | `admin`, `projector` | Full-screen hall display driven in real time by `projector_state`. |
+| `/holo` | `HoloPage` | Lazy | Public | Standalone 3D visual display configured via Admin Setup Effects (`holo_glitter` and `holo_pulsate`). |
+
+**Navigation menu loading**: `HomePage` lazy-loads `NavigationMenu` inline with idle prefetch (`requestIdleCallback` / 1.2s fallback). Ten public pages (`TeamsPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `RostersPage`, `RosterSportPage`, `PlayerProfilePage`, `RulesPage`, `ContentPage`) use `LazyNavigationMenu`, which follows the same idle-prefetch pattern. `SeasonTeamDetailPage` still imports `NavigationMenu` statically. `HandbookPage`, `LoginPage`, `OwnerLoginPage`, and `ProjectorPage` do not mount `NavigationMenu`.
+
+**Scroll behaviour**: `ScrollToTop` (mounted in `App.tsx`) sets `window.history.scrollRestoration = 'manual'` and jumps to the `#hash` target if present, or to the top of the page on route `pathname`/`hash` changes (ignoring query-string updates).
 
 ---
 
 ## 5. Roles and Access
 
-Fieldr uses three authenticated user roles (`admin`, `projector`, `owner`) plus unauthenticated public visitors.
+Authentication uses Supabase Auth (email/password). Each user's role is stored in the `profiles` table (`role` column) and checked both in the React app (`RouteGuard`) and in PostgreSQL Row-Level Security (`is_admin()` and role-specific checks).
 
-### Role Permissions Matrix
+| Role | Sign-in Route | Allowed Protected Routes | Database Access Summary |
+| --- | --- | --- | --- |
+| Public (unauthenticated / `anon`) | None | Public routes only | Read-only access to public views (`public_players`, `public_teams`, `public_results`, `public_squads`), public metadata (`seasons`, `sports`, `site_settings`, `carousel_items`, `credits_people`, `rules_documents`, `reel_settings`, non-admin `auction_settings`), and public RPCs (`submit_athlete_registration`, `attach_registration_photo`, `get_public_registration_config`, `submit_reel_entry`, `get_public_reel_gallery`, `handbook_list`, `get_public_results_version`, `keepalive`). |
+| `owner` | `/owner-login` (also works on `/login`) | Public routes + Owner Panel on their own `/season/:id/teams/:teamId` | Can read their own `profiles` row, call `owner_team_overview()` for their own linked franchise (`teams.owner_user_id = auth.uid()`), read `owner_announcements` for their team's season, and read/write their own rows in `owner_shortlist` (note: `owner_shortlist` is not wired into the UI). Cannot access `/admin` or `/projector`. |
+| `projector` | `/login` | Public routes + `/projector` | Can view `/projector` and read live projector/season data needed for the hall display (`projector_state`, `seasons`, `sports`, `teams`, `players`, `auction_settings`, `site_settings`, `credits_people`). Cannot run auction actions or access `/admin`. |
+| `admin` | `/login` | All routes including `/admin`, `/admin/logs`, `/projector` | Full read/write access across admin tables and all admin RPCs (`is_admin()`). Can manage owner accounts via the `manage-owner` Edge Function and delete owner accounts (never admin accounts) via `admin_delete_account`. |
 
-| Capability | Signed-Out Visitor | Owner (`owner`) | Projector (`projector`) | Admin (`admin`) |
-|---|---|---|---|---|
-| View public site (Home, Rosters, Teams, Profiles, Help, About, Rules) | Yes | Yes | Yes | Yes |
-| Unlock `/handbook` with valid access code | Yes | Yes | Yes | Yes |
-| View confidential Owner Panel on their own team page | No | Yes (own team only) | No | No |
-| Open `/projector` auditorium screen | No | No | Yes | Yes |
-| Open `/admin` and `/admin/logs` | No | No | No | Yes |
-| Modify seasons, athletes, teams, purses, auction, setup, accounts | No | No | No | Yes |
+**Fail-closed sign-in (`src/lib/data/auth.ts`)**: When a user signs in, `fetchUserRole` reads `profiles.role` for that user. If the query fails or returns no valid role, `fetchUserRole` returns `null`, and `signIn` immediately signs the user back out and throws an error. It does not fall back to a default role.
 
-### Sign-In Flows
-- **Staff sign-in (`/login`):** Uses email and password through Supabase Auth (`signInWithPassword`), then looks up the user's `role` in the `profiles` table. Admins are sent to `/admin`; non-admins are sent to `/projector` (where `RouteGuard` redirects `owner` accounts to `/teams` if an owner accidentally signs in on `/login`).
-- **Owner sign-in (`/owner-login`):** Owners enter a short Login ID and password. The page lowercases and trims the Login ID, appends the internal owner login email domain suffix, signs in through Supabase Auth, and explicitly verifies that the user's `profiles` row has `role === 'owner'`. If not, the session is signed out immediately with an error message. Valid owners are redirected to `/teams`.
+**Owner login identifier handling (`OwnerLoginPage.tsx`)**: Owners enter either a plain login ID or an email address. Plain login IDs are converted client-side into a synthetic domain email format before signing in with Supabase Auth (exact domain pattern is in `src/pages/public/OwnerLoginPage.tsx`).
 
-### How Roles Are Checked
-- **Frontend guards (`RouteGuard.tsx`):** Wraps `/admin`, `/admin/logs`, and `/projector`. While auth loads, it renders a matching skeleton screen. Unauthenticated users are redirected to `/login`. Authenticated users whose role is not in `allowedRoles` are redirected (`owner` -> `/teams`, `projector` -> `/projector`, otherwise `/login`).
-- **Session listener (`AuthContext.tsx`):** Subscribes to `supabase.auth.onAuthStateChange`. When the user ID has not changed (for example, on token refresh or browser tab focus), it skips re-fetching the profile to avoid unnecessary reloads.
-- **Database enforcement:** Sensitive reads and writes are enforced server-side via Supabase Row-Level Security (RLS) and RPC permission checks.
-
-### What Happens When a Profile Cannot Be Read
-- On **staff sign-in and session load** (`src/lib/data/auth.ts`), if the query to `profiles` fails or returns no role, the client falls back to assigning the role `'projector'` in memory (`(profile?.role as UserRole) || 'projector'`). It does not grant `'admin'`, and backend RLS still controls actual database permissions.
-- On **owner sign-in** (`src/pages/public/OwnerLoginPage.tsx`), if the `profiles` query fails or the role is not `'owner'`, the user is immediately signed out and shown `"This login is not an owner account."`
+**Search engine rules (`public/robots.txt`)**: Crawlers are disallowed from `/admin`, `/owner`, `/owner-login`, `/projector`, `/login`, and `/holo`.
 
 ---
 
 ## 6. Data Layer
 
-### How Data Is Fetched and Saved
-Most database access lives in modular service files under `src/lib/data/`, each exposing clean async functions backed by Supabase:
-- `client.ts`: Initializes the Supabase client, exports `isSupabaseConfigured`, holds realtime suppression timestamps (to ignore echoed events right after a local write), default fallback constants, and code formatting helpers.
-- `auth.ts`: Sign-in, sign-out, session lookup.
-- `seasons.ts`: Season CRUD, active season switching, deletion counts preview, rename/delete RPCs.
-- `athletes.ts`: Universal athlete search, 15-per-page server pagination, profile/career lookup, photo cleanup, and realtime subscription.
-- `players.ts`: Seasonal registrations, bulk registration, public roster views, paginated public rosters, manual team assign/unassign RPCs, and realtime subscription.
-- `teams.ts`: Franchise team CRUD, public team view, sports and roles management, `manage-owner` Edge Function wrapper, and realtime subscription.
-- `purses.ts`: Purse adjustment RPC (`execute_purse_transaction`), transaction history, and season-wide purse reset RPC.
-- `auction.ts`: Auction settings, live bids, recent sales, queue RPCs, stage/bidding/secure/unsold/undo RPCs, and live admin realtime subscription.
-- `projector.ts`: Projector state read/write, broadcast announcement RPC (`set_broadcast_message`), confetti trigger RPC (`trigger_confetti`), and realtime subscription.
-- `projectorImage.ts`: Dual-transport ephemeral image broadcast for the projector idle overlay — same-browser `BroadcastChannel` (`fieldr-projector-image-<seasonId>`) with automatic fallback to Supabase Realtime Broadcast (`projector_image_<seasonId>`).
-- `logs.ts`: Paginated unified activity log RPC (`admin_activity_log`).
-- `site.ts`: Site settings (`site_settings`), homepage ticker items (`carousel_items`), and persistent `localStorage` caching for Home and Ticker.
-- `credits.ts`: Credits people CRUD and image upload to the `credits` bucket.
-- `rules.ts`: Auction Rules PDF upload, listing, and deletion in the `rules` bucket.
-- `registrations.ts`: Self-registration config, submission, photo upload (`registration-pending`), and admin approval/rejection/purge RPCs.
-- `reels.ts`: Tournament reel gallery, submission, and admin moderation/settings queries.
-- `storage.ts`: Image compression and upload/deletion for athlete photos, team logos, and owner photos in `fieldr-assets`.
+All Supabase calls live under `src/lib/data/`. Key design patterns verified in code:
 
-A few components call `supabase` directly outside `src/lib/data/`: `AuthContext.tsx` (auth state listener), `AdminAccounts.tsx` (account and session RPCs plus `signOut({ scope: 'others' })`), `AdminDashboard.tsx` (`owner_announcements` insert/list/hide), `HandbookSetupCard.tsx` and `HandbookPage.tsx` (handbook settings, uploads, and `handbook_list` RPC), `OwnerLoginPage.tsx` (owner login and profile check), `SeasonTeamDetailPage.tsx` (`owner_team_overview` RPC and `owner_announcements` fetch/subscription), and `resultsPoller.ts` (`get_public_results_version` RPC and `public_results` view).
-
-### Caching Layers & Public Results Polling
-1. **Public in-memory cache (`src/lib/publicCache.ts`):** Holds active season, sports, ticker text, teams/players per season, roster filter queries, page content, credits, rules, team detail entries, and athlete profiles so switching between public pages paints immediately while refreshing quietly in the background.
-2. **TTL query cache (`src/lib/queryCache.ts`):** Tracks freshness (60 seconds fresh TTL, 30 seconds revalidation threshold) for public page fetches and the admin data bundle (`admin:bundle`), and deduplicates route/tab JS module prefetching.
-3. **Home & Ticker `localStorage` cache (`src/lib/data/site.ts`):** Stores `fieldr_public_home_v1` (5-minute freshness window) and `fieldr_public_ticker_v1` so returning visitors see the Home page stats and marquee ticker immediately without waiting for network responses.
-4. **Public Results Poller (`src/lib/resultsPoller.ts`):** A singleton poller consumed via `usePublicResults()` by `ResultsPage`, `AuctionTicker`, and `SummaryScene`. Instead of opening a Realtime channel for every public visitor, it calls the lightweight `get_public_results_version` RPC every **20 seconds** (`BASE_POLL_INTERVAL_MS = 20_000`) and backs off to **120 seconds** (`BACKOFF_POLL_INTERVAL_MS = 120_000`) after **10 consecutive unchanged checks** (`UNCHANGED_BEFORE_BACKOFF = 10`). It only fetches full rows from the `public_results` view (in 500-row pages, ordered `sold_at DESC`, `athlete_code ASC`) on first load or when the version string changes. Polling pauses and aborts in-flight requests whenever `document.visibilityState === 'hidden'`, then polls immediately when the tab becomes visible again.
-
-### Realtime Channels
-Admin routes consolidate database change events into a single `AdminRealtimeProvider` (`src/hooks/useAdminRealtime.tsx`) plus a lightweight Broadcast/Presence channel, while the projector and Owner Panel keep dedicated scoped channels. Most `postgres_changes` listeners debounce callbacks (`250 ms`) and briefly suppress echoed events right after local writes.
-
-| Channel Name | Transport / Defined In | Tables, Events, or Filters Watched | Listeners |
-|---|---|---|---|
-| `admin_db_sync_<seasonId>` (or `admin_db_sync_global`) | `postgres_changes` (`src/hooks/useAdminRealtime.tsx`) | Global: `seasons`, `carousel_items`, `site_settings`. Season-filtered: `projector_state`, `players`, `teams`, `purse_transactions`, `auction_queue`, `owner_announcements` | All `/admin` pages via `AdminRealtimeProvider` |
-| `admin-sync` | Broadcast + Presence (`src/hooks/useAdminRealtime.tsx`, `src/lib/adminRealtime.ts`) | Broadcast `entity_changed` (`athletes`, `registrations`, `credits`, `handbooks`, `reels`, `auction_settings`, `sports`, `rules`) and online admin presence | All `/admin` pages |
-| `projector_state_<seasonId>` | `postgres_changes` (`src/lib/data/projector.ts`) | `projector_state` (filtered by `season_id`) | `ProjectorPage` |
-| `auction_settings_<seasonId>` | `postgres_changes` (`src/lib/data/auction.ts`) | `auction_settings` (filtered by `season_id`) | `ProjectorPage` |
-| `teams_<seasonId>` | `postgres_changes` (`src/lib/data/teams.ts`) | `teams` (filtered by `season_id`) | `ProjectorPage` |
-| `players_<seasonId>` | `postgres_changes` (`src/lib/data/players.ts`) | `players` (filtered by `season_id`) | `ProjectorPage` |
-| `projector_image_<seasonId>` | Private Broadcast (`private: true`, `ack: true`, `src/lib/data/projectorImage.ts`) | Ephemeral events `image_show` and `image_clear` (cloud route fallback when projector is on another device) | `ProjectorPage`, `AdminProjectorControl` |
-| `owner_announcements_<seasonId>` | `postgres_changes` (`src/pages/public/SeasonTeamDetailPage.tsx`) | `owner_announcements` (filtered by `season_id`) | Active Owner Panel (`SeasonTeamDetailPage`) |
-
-In addition to Supabase Realtime, same-browser projector image broadcasts use the browser-native **`BroadcastChannel`** named `fieldr-projector-image-<seasonId>` (see Section 11).
+- **Client initialization (`src/lib/data/client.ts`)**: Creates a single Supabase client using `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Exports `isSupabaseConfigured` so `App.tsx` can block rendering cleanly if environment variables are missing.
+- **Realtime hub (`src/hooks/useAdminRealtime.tsx`, `src/lib/adminRealtime.ts`)**: Instead of opening separate channels per admin tab, admin pages share one realtime hub subscribed to active-season table changes (`projector_state`, `players`, `teams`, `purse_transactions`, `auction_queue`, `auction_settings`, `site_settings`, `registrations`, `owner_announcements`, `seasons`, `sports`, `carousel_items`, `reel_submissions`, `handbooks`, `rules_documents`, `credits_people`), plus Supabase Presence to display how many admins are currently online. Events are debounced (~300ms per topic) and mirrored across same-browser tabs via `broadcastAdminSync`.
+- **Connection health monitoring (`src/hooks/useConnectionStatus.ts`, `ConnectionBanner.tsx`, `ConnectionDot.tsx`)**: Checks `navigator.onLine` and `supabase.realtime.isConnected()` every 3 seconds with an 8-second grace period before marking realtime as down.
+  - On Admin pages, `ConnectionBanner` stays hidden while healthy and displays `"Offline. Changes will not sync."` or `"Live updates are reconnecting."` (with `"Last synced ... ago"`) if disconnected.
+  - On `/projector`, `ConnectionDot` renders a 6px corner dot: green (`#16a34a`) when connected, amber (`#f59e0b`) when reconnecting, red (`#dc2626`) when offline.
+- **Public results polling (`src/lib/resultsPoller.ts`)**: `/results` does not keep an open realtime websocket for every spectator. Instead, it polls the lightweight `get_public_results_version()` RPC and only re-fetches `public_results` when the returned version changes.
+- **Client caching (`src/lib/queryCache.ts`, `src/lib/publicCache.ts`)**: Caches public lookups (such as teams, rosters, and reel settings with a 60-second TTL) and prefetches admin tab chunks on hover/focus.
+- **Stale-action protection (`src/lib/errors.ts`, `src/pages/admin/AdminAuction.tsx`)**: Auction and projector actions pass expected state (`p_expected_player_id`, `p_expected_bid`) or check timestamps. If another admin changed the stage in the meantime, the database raises an error beginning with `Stale:`, which the UI catches, closes any open confirmation dialog, shows a conflict toast, and refreshes live state.
 
 ---
 
 ## 7. Database in Words and Tables Only
 
-Fieldr uses Supabase (PostgreSQL). There are no `supabase/*.sql` migration or schema files in this repository — all tables, views, CHECK constraints, triggers, RLS policies, and RPC bodies live in the Supabase project. Every table, view, column, RPC, and storage bucket below is verified from frontend queries in `src/`; exact live columns, RLS policies and function bodies are in `supabase/LIVE_SCHEMA_SNAPSHOT.md` (reference only, never re-run). CHECK constraints, triggers and views are not included there and remain **Not found in code**.
+Verified against `supabase/LIVE_SCHEMA_SNAPSHOT.md` (exported 30 Nov 2026: **30 relations** with **279 columns**, **66 RLS policies**, and **51 `public` functions**).
 
-### Tables
+Note on snapshot scope: `supabase/LIVE_SCHEMA_SNAPSHOT.md` lists all tables, views, columns, RLS policies, and SQL function bodies, but does not include foreign-key declarations, indexes, CHECK constraints, SQL `CREATE VIEW` definitions, table-level `GRANT` statements, or which tables trigger functions are attached to. Where any of those details cannot be confirmed from code or the snapshot, they are noted as `"Not found in code"`.
 
-| Table | Purpose | Verified Columns Used in Code | Repo Schema Notes |
-|---|---|---|---|
-| `profiles` | Maps Supabase Auth users to application roles | `id`, `role` (`admin`, `projector`, `owner`), `created_at` | Exact DDL and CHECK constraints Not found in code |
-| `seasons` | Stores tournament seasons and marks which one is active | `id`, `name`, `is_active`, `start_date`, `end_date`, `description`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `sports` | Lists supported sports and their ordered playing role lists | `id`, `name`, `roles` (text array), `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `athletes` | Universal athlete directory preserved across seasons | `id`, `athlete_code` (permanent numeric ID), `name`, `roll_no`, `academic_year`, `photo_url`, `photo_thumb_url`, `notes`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `players` | Seasonal registration linking an athlete to a sport, role, base value, and team | `id`, `season_id`, `athlete_id`, `player_code`, `name`, `academic_year`, `sport`, `playing_role`, `base_points`, `status` (`available`, `sold`, `unsold`), `team_id`, `purchase_price`, `photo_url`, `photo_thumb_url`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `teams` | Franchise teams registered for a season, including purse balances | `id`, `season_id`, `name`, `short_code`, `sport`, `color`, `logo_url`, `starting_purse`, `current_purse`, `owner_display_name`, `owner_photo_url`, `created_at` | Exact DDL and owner auth user linkage column Not found in code |
-| `purse_transactions` | Ledger of every points credit, deduction, purchase, refund, reset, or manual set | `id`, `season_id`, `team_id`, `player_id`, `type` (`initial`, `add`, `deduct`, `set`, `purchase`, `refund`), `amount`, `balance_after`, `note`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `projector_state` | Single live state row per season driving the auditorium screen | `season_id`, `mode`, `player_id`, `team_id`, `current_bid`, `sale_event_id`, `sale_player_id`, `sale_team_id`, `sale_price`, `sale_at`, `auto_sport`, `auto_filter`, `auto_interval_seconds`, `auto_started_at`, `broadcast_message`, `confetti_at`, `updated_at` | Exact DDL and server-side CHECK constraints (including whether `'credits'` or `'summary'` are enforced in a `mode` CHECK constraint) Not found in code |
-| `carousel_items` | Messages shown on the Home page dot-matrix ticker strip | `id`, `season_id`, `text`, `is_active`, `display_order`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `site_settings` | Key-value JSON settings for pages, ticker speed, confetti speed, primary icon, projector idle style, and Holo settings | `key`, `value`, `updated_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `auction_settings` | Per-season rules and animation timings for bidding and Secured reveal | `season_id`, `bid_increments`, `max_squad_size`, `secured_enabled`, `secured_duration_seconds`, `price_countup_seconds`, `bid_update_ms`, `catchup_window_seconds` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `auction_queue` | Ordered queue of players waiting to come to the live auction stage | `id`, `season_id`, `sport`, `player_id`, `position`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `auction_bids` | Individual bid events placed during live bidding on a player | `id`, `season_id`, `player_id`, `team_id`, `amount`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `auction_sales` | Completed auction sales records (including reversal tracking) | `id`, `season_id`, `player_id`, `team_id`, `price`, `undone_at`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `credits_people` | People displayed in the About page Credits section and projector Credits scene | `id`, `name`, `role`, `description`, `photo_url`, `kind` (`core` or `contributor`), `sort_order`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `handbook_settings` | Single-row (`id = 1`) configuration holding the Handbook access code | `id`, `access_code`, `updated_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `handbooks` | Metadata for uploaded Handbook PDFs | `id`, `title`, `file_path`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `rules_documents` | Metadata for uploaded Auction Rules PDFs | `id`, `title`, `file_path`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `owner_announcements` | Season-scoped announcements pushed by admins to the Owner Panel ticker strip | `id`, `season_id`, `message`, `is_active`, `created_at` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `registration_settings` | Configuration for public athlete self-registration | Read/written via `src/lib/data/registrations.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `athlete_registrations` | Pending/approved/rejected public athlete self-registrations | Managed via `src/lib/data/registrations.ts` and registration RPCs | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `reel_settings` | Configuration for public tournament reels and submissions | Read/written via `src/lib/data/reels.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
-| `reel_submissions` | Submitted tournament reel entries for gallery/moderation | Read/written via `src/lib/data/reels.ts` | See supabase/LIVE_SCHEMA_SNAPSHOT.md |
+### 7.1 Base Tables (26 tables)
 
-Note on unused table: `owner_shortlist` is no longer queried anywhere in `src/` after the Shortlist section was removed from the Owner Panel.
+| Table | Purpose | Exact Columns (from `LIVE_SCHEMA_SNAPSHOT.md`) |
+| --- | --- | --- |
+| `seasons` | Tournament seasons. | `id`, `name`, `is_active`, `created_at`, `start_date`, `end_date`, `description`, `is_rehearsal` (default `false`) |
+| `sports` | Sports offered in the tournament and their ordered playing roles. | `id`, `name`, `roles` (text array) |
+| `athletes` | Master athlete directory shared across seasons. | `id`, `athlete_code` (integer sequence), `name`, `photo_url`, `photo_thumb_url`, `roll_no`, `notes`, `created_at`, `academic_year` |
+| `players` | Season-specific auction entries linking an athlete to a sport, role, base points, auction status, and winning team. | `id`, `season_id`, `name`, `sport`, `playing_role`, `year_batch`, `roll_no`, `photo_url`, `base_points` (default `100`), `status` (default `'available'`), `team_id`, `purchase_price`, `notes`, `created_at`, `academic_year`, `photo_thumb_url`, `player_code`, `athlete_id` |
+| `teams` | Franchises registered for a season and sport, including purse and optional owner account link. | `id`, `season_id`, `sport`, `name`, `short_code`, `color`, `logo_url`, `owner_display_name`, `owner_user_id`, `starting_purse` (default `1000`), `current_purse` (default `1000`), `created_at`, `owner_photo_url` |
+| `projector_state` | Single live stage and projector control row per season. | `season_id`, `mode` (default `'idle'`), `player_id`, `team_id`, `updated_at`, `current_bid`, `sale_event_id`, `sale_player_id`, `sale_team_id`, `sale_price`, `sale_at`, `auto_sport`, `auto_filter` (default `'all'`), `auto_interval_seconds` (default `8`), `auto_started_at`, `broadcast_message`, `confetti_at` |
+| `auction_settings` | Per-season auction rules, UI increments, and projector secured-animation timings. | `season_id`, `bid_increments` (default `{5,10,25}`), `max_squad_size` (nullable integer), `updated_at`, `secured_enabled` (default `true`), `secured_duration_seconds` (default `5.6`), `price_countup_seconds` (default `1.8`), `bid_update_ms` (default `600`), `catchup_window_seconds` (default `15`) |
+| `auction_queue` | Ordered queue of upcoming players per season and sport. | `id`, `season_id`, `sport`, `player_id`, `sort_order`, `added_at` |
+| `auction_bids` | Every bid placed on stage, with voiding support when cleared or re-staged. | `id`, `season_id`, `player_id`, `team_id`, `amount`, `voided`, `created_by`, `created_at` |
+| `auction_sales` | Completed sales ledger supporting one-click reversal of the latest sale. | `id`, `season_id`, `player_id`, `team_id`, `price`, `sold_by`, `created_at`, `reversed_at` |
+| `purse_transactions` | Audit ledger of every purse change (`initial`, `add`, `deduct`, `set`, `purchase`, `refund`). | `id`, `season_id`, `team_id`, `type`, `amount`, `balance_after`, `reason`, `created_at`, `created_by` |
+| `profiles` | Maps Supabase Auth users to their Fieldr role (`admin`, `projector`, `owner`). | `id`, `role`, `created_at` |
+| `owner_announcements` | Organiser announcements sent to team owners for a season. | `id`, `season_id`, `message`, `is_active`, `created_by`, `created_at` |
+| `owner_shortlist` | Per-owner player shortlist table present in the database (not referenced by any front-end code). | `id`, `owner_user_id`, `season_id`, `player_id`, `note`, `created_at`, `updated_at` |
+| `registrations` | Athlete self-registration submissions awaiting review or already approved/rejected. | `id`, `season_id`, `full_name`, `roll_no`, `roll_no_norm`, `academic_year`, `sport_entries` (jsonb), `consent_given`, `pending_photo_path`, `pending_thumb_path`, `photo_uploaded`, `status` (default `'pending'`), `rejection_reason`, `approved_athlete_id`, `reviewed_at`, `reviewed_by`, `created_at` |
+| `registration_settings` | Singleton controlling self-registration open/close toggle, schedule window, organiser code, accepted sports, default base points, and copy. | `id`, `is_open`, `opens_at`, `closes_at`, `registration_code`, `accepted_sports`, `default_base_points` (default `100`), `instructions_md`, `confirmation_message`, `updated_at` |
+| `registration_attempts` | Rate-limiting log of self-registration attempts by normalised roll number. | `id`, `roll_no_norm`, `attempted_at` |
+| `player_code_counters` | Per-season counter table used to allocate sequential `player_code` values. | `season_id`, `last_value` |
+| `reel_settings` | Singleton (`id = 1`) storing reel competition visibility, open window, rules markdown, prizes, judging criteria, FAQs, allowed URL hosts, limits, and gallery toggle. | `id`, `is_visible`, `is_open`, `opens_at`, `closes_at`, `title`, `tagline`, `theme`, `description_md`, `rules_md`, `eligibility_md`, `instructions_md`, `prizes`, `criteria`, `key_dates`, `faqs`, `contact_text`, `confirmation_message`, `closed_message`, `consent_text`, `categories`, `allowed_hosts`, `max_per_roll`, `max_team_size`, `show_gallery`, `updated_at` |
+| `reel_submissions` | Submitted reel competition entries and admin moderation status. | `id`, `full_name`, `roll_no`, `academic_year`, `whatsapp`, `participation`, `team_name`, `team_members`, `reel_title`, `reel_url`, `category`, `description`, `music_credit`, `consent_original`, `consent_rules`, `consent_share`, `status` (default `'pending'`), `admin_note`, `created_at`, `reviewed_at` |
+| `rules_documents` | Metadata for published rules PDFs stored in the `rules` bucket. | `id`, `title`, `file_path`, `created_at` |
+| `handbooks` | Metadata for uploaded handbook PDFs stored in the `handbooks` bucket. | `id`, `title`, `file_path`, `created_at` |
+| `handbook_settings` | Singleton (`id = 1`) storing the shared access code required to unlock `/handbook`. | `id`, `access_code` |
+| `credits_people` | People displayed on the projector Credits scene (`core` capped at 5 by `credits_limit_core`, plus `contributor`). | `id`, `kind`, `name`, `role`, `description`, `photo_url`, `sort_order`, `created_at` |
+| `carousel_items` | Scrolling ticker messages shown on the public homepage. | `id`, `text`, `sort_order`, `active`, `season_id`, `created_at` |
+| `site_settings` | Key-value JSON settings for display, content pages, projector idle style, and `/holo` effects. | `key`, `value`, `updated_at` |
 
-Note on `projector_state` constraints: Frontend code (`PROJECTOR_MODES` in `src/lib/constants.ts`) writes these 11 mode strings to `projector_state.mode`: `idle`, `summary`, `credits`, `teams`, `player`, `roster`, `player_auto`, `roster_auto`, `auction`, `sold`, and `unsold`. Because `supabase/*.sql` is not in the repository, database-level CHECK constraints on `projector_state` (including `'credits'` in the mode check, `auto_interval_seconds` bounds, or `broadcast_message` length checks) are **Not found in code** (live Supabase database only).
+### 7.2 Public Views (4 views)
 
-### Views
+These 4 read-only views expose public-safe fields without private columns such as athlete roll numbers, team purses, or owner auth IDs. Their underlying SQL `CREATE VIEW` definitions are not exported in `LIVE_SCHEMA_SNAPSHOT.md` (`"Not found in code"`).
 
-| View | Purpose | Verified Columns Used in Code | Notes |
-|---|---|---|---|
-| `public_players` | Safe public projection of seasonal players (hides private roll numbers and internal notes) | `id`, `player_code`, `athlete_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `sport`, `playing_role`, `season_id`, `athlete_id`, `status`, `team_id`, `base_points` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
-| `public_teams` | Safe public projection of franchise teams (hides private purse balances) | `id`, `season_id`, `name`, `short_code`, `sport`, `color`, `logo_url`, `owner_display_name`, `owner_photo_url` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
-| `public_squads` | Public view joining drafted players with their franchise team details | `player_id`, `season_id`, `sport`, `player_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `playing_role`, `purchase_price`, `team_id`, `team_name`, `team_short_code`, `team_color`, `team_logo_url` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
-| `public_results` | Public auction ledger consumed by `resultsPoller` for `/results`, `AuctionTicker`, and `SummaryScene` | `player_id`, `season_id`, `athlete_code`, `name`, `photo_thumb_url`, `sport`, `playing_role`, `academic_year`, `base_points`, `status`, `purchase_price`, `sold_at`, `team_id`, `team_name`, `team_short_code`, `team_color` | See supabase/LIVE_SCHEMA_SNAPSHOT.md (views are not included there) |
+| View | Columns Exposed (from `LIVE_SCHEMA_SNAPSHOT.md`) | Used By |
+| --- | --- | --- |
+| `public_players` | `id`, `player_code`, `athlete_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `sport`, `playing_role`, `season_id`, `athlete_id` | Rosters, player profiles, home athlete deck, projector player lookup |
+| `public_teams` | `id`, `season_id`, `sport`, `name`, `short_code`, `color`, `logo_url`, `owner_display_name`, `created_at`, `owner_photo_url` | Public teams directory and franchise pages (hides purse balances and `owner_user_id`) |
+| `public_squads` | `player_id`, `season_id`, `sport`, `player_code`, `name`, `photo_thumb_url`, `photo_url`, `academic_year`, `playing_role`, `purchase_price`, `team_id`, `team_name`, `team_short_code`, `team_color`, `team_logo_url` | Public squad rosters and team share cards |
+| `public_results` | `season_id`, `season_name`, `player_id`, `athlete_code`, `name`, `photo_thumb_url`, `sport`, `playing_role`, `base_points`, `status`, `team_name`, `team_color`, `sale_price`, `sold_at` | Live public results page (`/results`) |
 
-### Database Functions (RPCs)
+### 7.3 SQL Functions / RPCs (51 functions in `LIVE_SCHEMA_SNAPSHOT.md`)
 
-Server-side function bodies for the RPCs are in `supabase/LIVE_SCHEMA_SNAPSHOT.md` (section 3); exact access grants are **Not found in code**; their purposes below are verified from how the frontend (and GitHub Actions) invoke them.
+| Group | Exact Function Names | Purpose |
+| --- | --- | --- |
+| Live auction (6) | `auction_bring_to_stage`, `auction_place_bid`, `auction_clear_bid`, `auction_secure`, `auction_mark_unsold`, `auction_undo_last_sale` | Atomic, row-locked stage, bidding, sale, unsold, and undo operations (detailed in Section 10). |
+| Auction queue (5) | `queue_add_player`, `queue_add_by_codes`, `queue_remove`, `queue_clear`, `queue_move` | Manage per-sport auction queues in `auction_queue`. |
+| Projector controls (2) | `set_broadcast_message`, `trigger_confetti` | Update `projector_state.broadcast_message` or update `projector_state.confetti_at` to trigger confetti on the projector. |
+| Purses & player unassignment (3) | `execute_purse_transaction`, `reset_all_purses`, `unassign_player_from_team` | Atomic purse add/deduct/set, global purse reset, and manual player unassignment with optional refund. (Note: `assign_player_to_team` is called by `src/lib/data/players.ts` but is absent from `LIVE_SCHEMA_SNAPSHOT.md`.) |
+| Seasons & sports (4) | `rename_season`, `delete_season`, `restore_season_backup`, `rename_sport_role` | Safe season rename, cascade delete, non-destructive JSON backup restore into a new inactive season, and role rename across `sports` and `players`. |
+| Self-registration (10) | `get_public_registration_config`, `submit_athlete_registration`, `attach_registration_photo`, `can_upload_registration_pending_object`, `get_pending_registrations_count`, `list_admin_registrations`, `approve_athlete_registration`, `reject_athlete_registration`, `clear_registration_history`, `purge_registrations` | Complete self-registration lifecycle, storage upload authorization check, admin review, and cleanup. Rehearsal seasons (`is_rehearsal = true`) are excluded from self-registration. |
+| Owner portal & accounts (4) | `owner_team_overview`, `admin_list_accounts`, `admin_list_admin_sessions`, `admin_delete_account` | Live franchise purse/roster overview for owners, account listing, active admin session listing, and owner-only account deletion. |
+| Reels, handbooks & public polling (5) | `submit_reel_entry`, `get_public_reel_gallery`, `handbook_list`, `get_public_results_version`, `keepalive` | Reel submission and public gallery, access-code verified handbook lookup, lightweight results change version check (excluding rehearsal seasons), and database keepalive ping. |
+| Activity log & auth helpers (5) | `admin_activity_log`, `is_admin`, `handbook_is_admin`, `is_authenticated`, `is_owner_in_season` | Live season activity feed unioning `auction_bids`, `auction_sales`, and `purse_transactions` (up to 1,000 rows per call), plus role/auth helper predicates used by RLS and RPCs. |
+| Trigger & maintenance functions (7) | `aq_cleanup`, `credits_limit_core`, `prevent_athlete_code_update`, `set_player_code`, `sync_athlete_name_to_players`, `sync_player_name`, `sync_year_batch` | Automatic database invariants (removing sold/unsold players from `auction_queue` via `aq_cleanup`, capping `credits_people` `kind = 'core'` rows at 5 via `credits_limit_core`, preventing `athlete_code` mutation, assigning `player_code`, and syncing athlete names and year batches). Note: exact table trigger attachments are not listed in `LIVE_SCHEMA_SNAPSHOT.md`. |
 
-| RPC Name | What It Does | Caller (Verified in Code) |
-|---|---|---|
-| `execute_purse_transaction` | Atomically adds, deducts, or sets a team's purse and inserts a ledger entry | Admin (`purses.ts`) |
-| `assign_player_to_team` | Assigns a player to a team, marks sold, optionally deducts purse and logs purchase | Admin (`players.ts`) |
-| `unassign_player_from_team` | Releases a player back to available pool and optionally refunds purchase price | Admin (`players.ts`) |
-| `reset_all_purses` | Resets starting and current purse for all teams in a season and logs initial rows | Admin (`purses.ts`) |
-| `queue_add_player` | Appends a single player to the sport's auction queue | Admin (`auction.ts`) |
-| `queue_add_by_codes` | Adds multiple players by 4-digit codes and returns added/not-found/already-queued/not-available breakdown | Admin (`auction.ts`) |
-| `queue_remove` | Removes one entry from the auction queue | Admin (`auction.ts`) |
-| `queue_clear` | Clears all queued players for a sport in the season | Admin (`auction.ts`) |
-| `queue_move` | Moves a queue item up or down | Admin (`auction.ts`) |
-| `auction_bring_to_stage` | Places a player onto the live auction stage and updates `projector_state` to `auction` | Admin (`auction.ts`) |
-| `auction_place_bid` | Records a new leading team and bid amount on stage, enforcing purse/squad rules and writing to `auction_bids` | Admin (`auction.ts`) |
-| `auction_clear_bid` | Clears the current bid and leading team for the staged player | Admin (`auction.ts`) |
-| `auction_secure` | Finalizes a sale: deducts team purse, marks player sold, records `auction_sales` and `purse_transactions`, switches projector to `sold` with `sale_event_id` | Admin (`auction.ts`) |
-| `auction_mark_unsold` | Marks staged player unsold, clears bids, and switches projector to `unsold` | Admin (`auction.ts`) |
-| `auction_undo_last_sale` | Reverses the most recent sale in the season, refunds team purse, and restores player status | Admin (`auction.ts`) |
-| `set_broadcast_message` | Sets or clears the idle-screen announcement text on `projector_state` | Admin (`projector.ts`) |
-| `trigger_confetti` | Stamps `confetti_at` on `projector_state` to fire confetti on connected projectors | Admin (`projector.ts`) |
-| `rename_season` | Renames a season (1 to 60 characters) | Admin (`seasons.ts`) |
-| `delete_season` | Deletes a non-active season and cascades its season-scoped rows while preserving `athletes` | Admin (`seasons.ts`) |
-| `restore_season_backup` | Restores a season backup payload | Admin (`seasons.ts`) |
-| `rename_sport_role` | Renames a playing role in `sports` and updates existing player entries, returning count updated | Admin (`teams.ts`) |
-| `admin_activity_log` | Returns paginated unified activity rows (bids, sales, reversals, purse adjustments) for a season | Admin (`logs.ts`) |
-| `admin_list_accounts` | Lists registered user accounts and roles for the Admin Accounts screen | Admin (`AdminAccounts.tsx`) |
-| `admin_list_admin_sessions` | Lists active admin sessions (including session IDs used to mark "This device") | Admin (`AdminAccounts.tsx`) |
-| `admin_delete_account` | Deletes a non-self user account | Admin (`AdminAccounts.tsx`) |
-| `owner_team_overview` | Returns the signed-in owner's linked team, remaining purse, total spent, and purchased players | Authenticated Owner (`SeasonTeamDetailPage.tsx`) |
-| `get_public_results_version` | Returns a lightweight version token for the active season's `public_results` data | Public / Projector (`resultsPoller.ts`) |
-| `handbook_list` | Validates the submitted access code (`p_code`) and returns matching handbook PDF records if valid | Public (`HandbookPage.tsx`) |
-| `get_public_registration_config` | Loads public self-registration availability and active season configuration | Public (`registrations.ts`) |
-| `submit_athlete_registration` | Submits a public athlete self-registration entry | Public (`registrations.ts`) |
-| `attach_registration_photo` | Attaches an uploaded pending photo path to a submitted registration | Public (`registrations.ts`) |
-| `list_admin_registrations` | Lists self-registrations for admin review | Admin (`registrations.ts`) |
-| `get_pending_registrations_count` | Returns pending self-registration badge count | Admin (`registrations.ts`) |
-| `approve_athlete_registration` | Approves a pending registration and enrolls the athlete | Admin (`registrations.ts`) |
-| `reject_athlete_registration` | Rejects a pending registration | Admin (`registrations.ts`) |
-| `clear_registration_history` | Clears processed registration history | Admin (`registrations.ts`) |
-| `purge_registrations` | Purges registration entries | Admin (`registrations.ts`) |
-| `get_public_reel_gallery` | Returns approved public reels for `/reels` | Public (`reels.ts`) |
-| `submit_reel_entry` | Submits a public reel entry from `/reels/submit` | Public (`reels.ts`) |
-| `keepalive` | Lightweight database ping invoked by GitHub Actions every 2 days | Public anon key (`.github/workflows/keepalive.yml`) |
+### 7.4 Storage Buckets
 
-### Storage Buckets
+| Bucket Name | Access Level | Used For | Client-Side Validation & Compression |
+| --- | --- | --- | --- |
+| `fieldr-assets` | Public read, admin write | Approved athlete photos (`players/originals/v2-...`, `players/thumbnails/v2-...`), team logos (`team-logos/`), owner photos (`team-owners/`). | Originals up to 1600px long side (recompressed at 0.86 quality if over 500 KB, max upload 5 MB, JPEG/PNG/WebP); thumbnails 240px width at 0.8 quality; `cacheControl: '31536000'`. Team logos resized to 400px, owner photos to 600px (0.85 JPEG). |
+| `registration-pending` | Private (signed URLs for admin review) | Temporary athlete self-registration portraits and thumbnails before approval. | Client enforces portrait orientation (`width <= height`), min 200x250, max input 20 MB, centre-cropped to 1000x1250 (4:5), JPEG `<= 400 KB`, plus 240px thumbnail. SQL `attach_registration_photo` verifies `image/jpeg` and `<= 614400` bytes (600 KB) within 1 hour. |
+| `credits` | Public read, admin write | Organiser and contributor photos for the projector Credits scene. | `core` photos resized to 900px, `contributor` photos to 400px (0.85 JPEG). |
+| `rules` | Public read, admin write | Tournament rules PDFs shown on `/rules`. | Client checks PDF MIME/extension and `MAX_PDF_BYTES` (20 MB). |
+| `handbooks` | Public URL after access-code verification, admin write | Organiser and team owner handbook PDFs unlocked on `/handbook`. | Client checks PDF MIME/extension and `MAX_PDF_BYTES` (20 MB). |
 
-| Bucket Name | Stored Files | Used By | Server-Side Bucket Policies |
-|---|---|---|---|
-| `fieldr-assets` | Athlete full photos, athlete thumbnails, team logos, and owner photos | `src/lib/data/storage.ts`, `AdminAthletes`, `AdminTeams` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 (public URLs are generated via `getPublicUrl`) |
-| `credits` | Portrait photos for Credits people (JPG/PNG/WebP up to 5 MB) | `src/lib/data/credits.ts`, `CreditsSetupCard`, `CreditsSection`, `CreditsScene` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
-| `handbooks` | Uploaded Handbook PDFs (up to 20 MB) | `HandbookSetupCard`, `HandbookPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 (public URLs used after code gate) |
-| `rules` | Uploaded Auction Rules PDFs (up to 20 MB) | `src/lib/data/rules.ts`, `RulesSetupCard`, `RulesPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
-| `registration-pending` | Temporary athlete photos uploaded during public self-registration | `src/lib/data/registrations.ts`, `RegisterPage` | See supabase/LIVE_SCHEMA_SNAPSHOT.md, section 2 |
-
-### Security Rules in Plain Words
-Based on frontend access patterns (exact live RLS policies are listed in `supabase/LIVE_SCHEMA_SNAPSHOT.md`, section 2):
-- **Public visitors** read public views (`public_players`, `public_teams`, `public_squads`, `public_results`), active seasons, sports, ticker items, site settings, credits, rules documents, and public registration/reel RPCs. They do not read raw private purse balances, roll numbers, admin logs, or raw `handbook_settings` access codes.
-- **Handbook access** is gated behind the `handbook_list` RPC so the access code is checked on the server rather than downloaded to the browser.
-- **Owners** view their own franchise's confidential finances through `owner_team_overview`, scoped to the logged-in user on the server, and read active season rows from `owner_announcements`.
-- **Projector accounts** read live season state (`projector_state`, `teams`, `players`, `auction_settings`, `credits_people`, `site_settings`) and receive private `projector_image_<seasonId>` broadcasts, without admin write access.
-- **Admins** hold full read/write permissions across operational tables and administrative RPCs.
+Server-side Supabase bucket file-size limits and MIME restrictions (outside `attach_registration_photo`) are configured in the Supabase dashboard and are `"Not found in code"`.
 
 ---
 
 ## 8. Supabase Edge Functions
 
-Fieldr invokes **one** Supabase Edge Function from the frontend: **`manage-owner`** (called in `src/lib/data/teams.ts` via `supabase.functions.invoke('manage-owner', ...)`).
+| Function Name | Called From | Purpose |
+| --- | --- | --- |
+| `manage-owner` | `src/lib/data/teams.ts` (`manageOwnerLogin`) used by `AdminTeams.tsx` | Manages team owner auth accounts for a franchise with three actions: `status` (check if an owner login exists), `set` (create or update an owner login ID and password and link `teams.owner_user_id`), and `remove` (unlink/remove the owner login). |
 
-> **Important:** The source code of `manage-owner` (and any other deployed Edge Functions, if any exist) lives only in Supabase and is **Not found in code** in this repository.
-
-### `manage-owner` Client Contract (Verified from Frontend)
-Called exclusively by admins from the Teams page Owner Login modal.
-
-| Action | Inputs Sent | Output Consumed by Frontend | Purpose |
-|---|---|---|---|
-| `status` | `action: 'status'`, `team_id` | `{ has_owner: boolean, login_id?: string }` | Checks whether a franchise already has an owner account and displays its Login ID |
-| `set` | `action: 'set'`, `team_id`, `login_id`, `password` | `{ ok, login_id }` or `{ error }` | Creates a new owner account for the team or resets the existing owner's Login ID and password |
-| `remove` | `action: 'remove'`, `team_id` | `{ ok }` or `{ error }` | Removes the owner login associated with that team |
-
-Frontend validation before calling `set`:
-- **Login ID:** 3 to 30 characters, lowercase letters, digits, dots, underscores, or hyphens (`a-z`, `0-9`, `.`, `_`, `-`).
-- **Password:** Minimum 8 characters. Never shown again after saving.
+The server-side TypeScript/Deno source code for `manage-owner` is not stored in this repository (`"Not found in code"`).
 
 ---
 
 ## 9. Admin Features, Page by Page
 
-The Admin Command Center (`/admin`) uses a frosted collapsible desktop sidebar (`264px` expanded, `72px` collapsed, persisted in `localStorage`) and a sticky top bar + horizontal tab strip + slide-in drawer on mobile. Across all admin tabs, a floating **Confetti** button in the top-right triggers confetti on connected projectors with a 4-second cooldown bar. The sidebar also provides a **Season Switcher**, **Appearance** toggle (System / Light / Dark), **Sign Out**, and **Launch Projector** (opens `/projector` in a new tab).
+The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with four sections (`Dashboard`, `LIVE`: `Auction` & `Projector`, `DATA`: `Athletes`, `Teams`, `Seasons`, `SYSTEM`: `Logs`, `Accounts`, `Setup`), plus an active season switcher, online-admins presence indicator, Appearance switcher (System / Light / Dark), Sign out, Launch Projector link, and a floating top-right **Confetti** button (`AdminLayout.tsx`, 4-second cooldown, triggers `trigger_confetti`).
 
-### 1. Dashboard (`AdminDashboard.tsx`)
-- Displays the active season title and a quick **Switch Projector Scene** button.
-- Four summary stat cards: Registered Teams, Player Pool (with drafted vs available breakdown), Total Active Purse, and Purse Transactions count.
-- **Owner Announcements card:** Lets admins publish short notices (up to **200 characters**) into `owner_announcements` for the active season, lists the 5 most recent rows, lets admins hide active rows (`is_active: false`), and makes every row dismissable from the admin list via an `X` button (`aria-label="Dismiss from list"`):
-  - Dismissing removes an item from this browser's admin list only (it does not delete rows from the database).
-  - Clicking `X` on a `Hidden` row dismisses it immediately; clicking `X` on an `Active` row shows an inline confirmation ("This is still visible to owners. Hide it and remove from list?") with Cancel or Hide & remove. A `"Clear hidden"` shortcut dismisses all visible hidden rows at once.
-  - Dismissed IDs are persisted per season in `localStorage` under **`fieldr_admin_dismissed_announcements_<seasonId>`** (JSON array, deduplicated, capped to the last 100 IDs, wrapped in `try/catch`).
-- Quick Action shortcuts: Register New Player, Create New Franchise Team, Reset Starting Purses, and Broadcast Player Spotlight.
-- Recent Purse Activity table displaying the latest 6 transactions.
-
-### 2. Auction Room (`AdminAuction.tsx`)
-- Sport tabs (Cricket, Futsal, Volleyball) showing combined available + unsold player counts; auto-switches when a player is staged.
-- **Left stage column:** Live status indicator (`IDLE`, `LIVE`, `SOLD`, `UNSOLD`), staged player card (code, photo, role, base points, academic year), live bid price readout, quick increment buttons (from `auction_settings.bid_increments`), franchise team bidding tiles (showing remaining purse and squad count, automatically disabled if purse is too low or squad is full), and stage actions (**Secure**, **Mark unsold**, **Clear bid**, **Back to idle**).
-- **Below stage:** Live **Bid History** for the staged player (newest first with `TOP` badge) and **Recent Sales** (last 10 sales, with **Undo last sale** confirmation button on the newest sale).
-- **Right sticky rail:** Switchable between **Queue** (search-and-add single player, bulk add by comma-separated 4-digit codes with detailed summary, reorder up/down, remove, clear, and bring to stage) and **Sold** (searchable list of drafted players with winning team and price).
-
-### 3. Projector Command Studio (`AdminProjectorControl.tsx`)
-- Shows an **Auction Stage Guard** warning banner and confirmation prompt whenever an operator attempts to switch scenes while a player is live in `auction`, `sold`, or `unsold` mode.
-- **Idle Screen module:** Switches projector to `idle`, selects the Idle Style (`Classic strip` vs `Dot Board`, saved in `site_settings.projector_idle_style`), toggles the bottom Auction Ticker bar on live auction scenes (`projector_idle_style.ticker`), and controls the **Broadcast Announcement** message (max 200 characters, Announce or Clear; notes that longer messages scroll vertically on the Dot Board).
-- **Ephemeral Image Broadcast module (Idle mode only):** Sends a full-screen announcement image with optional caption (max 80 chars) and duration (`10s`, `20s`, `30s`, `60s`, or `Until cleared`) plus a Clear button. Automatically uses the same-browser **Local route** (`BroadcastChannel`) when `/projector` is open in the same browser, or falls back to the **Cloud route** (Supabase Realtime Broadcast with client-side compression) for a projector on another device.
-- **Summary Board module:** Switches projector to `summary` (`SummaryScene`) and configures per-slide hold time (`summarySeconds`, 4–20 seconds, default 7s, stored in `projector_idle_style`).
-- **Credits module:** Switches projector to `credits` (`CreditsScene`) to play the vertical credits roll and settle on the static final credits list, or returns to Idle.
-- **Teams & Purses module:** Picks sport, toggles **Auto slideshow** (`roster_auto`) vs **Single team** (`roster`), selects transition style (`fade`, `slide`, `zoom` saved in `localStorage`), sets interval (3–120 seconds, default 8s, with quick chips 5/8/10/15s), or selects a specific team; includes a Stop button returning to idle.
-- **Player Spotlight module:** Picks sport, toggles **Auto slideshow** (`player_auto`) vs **Single player** (`player`), selects transition style (`fade`, `slide`, `zoom`), looks up a single player by numeric code (up to 6 digits, 300 ms debounced search), or filters auto slideshow by status (`All`, `Available`, `Sold`, `Unsold`) with interval controls and Stop button.
-
-### 4. Athletes (`AdminAthletes.tsx` + `AdminPlayers.tsx` + `BulkRegisterPanel.tsx`)
-The Athletes navigation tab renders two stacked panels on one screen:
-- **Universal Athletes Directory:** 15-per-page server pagination, 300 ms debounced search by name, 4-digit code, or roll number, realtime updates, create/edit athlete modal (auto-assigned code, photo upload generating full image + 400px thumbnail, notes), career history viewer, and delete protection (blocks deleting an athlete who has seasonal sport entries).
-- **Seasonal Registered Players:** 15-per-page pagination filtered by Sport, Role, Status, and Search. Includes a single-athlete registration drawer (default base points: `100` PTS), a **Bulk Register** drawer (filter by academic year chips, Select All, per-athlete role overrides), a manual Assign/Unassign franchise modal (with optional price and purse refund toggle), and formula-safe CSV export.
-
-### 5. Teams (`AdminTeams.tsx` + `AdminPurses.tsx`)
-The Teams navigation tab renders two stacked panels:
-- **Franchise Teams:** Grouped by sport. Create/edit team (name, 1–3 character uppercase short code, sport, hex color, starting purse default `1000` PTS, owner display name, owner photo resized to 600px, team logo resized to 400px, with automatic cleanup of replaced images). Supports CSV bulk team import with validation preview and downloadable sample template. Includes the **Owner Login** modal (key icon) to create, reset, or remove each team's owner credentials via `manage-owner`.
-- **Purses & Balances:** Lists every team's starting purse, current purse, and spend. Per-team actions: **Add**, **Deduct**, **Set** (with optional note), and **History** modal. Top-level **Reset All Purses** button resets all teams in the active season to a chosen uniform amount (default `1000` PTS).
-
-### 6. Seasons (`AdminSeasons.tsx`)
-- Lists all seasons with active badge and date range.
-- **Create Season:** Name, optional start/end dates (validates end date is on or after start date), and description.
-- **Set as Active:** Deactivates the previous season and activates the selected season, invalidating public caches.
-- **Rename Season:** 1 to 60 characters via `rename_season`.
-- **Delete Season:** Disabled for the active season or if only one season exists. Shows a cascade preview count (teams, player entries, purse transactions, carousel items), requires typing the exact season name to confirm, preserves all universal `athletes`, and calls `delete_season`.
-
-### 7. Logs (`AdminLogs.tsx` — also at `/admin/logs`)
-- Unified audit trail powered by `admin_activity_log` RPC, fetched in 1,000-row pages (`Load more`).
-- Filter pills: `All`, `Bids`, `Sales`, `Reversals`, `Purse`.
-- Additional filters by Team dropdown and Player name search, plus Refresh and CSV export (`fieldr-activity-log-<season>-<date>.csv`).
-
-### 8. Accounts (`AdminAccounts.tsx`)
-- **Registered Accounts card:** Lists accounts and roles via `admin_list_accounts`, with a delete button (`admin_delete_account`) and confirmation dialog.
-- **Admin Sessions card:** Lists active admin sessions via `admin_list_admin_sessions`. Decodes the current Supabase access token's `session_id` claim to sort the current device first and badge it with a sage **"This device"** pill. Includes a **"Sign out other sessions"** button (enabled when more than one session is active) that opens a frosted confirmation dialog and calls `supabase.auth.signOut({ scope: 'others' })`.
-
-### 9. System Setup (`AdminSetup.tsx`)
-Organized into six top-level tabs (`Display`, `Registration`, `Content`, `Reels`, `Documents`, `Sports`):
-
-#### Tab 1: Display
-Inside Display, a secondary horizontal tab bar (`role="tablist"`) organizes settings into **four groups** synced to the URL via **`?group=`** (`homepage`, `auction`, `effects`, `media`; defaults to `homepage`, updated with `replace: true`, supports ArrowLeft/ArrowRight/Home/End keyboard navigation). Group panels stay mounted via the `hidden` attribute so unsaved edits are preserved when switching groups.
-
-Each group tab displays a small emerald **unsaved-change dot** (`bg-accent-bright`, with screen-reader `"Unsaved changes"` text) driven by `displayGroupDirty`:
-- **`Homepage` (`?group=homepage`):**
-  - **Homepage Ticker Strip:** Add, edit (max 80 characters), reorder up/down, toggle Active/Inactive (at least one active item required), or delete `carousel_items`, plus **Ticker speed** (`site_settings.ticker_speed`, range `1`–`10`, default `5`, live marquee preview).
-  - **Site icon (`site_settings.primary_icon`):** Chooses between `classic`, `floodlights`, and `flames`.
-  - Unsaved-change dot activates when ticker speed or primary icon has unsaved edits (`isTickerSpeedDirty || isPrimaryIconDirty`).
-- **`Auction room` (`?group=auction`):**
-  - **Auction Display and Rules** (stored per season in `auction_settings`, with live "Preview secured animation" overlay and "Reset to defaults"):
-
-| Setting | Database Field | Range / Allowed Values | Unit | Default |
-|---|---|---|---|---|
-| Secured animation | `secured_enabled` | On / Off (`true` / `false`) | Boolean | `On` (`true`) |
-| Secured sequence length | `secured_duration_seconds` | `2` to `15` (step `0.1`) | Seconds | `5.6` s |
-| Price count-up | `price_countup_seconds` | `0.3` to `6` (step `0.1`, must be <= sequence length) | Seconds | `1.8` s |
-| Bid update animation | `bid_update_ms` | `100` to `2000` (step `50`) | Milliseconds | `600` ms |
-| Catch-up window after refresh | `catchup_window_seconds` | `0` to `120` (step `1`) | Seconds | `15` s |
-| Bid increments | `bid_increments` | Positive numbers, at least 1 value | Points (PTS) | `[5, 10, 25]` |
-| Maximum squad size | `max_squad_size` | `null` ("No limit") or integer >= `1` | Players | `null` (No limit) |
-
-  - Unsaved-change dot activates when the auction settings form has unsaved edits (`isAuctionFormDirty`).
-- **`Effects` (`?group=effects`):**
-  - **Confetti Fall Speed** (`site_settings.confetti_fall_speed`): Range `1` to `10` (step `1`, default `5`) with a "Test on projector" button (4-second cooldown).
-  - **Holo Glitter (`AdminHoloGlitterCard`, `site_settings.holo_glitter`)** and **Holo Pulsate (`AdminHoloPulsateCard`, `site_settings.holo_pulsate`)** cards.
-  - Unsaved-change dot activates for Confetti Fall Speed (`isConfettiSpeedDirty`). Note: the two Holo cards manage their own internal save state and are not wired into `displayGroupDirty.effects`.
-- **`Media` (`?group=media`):**
-  - **Photo Optimizer (`PhotoOptimizerCard`, lazy-loaded):** Batch image optimization tool for stored photos. Unsaved-change dot is always `false`.
-
-#### Tab 2: Registration
-- Controls public athlete self-registration (`registration_settings`) and reviews/approves/rejects pending submissions (`athlete_registrations`).
-
-#### Tab 3: Content
-- **Public Pages Editor:** Edits `help_page` and `about_page` in `site_settings` (page title, Markdown body, and live formatted preview).
-- **Credits (`CreditsSetupCard.tsx`):** Manages `credits_people` in two sections: **Main people** (`kind: 'core'`, maximum 5, optional description up to 400 characters) and **Contributors** (`kind: 'contributor'`, unlimited, no description). Name max 80 characters (required), Role max 80 characters (optional), photo JPG/PNG/WebP max 5 MB, reorder up/down, delete with confirmation.
-
-#### Tab 4: Reels
-- Manages tournament reels settings (`reel_settings`) and moderates public submissions (`reel_submissions`).
-
-#### Tab 5: Documents
-- **Handbook (`HandbookSetupCard.tsx`):** Sets or generates (`FLDR-XXXX-XXXX`) the access code stored in `handbook_settings`. Leaving the code empty locks `/handbook` for everyone. Uploads PDFs up to 20 MB to `handbooks`, with Open and Delete actions.
-- **Auction Rules (`RulesSetupCard.tsx`):** Uploads PDFs up to 20 MB to `rules` / `rules_documents`, with Open and Delete actions.
-
-#### Tab 6: Sports
-- **Sports and Roles:** Select a sport, add a new role, rename an existing role (calls `rename_sport_role` to update matching players and reports how many records changed), reorder roles up/down, or delete a role (blocked if any players currently use that role).
+| Sidebar Item | Component(s) | What Organisers Can Do |
+| --- | --- | --- |
+| **Dashboard** | `AdminDashboard.tsx` | View active-season counts (athletes, sold/unsold/available, franchises, total purse), and post or hide live **Owner Announcements** (`owner_announcements`) that appear immediately in every owner's panel. |
+| **Auction** | `AdminAuction.tsx` | Live auction room: select sport tab, manage the per-sport player queue (search-add, bulk-add by athlete codes, reorder up/down, remove, clear), bring a player to stage, adjust bid amount using `bid_increments` shortcut buttons or manual entry, place bids for eligible sport teams, clear current bid, secure sale, mark unsold, return stage to idle, inspect bid history and recent sales, and undo the last sale. |
+| **Projector** | `AdminProjectorControl.tsx` | Control the hall projector (`/projector`): choose Idle Broadcast style (**Classic strip** or **Dot Board**), toggle the **Auction ticker** on live auction screens, set Summary screen rotation speed (4-20s), send/clear a live text announcement (up to 200 chars), send/clear an ephemeral broadcast photo (never stored in database; local same-browser `BroadcastChannel` up to 100 MB / 60 MP or cloud Realtime broadcast compressed under 180 KB for files `<= 5 MB`), run single or auto-rotating Teams & Purses slideshows, run single or auto-rotating Player Spotlights (filtered by All/Available/Sold/Unsold, 3-120s interval), switch to Summary or Credits scenes, with an Auction Stage Guard warning whenever an auction is live. |
+| **Athletes** | `AdminAthletes.tsx`, `AdminPlayers.tsx`, `AdminRegistrationsTab.tsx`, `BulkRegisterPanel.tsx` | Combines the master athlete directory, season player pool, and pending self-registration queue. Add/edit athletes, upload photos, bulk-register athletes into the active season, review/edit/approve/reject self-registrations, clear approved history or purge rejected/incomplete registrations, and manage season player base points and assignments. (Note: manual team assignment calls `assign_player_to_team`, which is missing from `LIVE_SCHEMA_SNAPSHOT.md`; see Section 19.) |
+| **Teams** | `AdminTeams.tsx`, `AdminPurses.tsx` | Combines franchise management and purse management. Create/edit/delete teams, upload team logos (400px) and owner photos (600px), set/reset/remove owner login credentials via `manage-owner`, adjust individual purses (`Add`, `Deduct`, `Set`), view per-team purse transaction history, and run **Reset All Purses** for the season. |
+| **Seasons** | `AdminSeasons.tsx` | Create a new season (with optional **Rehearsal** flag), switch the active season, rename or delete a season, export a full JSON season backup, and restore a backup JSON into a brand-new inactive season without overwriting existing data. |
+| **Logs** | `AdminLogs.tsx`, `TestResultsCard.tsx` | Browse the active season's live activity feed returned by `admin_activity_log` (bids placed/cleared, sales, sale reversals, and purse transactions), and inspect the **Automated tests** card displaying the latest Vitest build report from `src/generated/testResults.ts` (noting that SQL auction tests are run manually in Supabase). |
+| **Accounts** | `AdminAccounts.tsx` | View all accounts (`admin_list_accounts`), inspect active admin sessions (`admin_list_admin_sessions`), sign out other devices for the current admin, and delete `owner` accounts via `admin_delete_account` (admin accounts cannot be deleted here). |
+| **Setup** | `AdminSetup.tsx` + setup cards | Six top-level tabs: **Display** (sub-groups: *Homepage* ticker items/speed/primary icon, *Auction room* bid increments & max squad size, *Effects* confetti fall speed, secured animation preview, `/holo` glitter & pulsate controls, *Media* Photo Optimizer), **Registration** (`RegistrationSetupCard`), **Content** (About/Help Markdown editor + `CreditsSetupCard`), **Reels** (`ReelsSetupCard` + `ReelSubmissionsCard`), **Documents** (`RulesSetupCard` + `HandbookSetupCard`), and **Sports** (add, rename, reorder, delete playing roles per sport). |
 
 ---
 
 ## 10. Auction Flow in Detail
 
-1. **Queue management:** Operators select a sport in the Auction Room and add players individually (`queue_add_player`) or in bulk via comma-separated 4-digit codes (`queue_add_by_codes`). Queue order can be shifted up/down (`queue_move`), pruned (`queue_remove`), or emptied (`queue_clear`).
-2. **Bringing a player to stage:** Clicking a queued player or "Bring to stage" calls `auction_bring_to_stage`, setting `projector_state.mode` to `'auction'` with `player_id` set and bids reset.
-3. **Price calculation and bidding:**
-   - When no team is leading yet, the suggested opening bid equals the player's `base_points`.
-   - Once a team leads, the suggested next bid equals `current_bid + smallest increment` from `auction_settings.bid_increments`.
-   - Operators can pick quick increment pills or enter a custom amount, then click a franchise team tile to call `auction_place_bid`.
-   - Team tiles display each team's live remaining purse and squad count (`count / maxSquad`) and disable automatically if the team cannot afford the bid or has reached `max_squad_size`.
-   - Each accepted bid writes a row to `auction_bids` and updates `projector_state` (`team_id`, `current_bid`), flashing the projector in that team's color.
-   - Operators can also clear a mistaken bid via `auction_clear_bid` or return the stage to idle without selling via `auctionBackToIdle`.
-4. **Securing a sale and purse deduction:**
-   - Clicking **Secure** opens a confirmation dialog showing player, winning team, and final price.
-   - Confirming calls `auction_secure`, which atomically deducts the winning price from the team's `current_purse`, updates the player to `status = 'sold'`, `team_id`, and `purchase_price`, inserts a `purchase` row in `purse_transactions`, inserts a row in `auction_sales`, removes the player from the queue, and sets `projector_state.mode = 'sold'` along with `sale_event_id`, `sale_player_id`, `sale_team_id`, `sale_price`, and `sale_at`.
-5. **Marking unsold:** Clicking **Mark unsold** and confirming calls `auction_mark_unsold`, setting `status = 'unsold'`, clearing any leading bid, and switching `projector_state.mode` to `'unsold'`.
-6. **Undo last sale & manual unassign/refund:**
-   - **Undo last sale** in Recent Sales calls `auction_undo_last_sale`, refunding the winning team's purse, recording a reversal/refund, and returning the player to the pool.
-   - **Manual unassign** on the Players panel calls `unassign_player_from_team` with an optional refund checkbox, refunding the purchase price (`type = 'refund'`) when checked and setting the player back to `available`.
-7. **Logs written:** Every bid (`auction_bids`), completed sale (`auction_sales`), reversal, and purse credit/deduction/set/purchase/refund (`purse_transactions`) appears unified in `/admin/logs` via `admin_activity_log`.
+Every live auction rule below is verified directly against the SQL function bodies in `supabase/LIVE_SCHEMA_SNAPSHOT.md`. All six auction RPCs check `is_admin()` first and lock affected rows with `FOR UPDATE` so two admins cannot corrupt purses or double-sell a player.
+
+### 10.1 Bringing a Player to Stage (`auction_bring_to_stage`)
+
+1. Locks the `players` row for `p_player_id`. Raises `'Player not found'` if missing.
+2. Checks `coalesce(status, 'available') in ('available', 'unsold')`. Already-sold players cannot be brought to stage (`'Player is not available for auction (status: ...)'`).
+3. Marks any existing non-voided rows in `auction_bids` for that player as `voided = true`.
+4. Updates (or inserts) `projector_state` for the player's `season_id`:
+   - `mode = 'auction'`
+   - `player_id = p_player_id`
+   - `team_id = null` (no leading team yet)
+   - `current_bid = coalesce(base_points, 0)`
+   - `updated_at = now()`
+5. Does **not** remove the player from `auction_queue`, does **not** change `players.status`, and does **not** touch any team purse.
+
+In the UI (`AdminAuction.tsx`), if another player currently has an active bid on stage, clicking a new player asks for confirmation before replacing the stage.
+
+### 10.2 Placing a Bid (`auction_place_bid`)
+
+1. Looks up `p_team_id` in `teams` (raises `'Team not found'` if missing) and locks `projector_state` for that team's `season_id`.
+2. Checks `mode = 'auction'` and `player_id is not null` (`'No player is on stage'`).
+3. **Stale check**: If `p_expected_player_id` is supplied and differs from `projector_state.player_id`, raises `'Stale: the player on stage has changed. Refresh and check before retrying.'`.
+4. Checks the team's sport matches the staged player's sport (case-insensitive; otherwise raises `'This team plays ..., but the player is in ...'`).
+5. **Amount rule**:
+   - **Opening bid** (when `projector_state.team_id is null`): `p_amount` must be `>= coalesce(player.base_points, 0)` (`'Opening bid must be at least ...'`).
+   - **Subsequent bids** (when a team is already leading): `p_amount` must be strictly `> coalesce(projector_state.current_bid, 0)` (`'Bid must be higher than the current bid of ...'`).
+   - **Important**: The SQL function does **not** enforce fixed step sizes from `auction_settings.bid_increments`. Increments in `auction_settings` are UI shortcut buttons only; any valid number meeting the opening or strictly-higher rule is accepted by the database.
+6. **Purse check**: `p_amount` must be `<= team.current_purse` (`'Team purse is too low (... available)'`).
+7. **Squad-size check**: Reads `max_squad_size` from `auction_settings` for the season. If non-null, counts `players` where `team_id = p_team_id and status = 'sold'`. If the count is `>= max_squad_size`, raises `'Squad is full (... of ... players)'`.
+8. Inserts a row into `auction_bids` (`created_by = auth.uid()`) and updates `projector_state` (`team_id = p_team_id`, `current_bid = p_amount`, `updated_at = now()`).
+9. Does **not** deduct the team's purse yet; purses only change when the sale is secured.
+
+### 10.3 Clearing the Current Bid (`auction_clear_bid`)
+
+1. Locks `projector_state` for `p_season_id` and checks `mode = 'auction'` and `player_id is not null` (`'No player is on stage'`).
+2. **Stale checks**: Verifies both `p_expected_player_id` (`'Stale: the player on stage has changed...'`) and `p_expected_bid` (`'Stale: the bid has changed. Refresh and check before retrying.'`).
+3. Marks all non-voided `auction_bids` for the staged player as `voided = true`.
+4. Resets `projector_state.team_id = null` and `projector_state.current_bid = coalesce(player.base_points, 0)`, keeping the player on stage in `mode = 'auction'`.
+
+### 10.4 Securing a Sale (`auction_secure`)
+
+1. Locks `projector_state` for `p_season_id`, verifies a player is on stage, runs both stale checks (`p_expected_player_id` and `p_expected_bid`), and verifies `team_id is not null` (`'No bid has been placed yet'`).
+2. Locks the `players` row and verifies `status` is `'available'` or `'unsold'` (`'Player is already ...'`).
+3. Locks the winning `teams` row and verifies same season (`'Player and team must belong to this season'`) and same sport (`'Team and player sports do not match'`).
+4. Re-verifies `current_bid <= team.current_purse` and `max_squad_size` (in case purse or squad changed while bidding was open).
+5. Updates `players`: `status = 'sold'`, `team_id = winning team`, `purchase_price = sale price`. (The `aq_cleanup()` trigger function removes sold or unsold players from `auction_queue`.)
+6. Deducts `sale price` from `teams.current_purse` and records a `purse_transactions` row (`type = 'purchase'`, `reason = 'Auction: ' || player.name`, `created_by = auth.uid()::text`).
+7. Inserts a row into `auction_sales` (`sold_by = auth.uid()`).
+8. Updates `projector_state`: `mode = 'sold'`, generates a new `sale_event_id` (`gen_random_uuid()`), sets `sale_player_id`, `sale_team_id`, `sale_price`, and `sale_at = now()`.
+9. Returns `{ sale_id, player_id, team_id, price, balance_after }`.
+
+### 10.5 Marking a Player Unsold (`auction_mark_unsold`)
+
+1. Locks `projector_state` for `p_season_id`, checks a player is on stage, and runs both stale checks (`p_expected_player_id` and `p_expected_bid`).
+2. Updates `players`: `status = 'unsold'`, `team_id = null`, `purchase_price = null`. (Triggers `aq_cleanup()` queue removal.)
+3. Voids all non-voided `auction_bids` for that player.
+4. Updates `projector_state`: `mode = 'unsold'`, `team_id = null` (leaving `player_id` and `current_bid` populated so the projector can display the unsold player card).
+
+### 10.6 Undoing the Last Sale (`auction_undo_last_sale`)
+
+1. Locks the single most recent unreversed row in `auction_sales` for `p_season_id` (`reversed_at is null`, ordered by `created_at desc limit 1`). Raises `'There is no sale to undo'` if none exists.
+2. Locks the winning `teams` row.
+3. Resets the sold `players` row to `status = 'available'`, `team_id = null`, `purchase_price = null`.
+4. Refunds `sale.price` to `teams.current_purse` and inserts a `purse_transactions` row (`type = 'refund'`, `reason = 'Sale reversed: ' || player_name`, `created_by = auth.uid()::text`).
+5. Marks `auction_sales.reversed_at = now()`.
+6. If `projector_state` is currently displaying that exact player in `mode = 'sold'`, resets `projector_state` to `mode = 'idle'` with `player_id = null`, `team_id = null`, `current_bid = null`.
+7. Returns `{ player_id, team_id, refunded, balance_after }`.
+8. **Important**: Undoing a sale does **not** put the player back into `auction_queue` and does **not** restore previous bids; organisers re-add or bring the player to stage manually if needed.
+
+### 10.7 Returning to Idle (`auctionBackToIdle`)
+
+Clicking **Back to idle** or **Next player** updates `projector_state` to `mode = 'idle'`, clearing `player_id`, `team_id`, and `current_bid` without changing any player status or purse.
 
 ---
 
 ## 11. Projector
 
-The auditorium display runs at `/projector` (`src/pages/public/ProjectorPage.tsx`). It supports an independent dark/light theme toggle (`fieldr-projector-theme` in `localStorage`) and a fullscreen button in the top-right corner; these controls stay hidden during projection and fade in for 3 seconds on mouse, touch, or keyboard activity.
+The full-screen hall display lives at `/projector` (`src/pages/public/ProjectorPage.tsx`) and is accessible only to `admin` and `projector` accounts. It has its own light/dark theme toggle (`fieldr-projector-theme` in `localStorage`), a fullscreen toggle, a bottom-right `ConnectionDot`, and a client-side LRU photo cache (up to 40 decoded images, waiting up to 2 seconds to decode an incoming player's photo before swapping cards).
 
-### Projector Scenes
+### 11.1 Projector Modes (`PROJECTOR_MODES`)
 
-| Mode (`projector_state.mode`) | Controlled From | What It Displays |
-|---|---|---|
-| `idle` | Projector Command Studio / Auction "Back to idle" | Either the **Classic strip** idle screen (centered season title + `DotGothic16` banner when a message is set) or the **Dot Board** (`IdleBoard.tsx`, amber LED `DotMatrixBoard` with `longTextMode="roll"`). Only `idle` mode can show the ephemeral `BroadcastImageOverlay`. |
-| `summary` | Projector Command Studio (Summary Board) | Fullscreen LED `SummaryScene.tsx` (`DotMatrixBoard`, 16:9 projector palette) cycling live auction summary slides backed by `resultsPoller` (`summarySeconds`, 4–20s, default 7s). |
-| `credits` | Projector Command Studio (Credits) | Fullscreen `CreditsScene.tsx` showing `credits_people` as a play-once vertical credits roll followed by a permanent static final list until the scene changes. |
-| `auction` | Auction Room ("Bring to stage" / bids) | Two-column live bidding stage: large player portrait, `#code`, sport, role, academic year, and base points on the left; huge animated bid number, leading franchise crest/name, and team-color flash pulse on every bid on the right. Optional `AuctionTicker` strip along the bottom when enabled. |
-| `sold` | Auction Room ("Secure") | Plays the fullscreen `SecuredSequence` reveal (when `secured_enabled` is on), then settles into a calm static SOLD card showing player portrait, winning franchise, and final winning bid. |
-| `unsold` | Auction Room ("Mark unsold") | Muted card with desaturated portrait, `UNSOLD` badge, player details, academic year, and base points. |
-| `roster` | Projector Command Studio (Teams & Purses — Single team) | Selected franchise crest, color accent, purse balance, and drafted squad list. |
-| `roster_auto` | Projector Command Studio (Teams & Purses — Auto slideshow) | Cycles automatically through teams of the selected sport using the configured interval and `fade` / `slide` / `zoom` transition. |
-| `teams` | Legacy / fallback team overview | Handled together with the Teams & Purses scene (`isTeamsAndPursesMode`). |
-| `player` | Projector Command Studio (Player Spotlight — Single player) | Large spotlight portrait and bio card for one chosen player. |
-| `player_auto` | Projector Command Studio (Player Spotlight — Auto slideshow) | Cycles automatically through players matching the chosen sport and status filter (`all`, `available`, `sold`, `unsold`) using the configured interval and `fade` / `slide` / `zoom` transition. |
+| Mode | Triggered From | What Shows on the Hall Screen |
+| --- | --- | --- |
+| `idle` | Default / Back to idle / Projector control | Idle screen showing the tournament brand and any active broadcast message in either **Classic strip** or **Dot Board** (`IdleBoard.tsx`) style. |
+| `auction` | Admin Auction (`auction_bring_to_stage`, `auction_place_bid`, `auction_clear_bid`) | Live player photo, code, name, sport, role, academic year, base points, current bid, leading team badge/color, and optional bottom `AuctionTicker`. |
+| `sold` | Admin Auction (`auction_secure`) | Animated `SecuredSequence` celebration displaying the winning franchise and final points, triggered once per `sale_event_id`. |
+| `unsold` | Admin Auction (`auction_mark_unsold`) | Unsold banner over the staged player card. |
+| `roster` / `teams` | Admin Projector Control | Single franchise squad and purse view. |
+| `roster_auto` | Admin Projector Control | Auto-rotating slideshow of all franchises for a chosen sport (3-120s interval, `fade`/`slide`/`zoom` transition stored locally). |
+| `player` | Admin Projector Control | Single player spotlight looked up by sport and athlete code. |
+| `player_auto` | Admin Projector Control | Auto-rotating slideshow of players for a sport filtered by `all`, `available`, `sold`, or `unsold` (3-120s interval). |
+| `summary` | Admin Projector Control | Dot-matrix auction summary screen (`SummaryScene.tsx`) rotating stats every 4-20 seconds (default 7s). |
+| `credits` | Admin Projector Control | Full-screen credits showcase (`CreditsScene.tsx`) displaying `credits_people` (`core` and `contributor` groups). |
 
-### Every File That Switches On or References `PROJECTOR_MODES`
-When adding or changing a projector mode, every file below references `PROJECTOR_MODES` or `ProjectorMode`:
-1. `src/lib/constants.ts`: Declares `PROJECTOR_MODES` (`IDLE`, `SUMMARY`, `CREDITS`, `TEAMS`, `PLAYER`, `ROSTER`, `PLAYER_AUTO`, `ROSTER_AUTO`, `AUCTION`, `SOLD`, `UNSOLD`) and the `ProjectorMode` union type.
-2. `src/types/index.ts`: Re-exports `ProjectorMode` and types `ProjectorState.mode`.
-3. `src/lib/data/projector.ts`: Uses `PROJECTOR_MODES.IDLE`, `PROJECTOR_MODES.PLAYER_AUTO`, and `PROJECTOR_MODES.ROSTER_AUTO` for default state, slideshow detection, and `stopProjectorAuto`.
-4. `src/pages/public/ProjectorPage.tsx`: Switches on every mode to mount the active scene (`idle`, `summary`, `credits`, `auction`, `sold`, `unsold`, `teams`/`roster`/`roster_auto`, `player`, `player_auto`), gates `BroadcastImageOverlay` to `idle`, and toggles `AuctionTicker`.
-5. `src/pages/admin/AdminProjectorControl.tsx`: Computes active scene flags (`isIdleLive`, `isSummaryLive`, `isCreditsLive`, `isCard2Live`, `isCard3Live`), enforces the Auction Stage Guard on `auction`/`sold`/`unsold`, and dispatches scene updates.
+### 11.2 Overlays and Live Effects
 
-### Broadcast Messages & `DotMatrixBoard` (`longTextMode`)
-- **200-character limit:** Admins enter up to 200 characters in the Idle Screen panel (`set_broadcast_message`).
-- **Classic strip (`projector_idle_style.style === 'classic'`):** Unchanged from the original implementation. When `mode === 'idle'` and a message is set, a full-width strip reveals smoothly (`clipPath` inset reveal, or opacity fade under reduced motion) showing uppercase `DotGothic16` text directly in `ProjectorPage.tsx`. It does not use `DotMatrixBoard`.
-- **Dot Board (`IdleBoard.tsx`) & `DotMatrixBoard.tsx` (`longTextMode?: 'pages' | 'roll'`):**
-  - Both **`'pages'`** (default) and **`'roll'`** are implemented in `src/components/public/DotMatrixBoard.tsx`.
-  - **`'roll'`:** Used only by `IdleBoard.tsx` (`variant="projector"`, `palette="projector"`, `shape="wide"`, `longTextMode="roll"`, `holdMs={7000}`, `loop={true}`). Single-page broadcast messages render identically to `'pages'`. When a message with no label needs more than one page, `rasterizeProjectorRoll` renders a vertical LED credits-roll through the dot grid (2s start hold, scroll at ~2.2 words/s with a 6s minimum duration, 2.5s end hold, max supersampled canvas height 12,000 px). Under `prefers-reduced-motion`, `'roll'` automatically falls back to reading-time-paced pages (minimum 4s per page).
-  - **`'pages'` (default):** Splits long messages into discrete pages held for `holdMs`. Used by:
-    - `ResultsPage.tsx` (`variant="page"`, `palette="page"`, `shape="16:9"`).
-    - `SummaryScene.tsx` (`variant="projector"`, `palette="projector"`, `shape="16:9"`, configurable `summarySeconds`).
-    - `AuctionTicker.tsx` (`variant="projector"`, `palette="projector"`, `shape="strip"` — strip mode scrolls horizontally and bypasses pagination).
-
-### Ephemeral Broadcast Image Overlay (`BroadcastImageOverlay.tsx` & `projectorImage.ts`)
-- **Display:** Fixed fullscreen `z-40` dark overlay (`#060907`) shown **only** while `projectorState.mode === 'idle'`. Displays a 60px-blurred ambient backdrop copy of the image, a sharp rounded (`28px`) hero image (automatically switching to a horizontal split layout when the image is portrait and has a caption), an optional Syne caption (max 80 chars, up to 3 lines), a subtle top-left Fieldr mark + `Announcement` label, and an emerald bottom countdown bar for timed broadcasts (`10s`, `20s`, `30s`, `60s`, or `Until cleared`). Crossfades on replacement and clears automatically when the timer expires, when the projector leaves `idle` mode, or when cleared by an admin.
-- **Automatic Route Selection (`sendProjectorImageAuto`):** Before sending, admin pings `BroadcastChannel` (`fieldr-projector-image-<seasonId>`) with a `500 ms` timeout. If a `/projector` window in the same browser replies with `pong`, it uses the **Local route**; otherwise it falls back to the **Cloud route** (and also falls back to cloud if local send throws and the file is <= 5 MB). `clearProjectorImageAuto` broadcasts clear on both local and cloud channels.
-- **Route Comparison & Limits:**
-
-| Property | Local Route (`BroadcastChannel`) | Cloud Route (Supabase Realtime Broadcast) |
-|---|---|---|
-| Channel | `fieldr-projector-image-<seasonId>` (same browser only) | `projector_image_<seasonId>` (`private: true`, `ack: true`, events `image_show` / `image_clear`) |
-| Payload | Raw `Blob` sent directly (no upload, no base64, no compression, no Supabase message); projector creates `blob:` object URLs and revokes old ones (max 4 live) | Client-side compressed base64 data URL (resized in `AdminProjectorControl.tsx` to max `1280px` longest edge, stepped WebP/JPEG quality `0.75` down to `0.14` until `< 180,000` chars / ~180 KB) |
-| Max file size | **100 MB** (`LOCAL_PROJECTOR_IMAGE_MAX_BYTES = 100 * 1024 * 1024`; warning above 25 MB) | **5 MB** input (`CLOUD_PROJECTOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024`) |
-| Max dimensions | **60 megapixels** (`LOCAL_PROJECTOR_IMAGE_MAX_PIXELS = 60_000_000`, checked in admin and after decode on projector) | Resized to max `1280px` longest edge before sending |
-| Allowed MIME types | `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `image/avif` | `image/jpeg`, `image/png`, `image/webp` only |
-| Caption limit | **80 characters** (`MAX_CAPTION_LENGTH = 80`) | **80 characters** (`MAX_CAPTION_LENGTH = 80`) |
-
-### Credits Scene (`CreditsScene.tsx`)
-- Triggered when `projector_state.mode === 'credits'`. Fetches `credits_people` (hydrating from `publicCache.creditsPeople` with a single 5-second retry on failure), waits for `document.fonts.ready`, and preloads/decodes core team portraits in normal motion.
-- **Play-once roll into permanent final list:**
-  1. Plays the vertical roll **once**: 3s hold on the opening title -> smooth vertical roll through Core team (avatars, Syne names, roles, descriptions) and Contributors -> 4s hold on the closing screen (no fade-out and no loop).
-  2. Crossfades over **600 ms** into a static, vertically centered **final list** and stays on it permanently. It never restarts on resize, visibility change, or data update — it only resets when the scene unmounts (switching away from `credits` and back).
-  3. **Final list layout:** Displays every person from `credits_people` (Core team first, then Contributors, preserving `sort_order` / `created_at` ordering) under `Core team` and `Contributors` headings, with Syne names and muted DM Sans roles. Picks 1, 2, or 3 CSS Grid columns (`<=5` -> 1 col, `6–12` -> 2 cols, `>=13` -> 3 cols) with `vh`-scaled typography across 5 density tiers (inline name + role above 13 grid rows) so it fits the viewport with zero scrolling. Rows fade in with a 60 ms stagger capped at 1.5s total.
-  4. **Short-list & reduced-motion fast path:** When the entire list fits on a single screen (`fitsOneScreen`) or when `prefers-reduced-motion` is enabled, the roll is skipped and the static final list is shown immediately (with no stagger under reduced motion).
-
-### Confetti (`ProjectorConfetti.tsx`)
-Clicking **Confetti** in the admin header (or "Test on projector" in Setup) updates `projector_state.confetti_at` via `trigger_confetti`. The projector ignores the initial `confetti_at` value on page load so refreshing never causes surprise confetti; whenever `confetti_at` changes afterward, it fetches `confetti_fall_speed` (1–10, default 5, 3-second fallback timeout) and launches an HTML5 canvas confetti burst. Under reduced motion, animation intensity is toned down or simplified.
-
-### Slideshows and Transitions
-Auto slideshows (`roster_auto` and `player_auto`) use `useAutoSlideshow` anchored to `projector_state.auto_started_at` and `auto_interval_seconds` (3–120 seconds, default 8s), so multiple projector screens stay on the exact same slide at the same second. Transition styles (`fade`, `slide`, `zoom`) are stored in `localStorage` (`fieldr_projector_team_animation`, `fieldr_projector_player_animation`) and synced across tabs via `storage` events.
-
-### Secured Animation and Timings (`SecuredSequence.tsx`)
-- Tracks `projector_state.sale_event_id` so each sale animates only once.
-- Plays for `secured_duration_seconds` (range 2–15s, default `5.6` s), counting up the final winning price over `price_countup_seconds` (range 0.3–6s, default `1.8` s), then transitions cleanly to the static SOLD card.
-- **Refresh catch-up:** If the projector reloads right after a sale, it replays the Secured animation only if `mode === 'sold'`, `secured_enabled` is true, and the time elapsed since `sale_at` is within `catchup_window_seconds` (0–120s, default `15` s, with a 5-second clock-skew grace).
-
-### How the Projector Stays in Sync
-- Subscribes to four season-scoped `postgres_changes` channels (`projector_state`, `auction_settings`, `teams`, `players`), the private `projector_image_<seasonId>` Broadcast channel, and the same-browser `BroadcastChannel` (`fieldr-projector-image-<seasonId>`).
-- `SummaryScene` and `AuctionTicker` read live results through the shared `resultsPoller` (`usePublicResults()`).
-- Re-fetches all season data and checks whether the active season changed whenever the browser tab becomes visible (`visibilitychange`) or internet connectivity returns (`online`), and listens for cross-tab `fieldr_seasons_updated_at` storage events.
-- Preloads upcoming player images via an LRU image cache (up to 40 decoded images, 4 concurrent workers, 1-second retry) and waits up to `2000 ms` (`useDecodedPlayerGate`) for a staged player's primary photo to decode before swapping the card to prevent blank flashes.
+- **Confetti (`ProjectorConfetti.tsx`)**: Triggered by any admin using the floating **Confetti** button (`trigger_confetti` updates `projector_state.confetti_at`). Fall speed is configured in Admin Setup (`confetti_fall_speed`, default `5`).
+- **Ephemeral Photo Broadcast (`projectorImage.ts`, `BroadcastImageOverlay.tsx`)**: Admins can project a temporary image (with an optional 80-character caption and duration of 10s, 20s, 30s, 60s, or Until cleared) without saving it to database or storage.
+  - **Local route (same browser)**: Probes for a projector tab on `BroadcastChannel` (`fieldr-projector-image-<seasonId>`). If found, sends the original file directly (JPG/PNG/WebP/GIF/AVIF up to 100 MB and 60 megapixels).
+  - **Cloud route (separate device)**: For files `<= 5 MB`, compresses the image client-side to max 1280px and `< 180 KB` and sends it over a private Supabase Realtime broadcast channel (`projector_image_<seasonId>`). Files over 5 MB require a local projector tab in the same browser.
 
 ---
 
 ## 12. Public Site
 
-Every public page shares the sticky scroll-aware `HeaderBar` (which fades in a `.frost` backdrop on scroll), the lazy-loaded slide-over `NavigationMenu` (hamburger menu), and `SiteFooter`.
-
-- **Home Page (`/`):**
-  - Subtle fixed architectural vector background (`HomeBackdrop.tsx`) with thin geometric ellipses/lines, a faint radial sage glow, and subtle scroll parallax (disabled under reduced motion). Note: any separate photographic floodlight background is **Not found in code**.
-  - Hero header (`DRAFT. BID. WIN.`) with active season name, total athletes, and cached teams count, plus quick **Rosters** (smooth scroll) and **Teams** buttons.
-  - **Dot-Matrix Ticker Strip (`TickerStrip.tsx`):** Seamless horizontal marquee in `DotGothic16` font driven by active `carousel_items` and `ticker_speed` (1–10, default 5). Pauses on fine-pointer hover, locks duration once running to prevent jumps, and switches to a static centered strip under `prefers-reduced-motion`.
-  - **Explore Sport Cards (`SportCardsGrid.tsx`):** Full-color photographic cards for Cricket, Futsal, and Volleyball with subtle bottom readability gradients, index chips (`01`–`03`), and live athlete counts.
-- **Results Page (`/results`, `ResultsPage.tsx` + `src/components/public/results/`):**
-  - **Live header:** Shows active season name, live connection indicator (`Live` / `Updating` / `Reconnecting`), and an `Updated m:ss ago` clock that pauses when the tab is hidden. Powered by the `resultsPoller` singleton (`usePublicResults()`, 20s version-check polling, 120s backoff after 10 unchanged checks, visibility-paused).
-  - **Green Dot Board (`DotMatrixBoard`, lazy-loaded):** Uses the green LED page palette (`#28CD96` green + `#FF5A4F` red for `UNSOLD`) in `'pages'` mode (`shape="16:9"`). Cycles through a shortened feed built by `buildMessages`: season name headline, `TOTAL SOLD`, `REMAINING`, `TOTAL SPENT`, `LAST SOLD` (player, team, price), `TOP BUY` (player, price — omitted when identical to `LAST SOLD`), and `UNSOLD` (red).
-  - **Redesigned 3-section layout:**
-    1. **`01 Overview` (`ResultsOverviewCard.tsx`):** Single summary card with Sold / Unsold / Remaining counts and an overall completion bar on the left, paired with per-sport slim progress bars on the right.
-    2. **`02 Sold so far` (`SoldFeedSection.tsx`):** Compact 3-select filter bar (Sport, Team, Status: `Sold` / `Unsold` / `Remaining` / `All` — collapsed behind a `Filter` toggle on mobile) synced to URL query parameters (`?sport=&team=&status=`). In the default unfiltered view (`sport=all`, `team=all`, `status=sold`), the feed is capped at the **5 most recent sales** (`DEFAULT_FEED_LIMIT = 5`, sorted newest `sold_at` first) with no infinite scroll; when more than 5 sales exist, a closing card links to `/teams` via a **"View all teams"** button. When any filter is active, it paginates 20 rows at a time (`FEED_PAGE_SIZE = 20`) with `IntersectionObserver` infinite scroll plus a "Load more" fallback button.
-    3. **`03 Auction stats` (`StatsSection.tsx`):** Total Points Spent hero card (with Sales, Avg Price, Top Buy), five analytics cards (Most expensive buys top 5, Spend per team, Biggest premium over base top 3, Sold vs unsold by sport, Average price by sport and role), and a **"Share results"** button.
-  - **Shareable Results Image (`src/lib/shareResultsImage.ts`):** Generates a **`1080x1350`** PNG (`fieldr-<season>-results.png`) on Canvas 2D featuring a dark `#0B0D0B` backdrop, green dot-matrix header band, Total Points Spent hero card, 3 stat tiles (Sold, Avg Price, Decided), Top 3 Buys (circular avatar/initials, team pill, amber price, Rank 01 highlighted), Spend per team (up to 6 teams with `+N more teams` note), and Fieldr footer; shared via Web Share API or downloaded via `shareOrDownloadPng`.
-- **Official Rosters (`/rosters` and `/rosters/:sport`):**
-  - `/rosters` shows the three sport cards with counts.
-  - `/rosters/:sport` loads athletes 20 at a time with infinite scroll (`IntersectionObserver`), filtered by **Year** and **Role** pill bars synced to URL query parameters (`?year=...&role=...`).
-  - Clicking an athlete card opens **`RosterScoutModal`**: a frosted dialog showing large portrait photo, `#code`, role, base points, academic year, sport, drafted/available pill, and a **"View full profile"** link that passes the originating sport and active filters via URL query parameters.
-- **Universal Athlete Profile (`/players/:code`):**
-  - Displays the athlete's permanent `#code`, portrait, latest role, and full multi-season **Tournament History** with links to drafted team pages.
-  - The Back link reads the origin query params (`from`, `sportName`, `year`, `role`) so returning from a sport roster sends the visitor back to that exact sport squad with their Year and Role filters still applied (falling back to `/rosters` when opened directly).
-- **Teams (`/teams`) and Team Detail (`/season/:id/teams/:teamId`):**
-  - `/teams` groups active-season franchises by sport with subtle team-color card tinting, owner display name, and squad counts.
-  - `/season/:id/teams/:teamId` shows the team crest, short code, owner name, and full drafted squad (hiding financial data from public visitors, while rendering the Owner Panel inline if viewed by that team's authenticated owner).
-- **Athlete Registration (`/register`) and Reels (`/reels`, `/reels/submit`):**
-  - `/register` renders the public self-registration flow backed by `registration_settings` and `registration-pending` photo uploads.
-  - `/reels` displays the approved reels gallery and `/reels/submit` accepts new reel submissions.
-- **Help (`/help`) and About (`/about`):**
-  - Both use `ContentPage.tsx` to render admin-managed Markdown from `site_settings` (`help_page` and `about_page`), showing `"Coming soon"` if blank.
-  - `/about` additionally mounts **`CreditsSection`**, displaying up to 5 **Main people** cards (portrait, name, role, optional bio) and an **"Also thanks to"** grid of Contributors.
-- **Auction Rules (`/rules`):** Lists uploaded PDFs from `rules_documents` with Open (new tab) and Download buttons.
-- **Handbook (`/handbook`):** Shows an access code input gate. Submitting a code calls the `handbook_list` RPC. If valid, the code is remembered in browser `sessionStorage` (`fieldr_handbook_access_code`) for the tab session and the PDF list unlocks with Open, Download, and Lock buttons.
-- **Holo (`/holo`):** Interactive WebGPU holographic card page (`src/features/holo`).
+- **Home (`/`)**: Displays the `Fieldr` hero wordmark with top kicker `LIVE PLAYER AUCTION`, floating sport balls (`HeroBalls`), scrolling `TickerStrip` (from active `carousel_items`), `SportCardsGrid`, a lazy-loaded `AthleteDeck` showcasing registered athletes, `QuickLinks`, and `SiteFooter`.
+- **Teams (`/teams` and `/season/:id/teams/:teamId`)**: Lists franchises for each season and sport. Each team page groups its drafted roster by the sport's configured playing roles and lets anyone generate a shareable squad image. Public views hide purse balances.
+- **Rosters (`/rosters`, `/rosters/:sport`) and Player Profiles (`/players/:code`)**: Browsable directory of registered athletes per sport and individual athlete cards.
+- **Live Results (`/results`)**: Shows overall progress (sold, unsold, remaining), per-sport breakdowns, an auction summary `DotMatrixBoard` (lazy-loaded), and a filterable feed (default filter `sold`, 20 items per page) with an `"Updated M:SS ago"` timer powered by `resultsPoller.ts`. Rehearsal seasons are excluded from public results.
+- **Self-Registration (`/register`)**: Public form gated by `registration_settings` (`is_open`, `opens_at`, `closes_at`, and organiser `registration_code`). Athletes enter full name, a 1-to-5 digit roll number, academic year, one or more sports with playing roles, and a portrait photo (cropped to 4:5), then submit via `submit_athlete_registration` and `attach_registration_photo`. Rehearsal seasons cannot accept self-registrations.
+- **Reels (`/reels`, `/reels/submit`)**: Competition information page and submission form gated by `reel_settings` (`is_visible`, `is_open`, `opens_at`, `closes_at`). Supports solo or team entries (up to `max_team_size`, default 4), per-roll entry caps (`max_per_roll`, default 1), and allowed video hosts (defaults: `instagram.com`, `youtube.com`, `youtu.be`, `drive.google.com`). Approved entries appear in the public gallery when `show_gallery` is enabled.
+- **Rules (`/rules`)**: Lists rules PDFs uploaded in Admin Setup (`rules_documents`).
+- **Handbooks (`/handbook`)**: Prompts for the shared access code (`handbook_settings.access_code`) and calls `handbook_list(p_code)` to unlock uploaded handbook PDFs (`handbooks`) without exposing the code client-side.
+- **Help (`/help`) and About (`/about`)**: Markdown pages edited in Admin Setup (`help_page` and `about_page` in `site_settings`).
 
 ---
 
 ## 13. Owner Panel
 
-The Owner Panel is not a separate route; it renders inline at the top of a franchise's team detail page (`/season/:id/teams/:teamId`) when both conditions are met:
-1. The viewer is signed in with `user.role === 'owner'`.
-2. The server RPC `owner_team_overview` returns a team record whose `team_id` matches the page's `:teamId`.
+When a team owner signs in at `/owner-login` (or `/login`) and opens their franchise page (`/season/:id/teams/:teamId`), a **Confidential Franchise Portal / Owner Panel** renders above the public squad roster (`SeasonTeamDetailPage.tsx`). Other visitors and other team owners never see this panel.
 
-### What Owners See
-- **Confidential Franchise Portal header:** `LIVE` badge, last-updated timestamp, **Refresh** button, and **Sign out** button.
-- **Persistent Owner Announcement Ticker Strip (`OwnerAnnouncementStrip.tsx`):** Always rendered at the top of the Owner Panel at a fixed height (48px mobile / 56px desktop). Shows `"No current updates."` when no active announcement exists. When an admin publishes an announcement to `owner_announcements` (watched via the `owner_announcements_<seasonId>` Realtime channel plus `visibilitychange` refetch, with a toast on arrival), it slides in from the right (`500 ms`), holds `1500 ms`, and runs as a seamless horizontal marquee (`70 px/s` desktop, `55 px/s` mobile, `64 px` gap) if overflowing. Under `prefers-reduced-motion`, long announcements split into readable 2-line faded chunks (`>= 4s` per chunk, ~2.2 words/s).
-- **Purse & Squad summary:** **Purse Remaining** (in PTS), visual spend progress bar, **Purse Spent**, **Roster Count**, and a **Share squad** button (`shareSquadImage.ts`).
-- **Max Bid card:** Calculates maximum safe bid based on remaining purse, lowest available base price in the sport, and remaining slots (using `auction_settings.max_squad_size` or an owner-editable target squad size saved in `localStorage` under `fieldr_owner_target_squad_<teamId>`).
-- **Role Coverage:** Breakdown of acquired players across the sport's playing roles.
-- Note: The previous **Players Bought** and **Shortlist** sections were removed from the Owner Panel because owners already see their full drafted squad in the Squad Roster section below.
+What the Owner Panel shows:
 
-### Owner Account Lifecycle
-- **Create:** Admin opens Teams tab -> clicks the key icon on a team -> enters a Login ID (3–30 chars) and Password (min 8 chars) -> frontend invokes the `manage-owner` Edge Function with `action: 'set'`.
-- **Reset:** Admin opens the same modal, enters a new Login ID and/or password, and saves (`action: 'set'`). Existing passwords are never displayed.
-- **Remove:** Admin clicks Remove in the Owner Login modal (`action: 'remove'`), revoking that franchise's owner login.
+- **Live Purse Block**: Purse Remaining, Purse Spent, a visual spend progress bar, Roster Count, a `LIVE` indicator, an `"Updated ..."` timestamp, manual **Refresh**, **Share squad** (exports a squad card with spent/remaining stats), and **Sign out**.
+- **Max Bid Calculator**:
+  - Uses `auction_settings.max_squad_size` when configured; if no squad limit is set, owners can adjust a local **Target squad size** stepper.
+  - Formula displayed in the card: `Purse left - (remaining slots - 1) x lowest base points among currently available players`.
+  - Warns `"Not enough purse to fill the squad"` if remaining purse cannot cover minimum slots, or shows `"Squad full"` when remaining slots reach `0`.
+- **Role Coverage**: Pill counters for each configured playing role in that team's sport so owners can track positional gaps.
+- **Owner Announcement Strip**: Displays the latest active organiser announcement from `owner_announcements` via a live Supabase Realtime subscription (`owner_announcements_<seasonId>`).
 
 ---
 
 ## 14. Design System
 
-### Color Palette (`src/index.css`)
-
-| Token | Light Theme | Dark Theme | Role |
-|---|---|---|---|
-| `--bg` | `#F4F5F1` | `#0B0B0B` | Page background |
-| `--surface` | `#FFFFFF` | `#121412` | Primary cards and panels |
-| `--surface-2` | `#ECEEE8` | `#1A1D1A` | Secondary pills, chips, nested frames |
-| `--text` | `#121412` | `#F0F2EE` | Primary body and heading text |
-| `--text-muted` | `#5A6158` | `#9AA097` | Secondary labels and captions |
-| `--border` | `#D5D9D0` | `rgba(240, 242, 238, 0.10)` | Hairlines and card borders |
-| `--accent` | `#2F5233` | `#395F3D` | Brand forest/sage green |
-| `--accent-bright` | `#047554` | `#047554` | Interactive emerald highlight and focus rings |
-| `--points` | `#8A5A00` | `#C88B0F` | Points (PTS) values and purse figures |
-| `--error` | `#B91C1C` | `#B91C1C` | Destructive actions and error banners |
-| `--btn-bg` / `--btn-fg` | `#121412` / `#FFFFFF` | `#F0F2EE` / `#0B0B0B` | Primary high-contrast button colors |
-
-### Typography (`index.html` & `src/index.css`)
-- **UI & Body (`--font-sans`):** `DM Sans` (weights 300–700, body defaults to light 300 with `line-height: 1.55`).
-- **Display & Headings (`.font-syne`):** `Syne` (weights 700, 800) for page titles, hero poster lines, player names, and stat figures.
-- **Stadium Ticker & Broadcast Banner (`.font-dot`):** `DotGothic16` monospace for the dot-matrix ticker and projector announcements.
-- **Numbers:** Tabular numerals (`tabular-nums`) and monospace badges are used for player codes (`#0001`), counts, dates, and point totals.
-
-### Spacing and Corner Radius Rules
-- Shared public and admin containers (`publicStyles.ts` and `adminStyles.ts`) enforce rounded, blunt geometry across every element:
-  - **Cards & modals:** `rounded-3xl` (`24px`)
-  - **Inputs, inner rows, photo frames, secondary surfaces:** `rounded-2xl` (`16px`)
-  - **Buttons, tabs, pills, badges, icon buttons:** `rounded-full` (pill) or `rounded-2xl`
-- Public pages use three standard width shells (`max-w-7xl` wide, `max-w-5xl` medium, `max-w-3xl` narrow) with generous padding (`px-5 sm:px-8 lg:px-12`).
-- Icons use `@phosphor-icons/react` in `regular` weight (with `bold` on select hero/projector controls).
-
-### `.frost` Utilities
-Three shared frosted-glass classes live in `src/index.css`:
-- `.frost`: 65% `--bg` tint + `14px` backdrop blur + `1.4` saturation.
-- `.frost-strong`: 85% `--bg` tint + `18px` backdrop blur + `1.4` saturation (used on drawers, navigation menu, confirmation dialogs).
-- `.frost-deep`: 70% `--bg` tint + `28px` backdrop blur + `1.5` saturation (used on `RosterScoutModal`).
-- All three automatically fall back to a 92% opaque `--bg` with no blur when `backdrop-filter` is unsupported or when the user enables `prefers-reduced-transparency: reduce`.
-- The desktop admin sidebar uses a flat 2.5% brand-green `color-mix` over `--bg` with a `20px` backdrop blur, a subtle 1px green right border, and no glow or drop-shadow.
-
-### Light & Dark Theme
-- Managed by `ThemeProvider` (`src/lib/theme.tsx`) with three preferences: `system`, `light`, and `dark` (stored in `localStorage` under `fieldr-theme`).
-- An inline script in `index.html` applies `data-theme` and the `.dark` class before React mounts to prevent any white flash on load.
-- Switching themes temporarily applies `.no-transitions` so elements change cleanly without color-transition lag.
-- `/projector` maintains its own separate theme preference (`fieldr-projector-theme`).
-
-### Motion and Reduced-Motion Handling
-- CSS `@media (prefers-reduced-motion: reduce)` disables hero reveal, ticker marquee scrolling, ambient blob drift, and skeleton shimmer.
-- Components (`HomePage`, `HomeBackdrop`, `TickerStrip`, `SportCardsGrid`, `ProjectorPage`, `SecuredSequence`, `ProjectorConfetti`) explicitly check `prefers-reduced-motion` via `matchMedia` or Motion's `useReducedMotion()`, replacing slides, zooms, parallax, and confetti physics with calm opacity fades or static layouts.
+- **Typography**:
+  - Headings: `Syne` (`font-syne`, weights 500, 600, 700, 800).
+  - Body text: `DM Sans` (`font-sans`, weights 300, 400, 400 italic, 500, 600, 700).
+  - Small labels, codes, and dot-matrix accents: `DotGothic16` and monospace tabular numerals (`tabular-nums`).
+  - All three font families are bundled locally via `@fontsource/*` in `src/main.tsx`.
+- **Themes**: Supports Light, Dark, and System preference (`fieldr-theme` in `localStorage`) with an inline script in `index.html` that applies the theme before first paint. The Projector stores its own independent theme (`fieldr-projector-theme`).
+- **Accessibility & Motion**: Includes a `SkipLink`, semantic ARIA tablists/radiogroups/alerts, focus rings, and `prefers-reduced-motion` / `prefers-reduced-transparency` overrides across CSS and Motion animations.
 
 ---
 
 ## 15. Startup Configuration Check
 
-Fieldr runs exclusively against Supabase. In `src/lib/data/client.ts`, `isSupabaseConfigured` checks that both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are defined. If either variable is missing at startup, `src/App.tsx` renders a full-page configuration error (`"Fieldr is not configured: missing Supabase settings"`) inside `ThemeProvider` instead of mounting the application routes.
+At startup, `src/App.tsx` checks `isSupabaseConfigured` (from `src/lib/data/client.ts`). If `VITE_SUPABASE_URL` or `VITE_SUPABASE_ANON_KEY` is missing, Fieldr stops before mounting the router or auth provider and renders a full-screen card stating:
+
+> **Fieldr is not configured: missing Supabase settings**  
+> Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to connect Fieldr to Supabase.
 
 ---
 
 ## 16. Settings and Configuration
 
-### Site Settings (`site_settings` table)
+### 16.1 Environment Variables (names only)
 
-| Key | Where Stored | Who Edits It | Default Value |
-|---|---|---|---|
-| `help_page` | `site_settings` (`value`: `{ title, body }`) | Admin (Setup -> Content) | Built-in fallback title `"Help & Instructions"` / `"Coming soon"` when empty |
-| `about_page` | `site_settings` (`value`: `{ title, body }`) | Admin (Setup -> Content) | Built-in fallback title `"About Fieldr"` / `"Coming soon"` when empty |
-| `ticker_speed` | `site_settings` (`value`: number `1`–`10`) | Admin (Setup -> Display -> Homepage) | `5` (`DEFAULT_TICKER_SPEED`) |
-| `primary_icon` | `site_settings` (`value`: `'classic' \| 'floodlights' \| 'flames'`) | Admin (Setup -> Display -> Homepage) | `'classic'` |
-| `confetti_fall_speed` | `site_settings` (`value`: number `1`–`10`) | Admin (Setup -> Display -> Effects) | `5` (`DEFAULT_CONFETTI_FALL_SPEED`) |
-| `holo_glitter` | `site_settings` (JSON object) | Admin (Setup -> Display -> Effects) | Component default in `src/features/holo` |
-| `holo_pulsate` | `site_settings` (JSON object) | Admin (Setup -> Display -> Effects) | Component default in `src/features/holo` |
-| `projector_idle_style` | `site_settings` (`value`: `{ style, summarySeconds, ticker }`) | Admin (Projector Command Studio) | `{ style: 'classic', summarySeconds: 7, ticker: false }` |
+| Variable Name | Where Used | Purpose |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Frontend (`src/lib/data/client.ts`, `.env.example`) | Supabase project API URL for the web app. |
+| `VITE_SUPABASE_ANON_KEY` | Frontend (`src/lib/data/client.ts`, `.env.example`) | Public Supabase anon key for browser requests (protected by RLS). |
+| `SUPABASE_URL` | GitHub Action (`.github/workflows/keepalive.yml`) | Repository secret used by the scheduled keepalive job. |
+| `SUPABASE_ANON_KEY` | GitHub Action (`.github/workflows/keepalive.yml`) | Repository secret used by the scheduled keepalive job. |
 
-### Other Configuration Tables and Browser Storage Keys
-- **Per-season auction rules:** Stored in `auction_settings` (edited by Admin in Setup -> Display -> Auction room; defaults listed in Section 9).
-- **Handbook access code:** Stored in `handbook_settings` (`id = 1`, column `access_code`; edited by Admin in Setup -> Documents; empty locks the page).
-- **Browser-local preferences (`localStorage` / `sessionStorage`):**
-  - `fieldr-theme` (site light/dark/system preference)
-  - `fieldr-projector-theme` (projector dark/light preference)
-  - `fieldr_admin_sidebar_collapsed` (desktop admin sidebar collapsed state)
-  - `fieldr_admin_dismissed_announcements_<seasonId>` (per-season dismissed owner announcement IDs in the Admin Dashboard, capped to 100 IDs)
-  - `fieldr_owner_target_squad_<teamId>` (owner's custom target squad size for Max Bid when `max_squad_size` is unset)
-  - `fieldr_projector_team_animation` and `fieldr_projector_player_animation` (`fade` | `slide` | `zoom`)
-  - `fieldr_public_home_v1` and `fieldr_public_ticker_v1` (public Home/Ticker cache)
-  - `fieldr_seasons_updated_at` (cross-tab season switch signal)
-  - `fieldr_handbook_access_code` (`sessionStorage` only; cleared when tab closes or Lock is clicked)
+### 16.2 `site_settings` Keys
+
+| Key | Edited In | Purpose / Default |
+| --- | --- | --- |
+| `ticker_speed` | Admin Setup -> Display -> Homepage | Homepage ticker scroll speed multiplier. |
+| `primary_icon` | Admin Setup -> Display -> Homepage | Brand emblem animation style (`classic`, `floodlights`, or `flames`). |
+| `confetti_fall_speed` | Admin Setup -> Display -> Effects | Projector confetti fall speed (default `5`). |
+| `holo_glitter` | Admin Setup -> Display -> Effects | Starfield glitter parameters for `/holo`. |
+| `holo_pulsate` | Admin Setup -> Display -> Effects | Pulsation parameters for `/holo`. |
+| `projector_idle_style` | Admin Projector Control | JSON object `{ style: 'classic' | 'board', summarySeconds: 4..20 (default 7), ticker: boolean (default false) }`. |
+| `help_page` | Admin Setup -> Content | Title and Markdown body for `/help`. |
+| `about_page` | Admin Setup -> Content | Title and Markdown body for `/about`. |
+
+### 16.3 `auction_settings` Columns (per season)
+
+| Column | Edited In | Purpose / Default |
+| --- | --- | --- |
+| `bid_increments` | Admin Setup -> Display -> Auction room | Array of quick-increment point buttons shown in Admin Auction (default `{5, 10, 25}`; UI shortcut only, not enforced by SQL). |
+| `max_squad_size` | Admin Setup -> Display -> Auction room | Optional hard cap on sold players per team, enforced by `auction_place_bid` and `auction_secure` and used by the Owner Panel Max Bid calculator. |
+| `secured_enabled` | Admin Setup -> Display -> Auction room | Enables or disables the full projector `SecuredSequence` celebration on sale (default `true`). |
+| `secured_duration_seconds` | Admin Setup -> Display -> Auction room | Total duration of the projector secured celebration in seconds (default `5.6`). |
+| `price_countup_seconds` | Admin Setup -> Display -> Auction room | Duration of the price count-up animation during the secured celebration (default `1.8`). |
+| `bid_update_ms` | Admin Setup -> Display -> Auction room | Bid animation update duration in milliseconds (default `600`). |
+| `catchup_window_seconds` | Admin Setup -> Display -> Auction room | Window in seconds for late-joining projector screens to still play a recent sale animation (default `15`). |
 
 ---
 
 ## 17. Deployment
 
-### Build & Hosting Setup
-- **Platform:** Vercel (indicated by `vercel.json` and `@vercel/analytics`).
-- **Build command:** `npm run build` (runs `vite build`, outputting static files to `dist/`).
-- **Type check command:** `npm run lint` (runs `tsc --noEmit`).
-- **Routing (`vercel.json`):** Contains a single rewrite rule routing all paths `/(.*)` to `/index.html` so direct links to routes like `/rosters/cricket`, `/admin/logs`, or `/projector` work on refresh.
-- **Vercel dashboard project settings (branches, domains, preview rules):** **Not found in code**.
-
-### Environment Variable Names (Names Only)
-- **Frontend build/runtime (`.env.example`, `src/lib/data/client.ts`):**
-  - `VITE_SUPABASE_URL`
-  - `VITE_SUPABASE_ANON_KEY` (public publishable/anon key only — never a `service_role` key)
-- **Development tooling (`vite.config.ts`):**
-  - `DISABLE_HMR` (disables Vite HMR and file watching when set to `"true"`)
-- **GitHub Actions secrets (`.github/workflows/keepalive.yml`):**
-  - `SUPABASE_URL`
-  - `SUPABASE_ANON_KEY`
-
-### GitHub Actions Keepalive Workflow
-Defined in `.github/workflows/keepalive.yml` ("Supabase keep-alive"):
-- Runs on a cron schedule (`0 6 */2 * *` — every 2 days at 06:00 UTC) and supports manual trigger (`workflow_dispatch`).
-- Sends an HTTP POST request to the Supabase REST RPC endpoint `keepalive` using the repository's `SUPABASE_URL` and `SUPABASE_ANON_KEY` secrets to prevent free-tier database pausing.
-
-### Rollback Method
-A documented rollback runbook or automated rollback workflow is **Not found in code**. (In standard Vercel hosting, rollbacks are performed from the Vercel Deployments dashboard by promoting a previous deployment, but this is not scripted in the repository.)
+- **Hosting (`vercel.json`)**: Deployed as a static Vite SPA on Vercel.
+  - SPA rewrite rule: `/((?!assets/|images/).*)` rewrites to `/index.html` (so missing asset/image paths do not return HTML).
+  - Cache headers: `/assets/*` cached 1 year (`immutable`); `/images/*` cached 1 day with 7-day `stale-while-revalidate`.
+  - Security headers on all responses: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy-Report-Only` (reports violations without blocking requests).
+- **Build pipeline (`package.json`)**: `npm run build` runs `node scripts/generate-test-report.mjs && vite build`. The test-report script runs Vitest and writes `src/generated/testResults.ts` so the Admin Logs page can show test status; if Vitest cannot run, it writes `status: 'unavailable'` without failing the build.
+- **GitHub Actions (`.github/workflows/`)**:
+  - `apply-update.yml`: When an `update.zip` archive is pushed to `main`, extracts `files/` (and applies optional `DELETE.txt`), rejects absolute paths, `..`, `.git`, and `.github`, deletes `update.zip`, and commits `"Apply update.zip"`.
+  - `keepalive.yml`: Runs on schedule (`0 6 */2 * *`, every two days at 06:00 UTC) and calls the `keepalive` RPC using `SUPABASE_URL` and `SUPABASE_ANON_KEY` secrets to prevent free-tier database pausing (noted in workflow comments as removable after upgrading to Supabase Pro).
 
 ---
 
 ## 18. Performance and Quality Work Done
 
-### Caching and Instant Paint
-- **Three-tier caching:** Public pages hydrate immediately from `publicCache` (memory) and `localStorage` (`fieldr_public_home_v1` / `fieldr_public_ticker_v1`), skipping redundant network calls while within freshness windows (5 minutes on Home, 30–60 seconds on query cache) and avoiding React re-renders via `hasDataChanged`.
-- **Parallel loading:** Home page and admin pages fire independent queries concurrently via `Promise.all` / `Promise.allSettled`.
+### 18.1 Performance Optimisations Verified in Code
 
-### Code Splitting, Chunking, and Preloading
-- **Static Home entry:** `HomePage` is statically imported in `App.tsx` so the landing page renders without a lazy-load skeleton flash.
-- **Lazy routes & admin tabs:** Every other route (`ResultsPage`, `TeamsPage`, `RostersPage`, `RosterSportPage`, `PlayerProfilePage`, `SeasonTeamDetailPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `ContentPage`, `RulesPage`, `HandbookPage`, `HoloPage`, `LoginPage`, `OwnerLoginPage`, `AdminPage`, `ProjectorPage`), the Home `NavigationMenu`, the Results page `DotMatrixBoard`, `PhotoOptimizerCard`, and admin tab components are split via `lazyWithRetry` / `React.lazy`.
-- **Vendor chunking (`vite.config.ts`):** `build.rolldownOptions.output.codeSplitting.groups` separates `vendor-react` (`react`, `react-dom`, `react-router-dom`, `react-router`, `scheduler`) and `vendor-supabase` (`@supabase/*`) into dedicated vendor chunks.
-- **Prefetching:** Hovering, focusing, or touching navigation links triggers `prefetchRoute(path)`. Inside `/admin`, `scheduleLikelyAdminPrefetch()` warms up common admin tabs 1 second after mount, and hovering sidebar items calls `prefetchAdminTab(tab)`.
-- **Projector image preloading:** LRU decoded image cache (40 entries, 4 concurrent workers, 1s retry) preloads upcoming slideshow/stage photos and gates player card swaps for up to 2 seconds so photos never pop in late.
-- **Client-side image compression:** Standard uploads are resized and compressed in the browser (`imageCompression.ts`: 400px thumbnails/logos, 600px owner photos), while same-browser projector image overlays bypass compression altogether over `BroadcastChannel`.
+- **Route-level code splitting**: Every page except `HomePage` is lazy-loaded via `lazyWithRetry` (which reloads cleanly if a stale deployment chunk fails to fetch).
+- **Deferred navigation menu**: `HomePage` and 10 public pages load `NavigationMenu` lazily and prefetch it during browser idle time (`LazyNavigationMenu.tsx`).
+- **Self-hosted fonts**: Bundled via `@fontsource/*` with zero third-party font network round-trips.
+- **Image compression & long-lived caching**: Player photos are stored as both 240px thumbnails and capped 1600px originals with 1-year cache headers; an Admin **Photo Optimizer** (`PhotoOptimizerCard.tsx`) rebuilds older unoptimized photos.
+- **Projector image preloading**: `ProjectorPage` preloads thumbnails in batches (concurrency 4, up to 28 background thumbnails) and maintains a 40-image decoded LRU cache with a 2-second decode gate before swapping player cards.
+- **Debounced shared admin realtime**: One hub channel per admin session instead of per-component subscriptions; `/results` polls a version RPC instead of opening spectator websockets.
+- **Synchronous action mutexes**: Critical buttons in `AdminAuction`, `AdminProjectorControl`, and `AdminPurses` use `useRef` in-flight locks to block accidental double-clicks.
+
+### 18.2 Automated Unit Tests (`npx vitest run`)
+
+All **6 test files / 94 tests** pass as of 1 Dec 2026:
+
+| Test File | Tests | What It Covers |
+| --- | --- | --- |
+| `src/components/home/athleteDeckUtils.test.ts` | 26 | Homepage athlete card deck shuffling, filtering, and layout helpers. |
+| `src/lib/utils.test.ts` | 26 | Points formatting, initials, team color validation, and `validatePdfFile` / `MAX_PDF_BYTES` (20 MB). |
+| `src/lib/errors.test.ts` | 20 | Error message normalization and `Stale:` conflict detection. |
+| `src/lib/queryCache.test.ts` | 11 | Client-side cache TTL, invalidation, and request deduplication. |
+| `src/lib/reelFormat.test.ts` | 8 | Reel URL host validation and formatting helpers. |
+| `src/lib/academicYears.test.ts` | 3 | Academic year label formatting. |
+
+Database SQL tests for the auction functions are not in the Vitest suite and are run manually in Supabase (noted in `TestResultsCard.tsx`).
 
 ---
 
 ## 19. Known Limits
 
-- **200-character broadcast limit:** Both projector idle broadcast messages (`set_broadcast_message`) and Owner Panel announcements (`owner_announcements`) are capped at 200 characters.
-- **`DotMatrixBoard.tsx` size and duplicated text-fitting logic:** `src/components/public/DotMatrixBoard.tsx` is a single 3,869-line module containing three separate text-fitting pipelines (`fitLines`, `fitProjectorLines`, `fitPhonePageLines`) paired with five rasterizers (`rasterizeMessage`, `rasterizeProjectorMessage`, `rasterizeProjectorRoll`, `rasterizeStripMessage`, `rasterizePhonePageMessage`).
-- **Classic strip unchanged:** The projector `Classic strip` idle mode (`projector_idle_style.style === 'classic'`) remains the original `DotGothic16` strip rendered directly in `ProjectorPage.tsx`; it does not use `DotMatrixBoard` or `longTextMode="roll"`.
-- **No SQL schema files in repository:** `supabase/*.sql` files are absent from the repo, so database DDL, RLS policies, RPC bodies, Edge Function source (`manage-owner`), and server-side CHECK constraints on `projector_state` (including `'credits'` in the mode check) exist only in the live Supabase project and cannot be audited from repository files alone.
-- **Display tab Effects unsaved dot scope:** In `AdminSetup.tsx`, `displayGroupDirty.effects` tracks `isConfettiSpeedDirty` only; `AdminHoloGlitterCard` and `AdminHoloPulsateCard` manage their own internal save state and do not trigger the Effects group dot.
-- **Profile-read fallback on staff login:** `src/lib/data/auth.ts` defaults to `'projector'` in memory if a signed-in user's `profiles` row cannot be read, rather than failing closed (server-side RLS still controls database access).
-- **Owner signing in on `/login`:** `LoginPage.tsx` sends non-admins to `/projector`, relying on `RouteGuard` to redirect `owner` accounts onward to `/teams`.
+- **Missing SQL RPC (`assign_player_to_team`)**: `src/lib/data/players.ts` (called by `AdminPlayers.tsx`) invokes `supabase.rpc('assign_player_to_team', ...)`, but `assign_player_to_team` is not present among the 51 functions in `supabase/LIVE_SCHEMA_SNAPSHOT.md`. (`unassign_player_from_team` is present.) Manual assignment outside the live auction room will fail unless that function is added to Supabase.
+- **Stale table name in single-row history delete**: `deleteReviewedRegistrationEntry` in `src/lib/data/registrations.ts` (called by `AdminRegistrationsTab.tsx`) deletes from `athlete_registrations`, whereas the live table in `supabase/LIVE_SCHEMA_SNAPSHOT.md` is `registrations`. Bulk clearing (`clear_registration_history`) and purging (`purge_registrations`) use RPCs and are unaffected.
+- **Unused database table (`owner_shortlist`)**: The `owner_shortlist` table and its RLS policies exist in Supabase, but no front-end UI reads or writes it.
+- **Dirty indicator on Admin Setup -> Display -> Effects**: `displayGroupDirty.effects` in `AdminSetup.tsx` only tracks `isConfettiSpeedDirty`; unsaved edits inside `AdminHoloGlitterCard` or `AdminHoloPulsateCard` do not trigger the tab's unsaved-changes dot.
+- **`SeasonTeamDetailPage` static menu import**: Unlike the other public pages, `SeasonTeamDetailPage.tsx` statically imports `NavigationMenu` instead of `LazyNavigationMenu`.
+- **Ephemeral projector images over 5 MB**: Cloud broadcast to a projector on a different device is capped at 5 MB input (compressed under 180 KB). Larger images (up to 100 MB / 60 MP) work only when the projector tab is open in the same browser (`BroadcastChannel`).
+- **CSP is report-only**: `vercel.json` sends `Content-Security-Policy-Report-Only`, which logs violations without enforcing them.
+- **Database metadata outside the repo**: Foreign keys, indexes, CHECK constraints, view SQL bodies, trigger bindings, storage bucket server limits, and the `manage-owner` Edge Function source are maintained directly in Supabase (`"Not found in code"`).
+- **Auction undo scope**: `auction_undo_last_sale` reverses only the single most recent unreversed sale for a season; it does not restore bid history or re-insert the player into `auction_queue`.
 
 ---
 
-## 20. Glossary
+## 20. Operating Procedures (source notes for the handbooks)
 
-- **Season:** A single tournament edition (for example, an annual championship). Only one season is **Active** at a time; deleting an inactive season removes its teams, player registrations, and purse logs while keeping universal athlete profiles intact.
-- **Athlete:** A permanent person record in the universal `athletes` directory. Keeps the same 4-digit code across multiple seasons.
-- **Player (Seasonal Entry):** An athlete's registration in a specific season for one sport, playing role, and base point value. One athlete can have entries across multiple seasons or sports.
-- **Player Code (Athlete Code):** A permanent 4-digit numeric identifier displayed with a leading hash and zero-padding (for example, `#0042`), used for quick search, bulk queueing, player profile URLs (`/players/42`), and projector spotlight lookup.
-- **Base Points:** The starting opening valuation (in PTS) for a player when brought onto the live auction stage (default `100` PTS on registration).
-- **Purse:** A franchise team's points budget (`starting_purse` and `current_purse` in PTS) used to bid on and buy players during the auction.
-- **Queue:** The ordered waiting list of available or unsold players for a sport inside the Auction Room, ready to be brought onto the stage one by one.
-- **Stage:** The active bidding slot in the Auction Room and on the auditorium projector where one player is currently being bid on (`auction`), just sold (`sold`), or passed (`unsold`).
-- **Secured:** The finalized state of a winning auction bid. Triggers purse deduction, team assignment, sale logging, and the fullscreen `SecuredSequence` celebration animation on the projector.
-- **Unsold:** A player who went through the live stage without being bought; they remain eligible to be re-queued later.
-- **Scene:** One of the visual modes shown on the `/projector` auditorium display (`idle`, `summary`, `credits`, `auction`, `sold`, `unsold`, `roster`, `roster_auto`, `teams`, `player`, `player_auto`).
-- **Broadcast Announcement:** A short text message (up to 200 characters) pushed by an admin onto the projector's Idle scene (Classic strip or Dot Board).
-- **Owner Panel:** The confidential inline section shown on a team's detail page when viewed by that franchise's signed-in owner, displaying the persistent Owner Announcement ticker strip, remaining purse, spend progress, Max Bid calculator, Role Coverage, and Share squad button.
-- **Ticker Strip:** The scrolling dot-matrix announcement marquee on the public Home page, fed by active `carousel_items` and controlled by `ticker_speed`.
+These procedures translate the verified code and database behaviour into step-by-step source notes for the upcoming **Organiser Handbook** and **Team Owner Handbook**. Any policy choice that lives outside the app is marked `"To be confirmed by organisers"`.
+
+### (a) Setting up a new season and running a rehearsal season
+
+1. Sign in at `/login` with an `admin` account and open **Seasons** in the sidebar.
+2. Create the tournament season (leave the **Rehearsal** flag off for the real tournament).
+3. To run a dress rehearsal without affecting public results or self-registration, create a second season with **Rehearsal** (`is_rehearsal = true`) turned on:
+   - Rehearsal seasons are automatically excluded from athlete self-registration (`get_public_registration_config`, `submit_athlete_registration`) and from public results (`get_public_results_version` also excludes seasons whose name contains the word `rehearsal`).
+   - Only one season is marked active at a time when switched in **Seasons**. Switch to the rehearsal season for practice, then switch back to the real tournament season before going live.
+4. Open **Setup -> Sports** to verify the sports list and each sport's ordered playing roles (renaming a role updates existing players via `rename_sport_role`).
+5. Open **Setup -> Display -> Auction room** to configure `bid_increments` (quick-add buttons) and optional `max_squad_size` (enforced by SQL during bidding and securing, and used by the Owner Panel Max Bid calculator).
+6. *To be confirmed by organisers*: Exact naming convention for seasons, rehearsal date/time, official `bid_increments` values, and whether a `max_squad_size` cap applies to each sport.
+
+### (b) Opening, reviewing, approving/rejecting, and closing athlete self-registration
+
+1. Ensure the real (non-rehearsal) season is active.
+2. Open **Setup -> Registration** (`RegistrationSetupCard`):
+   - Set an organiser **Registration Code** (`registration_code`).
+   - Optionally set **Opens at** and **Closes at** timestamps.
+   - Toggle registration **Open** and save.
+3. Share the `/register` link and the organiser registration code with students. Athletes must submit:
+   - Full name, a 1-to-5 digit roll number, academic year, one or more sport + playing role entries, the organiser code, and a **portrait** photo (`width <= height`, at least 200x250, under 20 MB; automatically centre-cropped to 4:5 and compressed under 400 KB).
+4. Review incoming submissions under **Athletes -> Registrations** (`AdminRegistrationsTab`):
+   - Preview the cropped portrait (loaded via signed URL from `registration-pending`).
+   - Use **Approve** (single or bulk select for entries with uploaded photos) or **Edit & Approve** to correct name, roll number, academic year, sports/roles, or photo replacement before approval. Approval copies the photo into `fieldr-assets`, creates or links the `athletes` record, assigns a sequential `athlete_code`, and inserts `players` rows for the active season.
+   - Use **Reject** with a reason for invalid or duplicate entries.
+5. Close registration in **Setup -> Registration** by toggling it off (or letting `closes_at` pass).
+6. Clean up old records using the **Clear** menu: **Clear approved history** (`clear_registration_history`) or **Purge rejected & incomplete** (`purge_registrations`). Avoid deleting a single reviewed row individually until the stale table name in `deleteReviewedRegistrationEntry` is fixed (see Section 19).
+7. *To be confirmed by organisers*: Registration open/close dates, how the registration code is distributed to students, photo dress-code or clarity standards, default base points per athlete/role, and whether late manual additions are allowed in **Athletes**.
+
+### (c) Creating franchises, funding purses, and managing owner accounts
+
+1. Open **Teams** in the sidebar.
+2. Create each franchise with its name, short code, sport, team color, optional logo (resized to 400px), owner name, and optional owner photo (resized to 600px).
+3. In the **Purses & Balances** section (`AdminPurses`), either click **Reset All Purses** to initialize every franchise in the active season to the same starting points, or use per-team **Add**, **Deduct**, and **Set** controls (each change writes a `purse_transactions` entry with an optional reason).
+4. To create or reset a franchise owner's login:
+   - Open the team's owner login controls in **Teams** (calls the `manage-owner` Edge Function with `action: 'set'`, a login ID, and a password).
+   - Share the `/owner-login` link and credentials privately with that team owner.
+   - Use `action: 'remove'` in **Teams** or delete the owner account in **Accounts** (`AdminAccounts`) to revoke access. (Admin accounts cannot be deleted from **Accounts**.)
+5. *To be confirmed by organisers*: Starting purse per sport, whether mid-auction purse adjustments are allowed, password distribution and handover process for owners, and when owner logins should be revoked after the tournament.
+
+### (d) Running the live auction room and hall projector
+
+1. **Before doors open**:
+   - On the hall display computer, sign in at `/login` with a `projector` (or `admin`) account, open `/projector`, choose dark or light projector theme, and click fullscreen. Confirm the bottom-right `ConnectionDot` is green.
+   - On the operator laptop(s), sign in at `/login` with an `admin` account. Verify no disconnect warning appears in `ConnectionBanner` and check online admins in the sidebar.
+   - Open **Projector** (`AdminProjectorControl`), choose **Classic strip** or **Dot Board** idle style, set whether the live **Auction ticker** should appear, and test a welcome broadcast message (up to 200 chars) or idle photo overlay.
+2. **Building the queue**:
+   - Open **Auction** (`AdminAuction`) and pick the sport tab.
+   - Add players one by one via search or paste comma-separated athlete codes into bulk-add (`queue_add_by_codes`). Reorder with up/down arrows as needed.
+3. **Running each lot**:
+   - Click a queued player to bring them to stage (`auction_bring_to_stage`). The projector switches automatically to the live `auction` scene and the bid box pre-fills with `base_points`.
+   - Record each bid by checking/adjusting the bid amount (via increment buttons or typing a custom number) and clicking the bidding franchise (`auction_place_bid`). The database blocks wrong-sport teams, bids below minimum, teams with insufficient purse, and teams at `max_squad_size`.
+   - If a bid was clicked by mistake, click **Clear bid** (`auction_clear_bid`) to void bids for the current lot and return to `base_points`.
+   - When bidding closes with a winner, click **Secure** and confirm (`auction_secure`). The projector plays the `SecuredSequence`, deducts the purse, marks the player `sold`, and removes them from the queue.
+   - If nobody bids, click **Unsold** and confirm (`auction_mark_unsold`). The player becomes `unsold` (eligible to be queued again later) and leaves the queue.
+   - Click **Next player** or **Back to idle** when ready, or click the next queued player directly.
+4. **Handling mistakes or multi-admin conflicts**:
+   - If two admins act at once, the database rejects the slower action with a `Stale:` error; the UI closes the dialog, shows a warning toast, and refreshes live state. Re-check the stage before retrying.
+   - If the most recent sale was secured in error, click **Undo last sale** (`auction_undo_last_sale`). This refunds the purse, resets the player to `available`, and clears the sold screen if still shown. Re-queue or re-stage the player manually if they need to be auctioned again.
+5. **During breaks**:
+   - Use **Projector** to run **Teams & Purses** slideshows, **Player Spotlight** slideshows, **Summary** dot-matrix stats, **Credits**, or an ephemeral photo overlay. (An **Auction Stage Guard** banner warns you if an auction is still on stage.)
+   - Use the top-right **Confetti** button in the Admin shell for celebration moments (4-second cooldown).
+6. *To be confirmed by organisers*: Who acts as auctioneer vs primary operator vs backup operator, gavel/countdown callout procedure (the app does not auto-sell on a timer), policy for re-auctioning unsold players, and break schedule for projector slideshows.
+
+### (e) Using the Owner Panel during the auction (Team Owner Handbook source)
+
+1. Open `/owner-login` on a phone, tablet, or laptop and sign in with the login ID and password issued by the organisers.
+2. Fieldr opens your franchise page (`/season/:id/teams/:teamId`) with the **Owner Panel** at the top. (If you are sent to `/teams`, tap your team card.)
+3. Watch **Purse Remaining**, **Purse Spent**, and **Roster Count** update automatically after every secured sale. Use **Refresh** if your mobile network momentarily drops.
+4. Check **Max Bid** before raising your paddle:
+   - It reserves enough points to fill your remaining squad slots at the lowest base points currently available.
+   - If organisers did not set a hard `max_squad_size`, use the **Target squad size** `-` / `+` buttons to match your planned squad size.
+   - Stop bidding on a single player above your Max Bid if you want to stay able to fill the rest of your roster.
+5. Watch **Role Coverage** to track how many players you have bought in each playing role, and watch the top of the panel for live **Owner Announcements** from organisers.
+6. Tap **Share squad** at any time to generate a shareable squad summary card (with spent and remaining purse). Tap **Sign out** when finished on a shared device.
+7. *To be confirmed by organisers*: Whether owners may share their login across co-owners, official paddle/bidding rules in the hall, and whether any minimum role quotas are enforced by tournament rules (Fieldr displays role counts only and does not block bids by role).
+
+### (f) Publishing rules PDFs and access-coded handbooks
+
+1. **Public Rules (`/rules`)**:
+   - Open **Setup -> Documents** (`RulesSetupCard`).
+   - Upload a PDF (`<= 20 MB`) with a title. It is stored in the `rules` bucket (`rules_documents`) and appears on `/rules`.
+2. **Access-coded Handbooks (`/handbook`)**:
+   - Open **Setup -> Documents** (`HandbookSetupCard`).
+   - Set the shared handbook **access code** (`handbook_settings.access_code`) and upload one or more handbook PDFs (`<= 20 MB`, stored in the `handbooks` bucket and `handbooks` table).
+   - Distribute `/handbook` and the access code to authorised recipients. Anyone entering the matching code unlocks the uploaded handbook PDFs via `handbook_list`.
+3. *To be confirmed by organisers*: Who prepares and approves the PDFs, what access code is chosen, who receives it, and how often handbooks are updated.
+
+### (g) Running the Reel competition
+
+1. Open **Setup -> Reels** (`ReelsSetupCard`):
+   - Fill in title, tagline, theme, rules/eligibility/instructions Markdown, prizes, judging criteria, key dates, FAQs, categories, allowed video hosts, `max_per_roll`, and `max_team_size`.
+   - Toggle **Visible** so `/reels` is viewable, and toggle **Open** (plus optional `opens_at` / `closes_at`) to accept submissions at `/reels/submit`.
+2. Review submitted entries in **Setup -> Reels** (`ReelSubmissionsCard`), verify the link and roll numbers, add admin notes if needed, and approve or reject entries.
+3. Toggle **Show gallery** when ready to display approved entries publicly on `/reels` (`get_public_reel_gallery`).
+4. *To be confirmed by organisers*: Theme, judging panel and rubric weights, prize details, submission deadlines, and whether the public gallery opens before or after winners are announced.
+
+### (h) Managing public site content, credits, and media optimization
+
+1. **Homepage ticker & brand icon**: Open **Setup -> Display -> Homepage** to add, edit, reorder, or toggle `carousel_items`, adjust `ticker_speed`, and select `primary_icon` (`classic`, `floodlights`, or `flames`).
+2. **Help & About pages**: Open **Setup -> Content**, pick **Help Page** or **About Page**, edit the Markdown with live preview, and save.
+3. **Projector Credits**: Open **Setup -> Content** (`CreditsSetupCard`) to add organisers (`core`, maximum 5 enforced by `credits_limit_core`, resized to 900px) and `contributor` members (resized to 400px). Trigger the **Credits** scene from **Projector**.
+4. **Photo Optimizer**: Open **Setup -> Display -> Media** (`PhotoOptimizerCard`) if older player photos were imported without thumbnails or 1600px optimization; run the optimizer to rebuild them in `fieldr-assets` with long-lived cache headers.
+5. *To be confirmed by organisers*: Who owns homepage ticker copy, Help/About text, and the final list of names/roles for the Credits screen.
+
+### (i) Backups, logs, automated tests, and admin session hygiene
+
+1. **Season backups**: Before and after major milestones (after approving registrations, before auction start, and after auction completion), open **Seasons** and download a full JSON season backup (`seasonBackup.ts`, schema version 1, max 25 MB on restore).
+   - What a backup includes: `season`, `auction_settings`, `teams` (excluding auth secrets/passwords), `athletes`, `players`, `purse_transactions`, `auction_queue`, `auction_bids`, and `auction_sales` (`restore_season_backup`).
+   - What a backup does **not** include: `sports` definitions, Supabase Auth user accounts/passwords, storage bucket binary files (it stores URLs/paths only), self-registration rows, reel submissions, handbooks, or rules PDFs.
+   - Restoring a backup always creates a **new inactive season**; it never overwrites the live season.
+2. **Monitoring logs & test health**: Open **Logs** (`/admin/logs`) to review the active season's activity log (`admin_activity_log`: bids placed/cleared, sales, sale reversals, and purse transactions) and confirm the **Automated tests** card shows the latest build's Vitest pass count (94 tests across 6 files as of 1 Dec 2026). Remember that SQL auction tests are run manually in Supabase.
+3. **Admin session hygiene**: Open **Accounts** (`AdminAccounts`) before auction day to verify who holds `admin` or `projector` roles, review active admin sessions, and sign out any stale devices.
+4. *To be confirmed by organisers*: Backup storage location (for example, shared organiser drive), backup schedule during auction day, and who is authorised to hold `admin` credentials.
+
+---
+
+## 21. Glossary
+
+- **Active season**: The single tournament season currently live across Admin, Projector, and public pages.
+- **Athlete vs Player**: An **athlete** (`athletes`) is a person in the master directory with a permanent numeric `athlete_code`. A **player** (`players`) is that athlete's entry for a specific season and sport, with `base_points`, `status`, and optional winning team.
+- **Base points**: Minimum opening bid required to start bidding on a player.
+- **Bid increments**: Quick-add point buttons configured in `auction_settings.bid_increments` to speed up operator entry; not enforced as fixed steps by SQL.
+- **BroadcastChannel**: A browser API used to send temporary projector images (up to 100 MB) directly between an Admin tab and a Projector tab in the same browser without uploading to the cloud.
+- **Dot Board**: The canvas-based dot-matrix display (`DotMatrixBoard.tsx`) used for the projector's Dot Board idle style, auction ticker, summary screen, and public `/results` banner.
+- **Edge Function (`manage-owner`)**: A server-side Supabase function called by Admin Teams to create, check, reset, or remove team owner login accounts.
+- **Max Bid**: Owner Panel calculation showing the highest amount an owner can bid on one player while still keeping enough purse to fill remaining squad slots at the lowest available base points.
+- **Owner Panel**: The private franchise dashboard shown at the top of `/season/:id/teams/:teamId` only to that franchise's signed-in owner.
+- **Purse**: A franchise's available points budget (`teams.current_purse`), tracked by an audit ledger in `purse_transactions`.
+- **Rehearsal season**: A season marked `is_rehearsal = true` for dry runs; excluded from self-registration and public results.
+- **RLS (Row-Level Security)**: PostgreSQL security rules on Supabase tables that enforce what public visitors, owners, projector screens, and admins can read or write.
+- **RPC**: A PostgreSQL function on Supabase called directly from the app to perform validated, atomic multi-step updates (such as securing a sale).
+- **Secured / Sold**: Finalising the winning bid for a staged player via `auction_secure`, which marks the player `sold`, deducts the team's purse, logs the sale, and plays the projector celebration.
+- **Stage Guard**: Warning banner and confirmation dialog in Admin Projector Control when switching projector scenes while an auction is active on stage.
+- **Stale error**: A database rejection whose message starts with `Stale:`, raised when another admin changed the player or bid on stage before your click completed.
