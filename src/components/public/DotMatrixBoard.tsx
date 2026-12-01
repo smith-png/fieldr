@@ -1189,7 +1189,9 @@ function rasterizeProjectorRoll(
   }
 
   const mask = downsampleSupersampledGrid(rctx, cols, maskRows)
-  const maxScrollRow = Math.max(0, lastRenderedLineIdx * linePitch)
+  // Stop the roll when the last line is vertically centred on the board (not at the top margin).
+  const lastLineCenter = topMargin + lastRenderedLineIdx * linePitch + rollCapH / 2
+  const maxScrollRow = Math.max(0, Math.round(lastLineCenter - rows / 2))
   const rollData: RollData = {
     sourceKey: message.sourceKey,
     mask,

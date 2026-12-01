@@ -16,6 +16,7 @@ import {
 } from './components/ui/Skeleton'
 import { AppToaster } from './components/ui/Toast'
 import { RouteTitle } from './components/layout/RouteTitle'
+import { ScrollToTop } from './components/layout/ScrollToTop'
 import { SkipLink } from './components/layout/SkipLink'
 
 import { HomePage } from './pages/public/HomePage'
@@ -118,6 +119,7 @@ export default function App() {
       <ThemeProvider>
         <BrowserRouter>
           <RouteTitle />
+          <ScrollToTop />
           <SkipLink />
           <AuthProvider>
             <ToastProvider>
