@@ -12,6 +12,12 @@ import { broadcastAdminSync } from '../adminRealtime'
 import { deletePlayerPhotoAssets } from './storage'
 import type { AthletesPagedParams, AthletesPagedResult, AthletesService } from './types'
 
+// Characters that have a meaning inside a PostgREST .or() filter string or an ilike pattern.
+// They are replaced with spaces so a search can never change the shape of the query.
+function sanitizeFilterText(raw: string): string {
+  return raw.replace(/[,()*%\\]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
 const ATHLETE_COLS =
   'id, athlete_code, name, academic_year, photo_url, photo_thumb_url, roll_no, notes, created_at'
 
@@ -37,8 +43,8 @@ const supabaseAthletesService: AthletesService = {
 
     let query = supabase.from('athletes').select(ATHLETE_COLS, { count: 'exact' })
 
-    if (search && search.trim()) {
-      const q = search.trim()
+    const q = sanitizeFilterText(search ?? '')
+    if (q) {
       const parsedCode = parseAthleteCode(q)
       if (parsedCode !== null) {
         query = query.or(
@@ -95,7 +101,7 @@ const supabaseAthletesService: AthletesService = {
 
   async searchAthletes(query: string): Promise<Athlete[]> {
     if (!supabase) return []
-    const q = (query || '').trim()
+    const q = sanitizeFilterText(query || '')
     if (!q) {
       const { data, error } = await supabase
         .from('athletes')

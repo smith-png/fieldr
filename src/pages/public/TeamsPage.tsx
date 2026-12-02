@@ -149,7 +149,20 @@ export const TeamsPage: React.FC = () => {
     }
   }, [])
 
-  const groupedSports = SPORT_ORDER.map((sportName) => ({
+  // Fixed sports first, then any other sport names found in the data (new sports added in admin)
+  const extraSports: string[] = []
+  const knownSports = new Set(SPORT_ORDER.map((s) => s.toLowerCase()))
+  for (const t of teams) {
+    const name = t.sport.trim()
+    const key = name.toLowerCase()
+    if (name && !knownSports.has(key)) {
+      knownSports.add(key)
+      extraSports.push(name)
+    }
+  }
+  extraSports.sort((a, b) => a.localeCompare(b))
+
+  const groupedSports = [...SPORT_ORDER, ...extraSports].map((sportName) => ({
     sport: sportName,
     teams: teams.filter(
       (t) => t.sport.trim().toLowerCase() === sportName.toLowerCase()

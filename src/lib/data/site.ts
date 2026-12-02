@@ -144,31 +144,32 @@ const supabaseSiteService: SiteService = {
 
     if (!supabase) return
 
-    const { data: item1 } = await supabase
+    // Load every item in display order, swap the two in the list, then renumber the whole
+    // list 0..n-1. Swapping raw sort_order values does nothing when two items share a number.
+    const { data: rows, error: loadErr } = await supabase
       .from('carousel_items')
-      .select('sort_order')
-      .eq('id', id1)
-      .single()
+      .select('id, sort_order')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true })
+      .limit(100)
+    if (loadErr) throw new AppError(loadErr.message, { original: loadErr })
 
-    const { data: item2 } = await supabase
-      .from('carousel_items')
-      .select('sort_order')
-      .eq('id', id2)
-      .single()
+    const list = (rows || []) as Array<{ id: string; sort_order: number }>
+    const i1 = list.findIndex((r) => r.id === id1)
+    const i2 = list.findIndex((r) => r.id === id2)
+    if (i1 === -1 || i2 === -1) return
 
-    if (!item1 || !item2) return
+    const reordered = [...list]
+    ;[reordered[i1], reordered[i2]] = [reordered[i2], reordered[i1]]
 
-    const { error: err1 } = await supabase
-      .from('carousel_items')
-      .update({ sort_order: item2.sort_order })
-      .eq('id', id1)
-    if (err1) throw new AppError(err1.message, { original: err1 })
-
-    const { error: err2 } = await supabase
-      .from('carousel_items')
-      .update({ sort_order: item1.sort_order })
-      .eq('id', id2)
-    if (err2) throw new AppError(err2.message, { original: err2 })
+    for (let i = 0; i < reordered.length; i++) {
+      if (reordered[i].sort_order === i) continue
+      const { error: updErr } = await supabase
+        .from('carousel_items')
+        .update({ sort_order: i })
+        .eq('id', reordered[i].id)
+      if (updErr) throw new AppError(updErr.message, { original: updErr })
+    }
   },
 
   async getSiteSettings(): Promise<SiteSettings> {

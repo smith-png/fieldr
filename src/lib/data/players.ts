@@ -842,7 +842,7 @@ export const deletePlayer = (id: string) => playersService.deletePlayer(id)
 export const exportPlayersForSport = (seasonId: string, sport?: string) =>
   playersService.exportPlayersForSport(seasonId, sport)
 export const assignPlayerToTeam = (playerId: string, teamId: string, price?: number) =>
-  playersService.assignPlayerToTeam(playerId, teamId, price || 0)
+  playersService.assignPlayerToTeam(playerId, teamId, price ?? 0)
 export const unassignPlayerFromTeam = (playerId: string, refundToPurse: boolean = true) =>
   playersService.unassignPlayerFromTeam(playerId, Boolean(refundToPurse))
 export const subscribeToPlayers = (

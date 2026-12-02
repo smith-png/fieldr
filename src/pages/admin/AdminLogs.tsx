@@ -96,7 +96,11 @@ function matchesLogTypeFilter(action: string, filterType: LogFilterType): boolea
 
 function escapeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
-  const str = String(value)
+  let str = String(value)
+  // Neutralise spreadsheet formulas (CSV injection)
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`
   }

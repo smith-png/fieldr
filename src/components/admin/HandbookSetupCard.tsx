@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../../lib/AuthContext'
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
+import { logError } from '../../lib/logger'
 import { supabase } from '../../lib/data'
 import { broadcastAdminSync } from '../../lib/adminRealtime'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
@@ -335,7 +336,8 @@ export const HandbookSetupCard: React.FC = () => {
           .remove([handbookToDelete.file_path])
 
         if (removeStorageErr) {
-          throw removeStorageErr
+          // Do not block the delete: the file may already be gone from storage.
+          logError('Handbook file removal failed, deleting the database row anyway:', removeStorageErr)
         }
       }
 

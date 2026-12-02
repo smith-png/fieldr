@@ -1182,8 +1182,8 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
     const raw = newIncrementInput.trim()
     if (!raw) return
     const val = Number(raw)
-    if (isNaN(val) || val <= 0) {
-      setIncrementError('Bid increment must be a positive number.')
+    if (!Number.isInteger(val) || val <= 0) {
+      setIncrementError('Bid increment must be a whole number greater than 0.')
       return
     }
     if (bidIncrements.some((inc) => inc === val)) {

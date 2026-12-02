@@ -90,7 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const curr = await getUserFromSession(session, {
           forceRoleRefresh: event === 'USER_UPDATED'
         })
-        if (mounted && curr) {
+        if (mounted) {
           updateUser(curr)
         }
       } catch {

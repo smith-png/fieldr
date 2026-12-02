@@ -40,6 +40,7 @@ import {
   updatePlayer
 } from '../../lib/data'
 import { useToast } from '../../lib/ToastContext'
+import { parseNonNegativeNumber } from '../../lib/utils'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getAcademicYearLabel } from '../../lib/academicYears'
@@ -410,7 +411,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
     const roles = await getRolesForSport(p.sport)
     setAvailableRoles(roles)
     setPlayingRole(p.playing_role)
-    setBasePoints(String(p.base_points || 100))
+    setBasePoints(String(p.base_points ?? 100))
     setIsDrawerOpen(true)
     await refreshSeasonPlayers()
   }
@@ -451,7 +452,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
         await updatePlayer(editingPlayer.id, {
           sport,
           playing_role: playingRole,
-          base_points: parseInt(basePoints, 10) || 100
+          base_points: parseNonNegativeNumber(basePoints, 100)
         })
         showToast('Player entry updated', 'success')
       } else if (selectedAthlete) {
@@ -460,7 +461,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
           season_id: activeSeason.id,
           sport,
           playing_role: playingRole,
-          base_points: parseInt(basePoints, 10) || 100,
+          base_points: parseNonNegativeNumber(basePoints, 100),
           academic_year: (selectedAthlete.academic_year || '1st') as AcademicYear,
           name: selectedAthlete.name,
           status: 'available'
@@ -516,7 +517,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
     e.preventDefault()
     if (!assignmentPlayer || !assignTeamId || assignInFlightRef.current || isAssigning) return
 
-    const priceNum = assignPrice ? parseInt(assignPrice, 10) : undefined
+    const priceNum = parseNonNegativeNumber(assignPrice, Number(assignmentPlayer.base_points) || 0)
     assignInFlightRef.current = true
     setIsAssigning(true)
     try {

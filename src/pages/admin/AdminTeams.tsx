@@ -25,7 +25,7 @@ import {
   uploadAsset
 } from '../../lib/data'
 import { getErrorMessage } from '../../lib/errors'
-import { getValidTeamColor } from '../../lib/utils'
+import { getValidTeamColor, parseNonNegativeNumber } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
 import {
@@ -276,7 +276,7 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
           name: nameVal || 'Unnamed Team',
           short_code: codeClean,
           color: colorVal || '#047554',
-          starting_purse: parseInt(purseVal, 10) || 1000,
+          starting_purse: parseNonNegativeNumber(purseVal, 1000),
           owner_display_name: ownerVal || undefined,
           valid: !rowError,
           error: rowError
@@ -457,7 +457,7 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
           color,
           owner_display_name: nextOwnerName,
           owner_photo_url: nextOwnerPhotoUrl,
-          starting_purse: Number(startingPurse) || 1000,
+          starting_purse: parseNonNegativeNumber(startingPurse, 1000),
           logo_url: nextLogoUrl
         })
         success(`Team "${name}" created successfully`)

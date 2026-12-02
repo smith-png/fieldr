@@ -803,7 +803,7 @@ export async function deleteReviewedRegistrationEntry(
   }
 
   const { error } = await supabase
-    .from('athlete_registrations')
+    .from('registrations')
     .delete()
     .eq('id', registration.id)
     .in('status', ['approved', 'rejected'])

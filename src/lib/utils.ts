@@ -108,4 +108,14 @@ export function formatDocumentDate(iso?: string | null): string {
   })
 }
 
-
+/**
+ * Parse a number that may legitimately be 0 (unlike `parseInt(x) || default`).
+ * Blank, non-numeric or negative input falls back to `fallback`.
+ */
+export function parseNonNegativeNumber(raw: string | number | null | undefined, fallback: number): number {
+  if (raw === null || raw === undefined) return fallback
+  const text = String(raw).trim()
+  if (text === '') return fallback
+  const n = Number(text)
+  return Number.isFinite(n) && n >= 0 ? n : fallback
+}

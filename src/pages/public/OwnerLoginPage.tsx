@@ -47,7 +47,7 @@ export const OwnerLoginPage: React.FC = () => {
         return
       }
 
-      const email = `${cleanId}@owners.fieldr.app`
+      const email = cleanId.includes('@') ? cleanId : `${cleanId}@owners.fieldr.app`
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password

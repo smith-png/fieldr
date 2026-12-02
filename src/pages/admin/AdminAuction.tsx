@@ -529,8 +529,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
   const hasActiveStageBid =
     projectorState.mode === 'auction' &&
     Boolean(stagePlayer) &&
-    (Boolean(projectorState.team_id) ||
-      (projectorState.current_bid != null && Number(projectorState.current_bid) > 0))
+    Boolean(projectorState.team_id)
 
   // Handlers for all auction actions (synchronous ref lock + disabled button state)
   const executeBringToStage = async (player: Player) => {
@@ -875,7 +874,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
             stagePlayer?.base_points ??
             0
         )
-      : projectorState.current_bid != null
+      : projectorState.team_id && projectorState.current_bid != null
       ? Number(projectorState.current_bid)
       : null
 
@@ -1415,7 +1414,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                     <button
                       type="button"
                       disabled={
-                        isPending || (!projectorState.team_id && projectorState.current_bid == null)
+                        isPending || !projectorState.team_id
                       }
                       onClick={handleClearBid}
                       className="min-h-[52px] px-4 rounded-full bg-transparent border border-border text-text hover:bg-surface-2 active:scale-[0.98] font-medium text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"

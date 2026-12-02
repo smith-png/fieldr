@@ -7,6 +7,7 @@ import {
   getValidTeamColor,
   isRecord,
   matchesSport,
+  parseNonNegativeNumber,
   toFiniteNumber,
   toNullableFiniteNumber,
   validatePdfFile
@@ -173,5 +174,24 @@ describe('formatDocumentDate', () => {
   })
   it('formats a valid date with the year', () => {
     expect(formatDocumentDate('2026-12-25T12:00:00Z')).toContain('2026')
+  })
+})
+
+describe('parseNonNegativeNumber', () => {
+  it('keeps 0 as a real value', () => {
+    expect(parseNonNegativeNumber('0', 100)).toBe(0)
+    expect(parseNonNegativeNumber(0, 100)).toBe(0)
+  })
+  it('uses the fallback for blank, invalid or negative input', () => {
+    expect(parseNonNegativeNumber('', 100)).toBe(100)
+    expect(parseNonNegativeNumber('   ', 100)).toBe(100)
+    expect(parseNonNegativeNumber('abc', 100)).toBe(100)
+    expect(parseNonNegativeNumber('-5', 100)).toBe(100)
+    expect(parseNonNegativeNumber(null, 100)).toBe(100)
+    expect(parseNonNegativeNumber(undefined, 100)).toBe(100)
+  })
+  it('parses ordinary whole numbers', () => {
+    expect(parseNonNegativeNumber('250', 100)).toBe(250)
+    expect(parseNonNegativeNumber('2.5', 100)).toBe(2.5)
   })
 })
