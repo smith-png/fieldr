@@ -291,7 +291,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
 
   // Pages State
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({})
-  const [selectedPageKey, setSelectedPageKey] = useState<'help_page' | 'about_page'>('help_page')
+  const [selectedPageKey, setSelectedPageKey] = useState<'help_page' | 'about_page' | 'rules_page'>('help_page')
   const [pageTitle, setPageTitle] = useState('')
   const [pageBody, setPageBody] = useState('')
   const [isSavingPage, setIsSavingPage] = useState(false)
@@ -518,7 +518,13 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       setPageTitle(page.title || '')
       setPageBody(page.body || '')
     } else {
-      setPageTitle(selectedPageKey === 'help_page' ? 'Help & Instructions' : 'About Fieldr')
+      setPageTitle(
+        selectedPageKey === 'help_page'
+          ? 'Help & Instructions'
+          : selectedPageKey === 'about_page'
+            ? 'About Fieldr'
+            : ''
+      )
       setPageBody('')
     }
   }, [selectedPageKey, siteSettings])
@@ -2465,7 +2471,8 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                 {(
                   [
                     { value: 'help_page', label: 'Help Page' },
-                    { value: 'about_page', label: 'About Page' }
+                    { value: 'about_page', label: 'About Page' },
+                    { value: 'rules_page', label: 'Rules Text' }
                   ] as const
                 ).map((opt) => {
                   const isSelected = selectedPageKey === opt.value
@@ -2495,14 +2502,19 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   htmlFor="setup-page-title"
                   className="block text-sm font-medium text-text mb-2"
                 >
-                  Page title
+                  {selectedPageKey === 'rules_page' ? 'Heading (optional)' : 'Page title'}
                 </label>
                 <input
                   id="setup-page-title"
                   type="text"
                   value={pageTitle}
                   onChange={(e) => setPageTitle(e.target.value)}
-                  required
+                  required={selectedPageKey !== 'rules_page'}
+                  placeholder={
+                    selectedPageKey === 'rules_page'
+                      ? 'Shown above the text on the Rules page'
+                      : undefined
+                  }
                   className="w-full min-h-[44px] bg-bg border border-border rounded-2xl px-4 py-2.5 text-sm text-text focus:outline-none focus:border-accent-bright"
                 />
               </div>
@@ -2513,7 +2525,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                     htmlFor="setup-page-body"
                     className="text-sm font-medium text-text"
                   >
-                    Page body
+                    {selectedPageKey === 'rules_page' ? 'Rules text' : 'Page body'}
                   </label>
                   <span className="text-xs text-muted">Markdown</span>
                 </div>
