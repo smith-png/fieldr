@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
   PUBLIC_BTN_SECONDARY,
+  PUBLIC_CARD,
   PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN_NARROW,
@@ -22,6 +23,7 @@ import {
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
+import { MarkdownLite } from '../../components/common/MarkdownLite'
 import { EmptyState, SkeletonBlock } from '../../components/ui'
 import {
   formatRulesDate,
@@ -29,6 +31,7 @@ import {
   getRulesPublicUrl,
   getSafeRulesDownloadFilename
 } from '../../lib/data/rules'
+import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import {
   isQueryFresh,
@@ -36,7 +39,14 @@ import {
   setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
-import type { RulesDocument } from '../../types'
+import type { PageContentSetting, RulesDocument } from '../../types'
+
+// Full markdown renderer loads after first paint; MarkdownLite covers the gap.
+const MarkdownContent = lazy(() =>
+  import('../../components/common/MarkdownContent').then((m) => ({
+    default: m.MarkdownContent
+  }))
+)
 
 export const RulesPage: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -47,6 +57,27 @@ export const RulesPage: React.FC = () => {
 
   const [documents, setDocuments] = useState<RulesDocument[]>(initialDocuments)
   const [isLoading, setIsLoading] = useState<boolean>(!publicCache.rulesDocuments.loaded)
+
+  const [rulesText, setRulesText] = useState<PageContentSetting | null>(() =>
+    publicCache.pageContent.has('rules_page')
+      ? (publicCache.pageContent.get('rules_page') ?? null)
+      : readStoredPageContent('rules_page')
+  )
+
+  // Admin-editable rules text (Setup > Content > Rules Text), shown below the documents.
+  useEffect(() => {
+    let mounted = true
+    fetchPageContent('rules_page')
+      .then((next) => {
+        if (mounted) setRulesText(next)
+      })
+      .catch((err) => {
+        logError('Failed to load rules text:', err)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -198,6 +229,21 @@ export const RulesPage: React.FC = () => {
               )
             })}
           </ol>
+        )}
+
+        {rulesText?.body?.trim() && (
+          <section className={`${PUBLIC_CARD} mt-8`} aria-label="Rules text">
+            {rulesText.title.trim() && (
+              <div className="pb-5 mb-6 border-b border-border">
+                <h2 className="font-syne font-bold text-xl sm:text-2xl text-text tracking-tight">
+                  {rulesText.title}
+                </h2>
+              </div>
+            )}
+            <Suspense fallback={<MarkdownLite content={rulesText.body} />}>
+              <MarkdownContent content={rulesText.body} />
+            </Suspense>
+          </section>
         )}
       </main>
 
