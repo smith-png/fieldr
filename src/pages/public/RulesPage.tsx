@@ -10,7 +10,6 @@ import {
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
-import { MarkdownLite } from '../../components/common/MarkdownLite'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
@@ -24,6 +23,7 @@ import {
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
+import { MarkdownLite } from '../../components/common/MarkdownLite'
 import { EmptyState, SkeletonBlock } from '../../components/ui'
 import {
   formatRulesDate,
@@ -41,6 +41,7 @@ import {
 } from '../../lib/queryCache'
 import type { PageContentSetting, RulesDocument } from '../../types'
 
+// Full markdown renderer loads after first paint; MarkdownLite covers the gap.
 const MarkdownContent = lazy(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
     default: m.MarkdownContent
@@ -56,11 +57,27 @@ export const RulesPage: React.FC = () => {
 
   const [documents, setDocuments] = useState<RulesDocument[]>(initialDocuments)
   const [isLoading, setIsLoading] = useState<boolean>(!publicCache.rulesDocuments.loaded)
+
   const [rulesText, setRulesText] = useState<PageContentSetting | null>(() =>
     publicCache.pageContent.has('rules_page')
       ? (publicCache.pageContent.get('rules_page') ?? null)
       : readStoredPageContent('rules_page')
   )
+
+  // Admin-editable rules text (Setup > Content > Rules Text), shown below the documents.
+  useEffect(() => {
+    let mounted = true
+    fetchPageContent('rules_page')
+      .then((next) => {
+        if (mounted) setRulesText(next)
+      })
+      .catch((err) => {
+        logError('Failed to load rules text:', err)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -101,20 +118,6 @@ export const RulesPage: React.FC = () => {
 
     void loadData()
 
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  useEffect(() => {
-    let mounted = true
-    fetchPageContent('rules_page')
-      .then((content) => {
-        if (mounted) setRulesText(content)
-      })
-      .catch((err) => {
-        logError('Failed to load rules text:', err)
-      })
     return () => {
       mounted = false
     }
