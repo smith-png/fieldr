@@ -19,11 +19,13 @@ import type {
   Sport
 } from '../../types'
 import {
+  REGISTRATION_ROLL_NUMBER_ERROR,
   approveRegistration,
   clearRegistrationHistory,
   deleteReviewedRegistrationEntry,
   formatAthleteCode,
   getPendingPhotoSignedUrls,
+  isValidRegistrationRollNo,
   listAdminRegistrations,
   purgeRejectedAndIncompleteRegistrations,
   rejectRegistration
@@ -61,8 +63,6 @@ interface EditRowDraft {
 }
 
 const PAGE_SIZE = 10
-const ROLL_NUMBER_REGEX = /^\d{1,5}$/
-const ROLL_NUMBER_ERROR = 'Enter your roll number using digits only (for example 23131)'
 
 function sanitizeRollNo(value: string): string {
   return value.replace(/\D/g, '').slice(0, 5)
@@ -419,9 +419,9 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
       showToast('Name is required.', 'error')
       return
     }
-    if (!ROLL_NUMBER_REGEX.test(trimmedRoll)) {
-      setEditRollError(ROLL_NUMBER_ERROR)
-      showToast(ROLL_NUMBER_ERROR, 'error')
+    if (!isValidRegistrationRollNo(trimmedRoll)) {
+      setEditRollError(REGISTRATION_ROLL_NUMBER_ERROR)
+      showToast(REGISTRATION_ROLL_NUMBER_ERROR, 'error')
       return
     }
     setEditRollError(null)
@@ -1088,8 +1088,9 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                   id="edit-reg-roll"
                   type="text"
                   inputMode="numeric"
-                  pattern="[0-9]*"
+                  pattern="[0-9]{5}"
                   required
+                  minLength={5}
                   maxLength={5}
                   autoComplete="off"
                   placeholder="e.g. 23131"
@@ -1098,10 +1099,10 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                     const raw = e.target.value
                     const cleaned = sanitizeRollNo(raw)
                     setEditRollNo(cleaned)
-                    if (ROLL_NUMBER_REGEX.test(cleaned)) {
+                    if (isValidRegistrationRollNo(cleaned)) {
                       setEditRollError(null)
                     } else if (raw !== cleaned || editRollError) {
-                      setEditRollError(ROLL_NUMBER_ERROR)
+                      setEditRollError(REGISTRATION_ROLL_NUMBER_ERROR)
                     }
                   }}
                   onPaste={(e) => {
@@ -1112,15 +1113,15 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                     const raw = editRollNo.slice(0, start) + pasted + editRollNo.slice(end)
                     const cleaned = sanitizeRollNo(raw)
                     setEditRollNo(cleaned)
-                    if (ROLL_NUMBER_REGEX.test(cleaned)) {
+                    if (isValidRegistrationRollNo(cleaned)) {
                       setEditRollError(null)
                     } else {
-                      setEditRollError(ROLL_NUMBER_ERROR)
+                      setEditRollError(REGISTRATION_ROLL_NUMBER_ERROR)
                     }
                   }}
                   onBlur={() => {
-                    if (!ROLL_NUMBER_REGEX.test(editRollNo)) {
-                      setEditRollError(ROLL_NUMBER_ERROR)
+                    if (!isValidRegistrationRollNo(editRollNo)) {
+                      setEditRollError(REGISTRATION_ROLL_NUMBER_ERROR)
                     }
                   }}
                   aria-invalid={Boolean(editRollError)}

@@ -40,7 +40,9 @@ import { SkeletonBlock, SkeletonText } from '../../components/ui'
 import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import {
   DEFAULT_CONFIRMATION_MESSAGE,
+  REGISTRATION_ROLL_NUMBER_ERROR,
   getActiveSeason,
+  isValidRegistrationRollNo,
   submitPublicRegistration
 } from '../../lib/data'
 import { getErrorMessage } from '../../lib/errors'
@@ -81,9 +83,6 @@ function formatDateTimeReadable(iso?: string | null): string | null {
 function formatKb(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
-
-const ROLL_NUMBER_REGEX = /^\d{1,5}$/
-const ROLL_NUMBER_ERROR = 'Enter your roll number using digits only (for example 23131)'
 
 function sanitizeRollNo(value: string): string {
   return value.replace(/\D/g, '').slice(0, 5)
@@ -295,8 +294,8 @@ export const RegisterPage: React.FC = () => {
       setFormError('Please enter your full name (2 to 100 characters).')
       return
     }
-    if (!ROLL_NUMBER_REGEX.test(trimmedRoll)) {
-      setRollNoError(ROLL_NUMBER_ERROR)
+    if (!isValidRegistrationRollNo(trimmedRoll)) {
+      setRollNoError(REGISTRATION_ROLL_NUMBER_ERROR)
       return
     }
     setRollNoError(null)
@@ -582,8 +581,9 @@ export const RegisterPage: React.FC = () => {
                       id="reg-roll-no"
                       type="text"
                       inputMode="numeric"
-                      pattern="[0-9]*"
+                      pattern="[0-9]{5}"
                       required
+                      minLength={5}
                       maxLength={5}
                       autoComplete="off"
                       value={rollNo}
@@ -591,10 +591,10 @@ export const RegisterPage: React.FC = () => {
                         const raw = e.target.value
                         const cleaned = sanitizeRollNo(raw)
                         setRollNo(cleaned)
-                        if (ROLL_NUMBER_REGEX.test(cleaned)) {
+                        if (isValidRegistrationRollNo(cleaned)) {
                           setRollNoError(null)
                         } else if (raw !== cleaned || rollNoError) {
-                          setRollNoError(ROLL_NUMBER_ERROR)
+                          setRollNoError(REGISTRATION_ROLL_NUMBER_ERROR)
                         }
                       }}
                       onPaste={(e) => {
@@ -605,15 +605,15 @@ export const RegisterPage: React.FC = () => {
                         const raw = rollNo.slice(0, start) + pasted + rollNo.slice(end)
                         const cleaned = sanitizeRollNo(raw)
                         setRollNo(cleaned)
-                        if (ROLL_NUMBER_REGEX.test(cleaned)) {
+                        if (isValidRegistrationRollNo(cleaned)) {
                           setRollNoError(null)
                         } else {
-                          setRollNoError(ROLL_NUMBER_ERROR)
+                          setRollNoError(REGISTRATION_ROLL_NUMBER_ERROR)
                         }
                       }}
                       onBlur={() => {
-                        if (!ROLL_NUMBER_REGEX.test(rollNo)) {
-                          setRollNoError(ROLL_NUMBER_ERROR)
+                        if (!isValidRegistrationRollNo(rollNo)) {
+                          setRollNoError(REGISTRATION_ROLL_NUMBER_ERROR)
                         }
                       }}
                       aria-invalid={Boolean(rollNoError)}
@@ -632,7 +632,7 @@ export const RegisterPage: React.FC = () => {
                       </p>
                     )}
                     <p id="reg-roll-no-help" className="mt-1.5 text-xs text-muted">
-                      Digits only, up to 5 digits. Used only for verification. Never shown publicly.
+                      Digits only, exactly 5 digits. Used only for verification. Never shown publicly.
                     </p>
                   </div>
 

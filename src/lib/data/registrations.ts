@@ -15,6 +15,13 @@ import { invalidateRegistrationStatus } from '../registrationStatusStore'
 
 export const REGISTRATION_PENDING_BUCKET = 'registration-pending'
 
+export const REGISTRATION_ROLL_NUMBER_REGEX = /^[0-9]{5}$/
+export const REGISTRATION_ROLL_NUMBER_ERROR = 'Roll number must be exactly 5 digits.'
+
+export function isValidRegistrationRollNo(value: string): boolean {
+  return REGISTRATION_ROLL_NUMBER_REGEX.test(value)
+}
+
 export const DEFAULT_CONFIRMATION_MESSAGE = 'Submitted. An admin will review your entry.'
 export const DEFAULT_INSTRUCTIONS_MD =
   'Complete your details below, select every sport you are entering, and upload a recent portrait photo. Have the registration code from the organizers ready.'
@@ -254,6 +261,10 @@ export async function submitPublicRegistration(
   if (!consent) {
     throw new AppError('You must confirm consent before submitting.')
   }
+  const trimmedRollNo = rollNo.trim()
+  if (!isValidRegistrationRollNo(trimmedRollNo)) {
+    throw new AppError(REGISTRATION_ROLL_NUMBER_ERROR)
+  }
 
   onStepChange?.('submitting')
 
@@ -264,7 +275,7 @@ export async function submitPublicRegistration(
   // Step 1: Server-validated insert via SECURITY DEFINER RPC (checks window, code, rate limit, duplicates)
   const { data: rpcData, error: rpcError } = await supabase.rpc('submit_athlete_registration', {
     p_full_name: fullName.trim(),
-    p_roll_no: rollNo.trim(),
+    p_roll_no: trimmedRollNo,
     p_academic_year: academicYear,
     p_sport_entries: sportEntries,
     p_consent: consent,
@@ -542,7 +553,7 @@ export async function approveRegistration(
   const sportEntries = overrides?.sportEntries ?? registration.sport_entries
 
   if (!fullName) throw new AppError('Athlete name is required.')
-  if (!rollNo) throw new AppError('Roll number is required.')
+  if (!isValidRegistrationRollNo(rollNo)) throw new AppError(REGISTRATION_ROLL_NUMBER_ERROR)
   if (!sportEntries || sportEntries.length === 0) {
     throw new AppError('At least one sport entry is required.')
   }
