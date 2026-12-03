@@ -4,7 +4,7 @@ import { ArrowUpRight } from '@phosphor-icons/react'
 import { SPORTS, type SportSlug } from '../../lib/sports'
 import { prefetchRoute } from '../../lib/queryCache'
 import type { Sport } from '../../types'
-import { SportArt, useInViewOnce } from './SportArt'
+import { SportArt, useSportArtBuildIn } from './SportArt'
 
 interface SportCardsGridProps {
   playerCounts: Record<SportSlug, number>
@@ -21,7 +21,7 @@ interface SportCardProps {
 }
 
 const SportCard: React.FC<SportCardProps> = ({ slug, label, index, count, countsLoaded }) => {
-  const [ref, seen] = useInViewOnce<HTMLAnchorElement>(0.3)
+  const { ref, play: seen, isStatic } = useSportArtBuildIn<HTMLAnchorElement>(slug, 0.3)
   const indexLabel = String(index + 1).padStart(2, '0')
   const delay = index * 0.12
 
@@ -33,7 +33,7 @@ const SportCard: React.FC<SportCardProps> = ({ slug, label, index, count, counts
       onFocus={() => prefetchRoute(`/rosters/${slug}`)}
       onTouchStart={() => prefetchRoute(`/rosters/${slug}`)}
       style={{ ['--sa-base' as string]: `${delay}s` } as React.CSSProperties}
-      className={`sa-card ${
+      className={`sa-card ${isStatic ? 'sa-static' : ''} ${
         seen ? 'sa-card-play' : ''
       } pub-card-lift group relative flex flex-col justify-between bg-surface border border-border rounded-2xl p-4 md:p-7 hover:border-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright overflow-hidden`}
     >

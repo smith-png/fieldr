@@ -1,12 +1,13 @@
 import { logError } from '../../lib/logger'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Funnel } from '@phosphor-icons/react'
+import { ArrowLeft, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
+  PUBLIC_INPUT,
   PUBLIC_CARD,
   PUBLIC_KICKER,
   PUBLIC_MAIN,
@@ -19,6 +20,7 @@ import {
 } from '../../components/public/publicStyles'
 import { RosterPlayerCard, RosterScoutModal } from '../../components/roster'
 import { EmptyState, SkeletonCard } from '../../components/ui'
+import { BackToTopButton } from '../../components/ui/BackToTopButton'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersPaged } from '../../lib/data/players'
 import { getPublicTeams, getRolesForSport, getSports } from '../../lib/data/teams'
@@ -68,6 +70,9 @@ export const RosterSportPage: React.FC = () => {
   const [teams, setTeams] = useState<PublicTeam[]>(initialTeams)
   const [selectedYear, setSelectedYear] = useState<string>(initialYear)
   const [selectedRole, setSelectedRole] = useState<string>(initialRole)
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const searchActive = debouncedSearch !== ''
 
   // Dynamic sport & roles loaded from the sports table in database
   const [sportName, setSportName] = useState<string>(initialSportInfo?.name || '')
@@ -98,6 +103,7 @@ export const RosterSportPage: React.FC = () => {
   const sentinelRef = useRef<HTMLDivElement>(null)
   const requestIdRef = useRef<number>(0)
   const prevSportRef = useRef<string>(normalizedSport)
+  const prevSearchRef = useRef<string>('')
 
   const handleCloseModal = useCallback(() => {
     setExpandedPlayer(null)
@@ -112,6 +118,9 @@ export const RosterSportPage: React.FC = () => {
     const nextRole = parseRoleParam(searchParams.get('role'))
     setSelectedRole(nextRole)
     setSelectedYear(nextYear)
+    setSearchInput('')
+    setDebouncedSearch('')
+    prevSearchRef.current = ''
     setExpandedPlayer(null)
 
     const cachedInfo = publicCache.rosterSportInfo.get(normalizedSport)
@@ -264,7 +273,7 @@ export const RosterSportPage: React.FC = () => {
   const handleSelectYear = (yr: string) => {
     if (yr === selectedYear) return
     const nextKey = getRosterQueryKey(normalizedSport, yr, selectedRole)
-    const cached = publicCache.rosterPagedQueries.get(nextKey)
+    const cached = searchActive ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedYear(yr)
     updateFilterParams(yr, selectedRole)
     if (cached) {
@@ -281,7 +290,7 @@ export const RosterSportPage: React.FC = () => {
   const handleSelectRole = (role: string) => {
     if (role === selectedRole) return
     const nextKey = getRosterQueryKey(normalizedSport, selectedYear, role)
-    const cached = publicCache.rosterPagedQueries.get(nextKey)
+    const cached = searchActive ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedRole(role)
     updateFilterParams(selectedYear, role)
     if (cached) {
@@ -295,6 +304,30 @@ export const RosterSportPage: React.FC = () => {
     }
   }
 
+  // Debounce the search box so we query the server once typing pauses
+  useEffect(() => {
+    const next = searchInput.trim().replace(/\s+/g, ' ')
+    const timer = window.setTimeout(() => setDebouncedSearch(next), next === '' ? 0 : 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+
+  // When the search is cleared, show the cached unfiltered list straight away
+  useEffect(() => {
+    if (prevSearchRef.current === debouncedSearch) return
+    const hadSearch = prevSearchRef.current !== ''
+    prevSearchRef.current = debouncedSearch
+    if (debouncedSearch !== '' || !hadSearch) return
+    const cached = publicCache.rosterPagedQueries.get(
+      getRosterQueryKey(normalizedSport, selectedYear, selectedRole)
+    )
+    if (cached) {
+      setPlayers(cached.players)
+      setTotalCount(cached.totalCount)
+      setHasMore(cached.hasMore)
+      setIsFilterLoading(false)
+    }
+  }, [debouncedSearch, normalizedSport, selectedYear, selectedRole])
+
   // Fetch players on filter change or pagination
   const fetchPlayers = useCallback(
     async (offset: number, append = false) => {
@@ -304,7 +337,10 @@ export const RosterSportPage: React.FC = () => {
 
       const queryKey = getRosterQueryKey(normalizedSport, selectedYear, selectedRole)
       const cacheKey = `public:rosterSport:${queryKey}`
-      const cached = offset === 0 ? publicCache.rosterPagedQueries.get(queryKey) : undefined
+      const searchTerm = debouncedSearch
+      const isSearching = searchTerm !== ''
+      const cached =
+        offset === 0 && !isSearching ? publicCache.rosterPagedQueries.get(queryKey) : undefined
 
       if (!append && cached) {
         setIsLoading(false)
@@ -335,6 +371,7 @@ export const RosterSportPage: React.FC = () => {
           sport: normalizedSport,
           academicYear: selectedYear === 'All' ? undefined : selectedYear,
           playingRole: selectedRole === 'All' ? undefined : selectedRole,
+          search: isSearching ? searchTerm : undefined,
           offset,
           limit: 20
         })
@@ -345,6 +382,12 @@ export const RosterSportPage: React.FC = () => {
           setTotalCount(result.totalCount)
           setHasMore(result.hasMore)
           setPlayers((prev) => [...prev, ...result.players])
+        } else if (isSearching) {
+          // Search results are never cached: always show exactly what the server returned
+          setPlayers(result.players)
+          setTotalCount(result.totalCount)
+          setHasMore(result.hasMore)
+          setHasLoadedSportOnce(true)
         } else {
           const nextEntry = {
             players: result.players,
@@ -377,7 +420,15 @@ export const RosterSportPage: React.FC = () => {
         }
       }
     },
-    [isSportValid, isSportChecked, normalizedSport, selectedYear, selectedRole, hasLoadedSportOnce]
+    [
+      isSportValid,
+      isSportChecked,
+      normalizedSport,
+      selectedYear,
+      selectedRole,
+      debouncedSearch,
+      hasLoadedSportOnce
+    ]
   )
 
   // Reset & refetch when filters change (or immediately on mount for known sports)
@@ -489,8 +540,58 @@ export const RosterSportPage: React.FC = () => {
 
         {/* Filters Section: single horizontally scrollable rows on mobile, never wrapping */}
         <div className={`${PUBLIC_CARD} mb-8 p-4 sm:p-5 space-y-3.5`}>
-          {/* Academic Year Filter */}
+          {/* Search by name or athlete code */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 min-w-0">
+            <label
+              htmlFor="roster-search"
+              className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted shrink-0 sm:w-14"
+            >
+              Search
+            </label>
+            <div className="relative flex-1 min-w-0">
+              <MagnifyingGlass
+                size={16}
+                weight="regular"
+                aria-hidden="true"
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
+              />
+              <input
+                id="roster-search"
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={60}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setDebouncedSearch(searchInput.trim().replace(/\s+/g, ' '))
+                    e.currentTarget.blur()
+                  } else if (e.key === 'Escape') {
+                    setSearchInput('')
+                  }
+                }}
+                placeholder="Name or athlete code"
+                className={`${PUBLIC_INPUT} pl-10 pr-11`}
+              />
+              {searchInput !== '' && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-muted hover:text-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <X size={16} weight="bold" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Academic Year Filter */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 pt-3.5 border-t border-border min-w-0">
             <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted shrink-0 sm:w-14">
               Year
             </span>
@@ -552,13 +653,22 @@ export const RosterSportPage: React.FC = () => {
             icon={Funnel}
             statusLabel="NO RECORDS"
             title="No Athletes Found"
-            description="No athletes match the selected filters."
+            description={
+              searchActive
+                ? `No athletes match "${debouncedSearch}".`
+                : 'No athletes match the selected filters.'
+            }
             actionLabel={
-              selectedYear !== 'All' || selectedRole !== 'All' ? 'Reset filters' : undefined
+              selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
+                ? searchInput !== '' && selectedYear === 'All' && selectedRole === 'All'
+                  ? 'Clear search'
+                  : 'Reset filters'
+                : undefined
             }
             onAction={
-              selectedYear !== 'All' || selectedRole !== 'All'
+              selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
                 ? () => {
+                    setSearchInput('')
                     setSelectedYear('All')
                     setSelectedRole('All')
                     updateFilterParams('All', 'All')
@@ -599,6 +709,8 @@ export const RosterSportPage: React.FC = () => {
           </>
         )}
       </main>
+
+      <BackToTopButton />
 
       {/* Expanded Player Floating Modal */}
       <RosterScoutModal

@@ -43,7 +43,7 @@ const RosterPlayerCardInner: React.FC<RosterPlayerCardProps> = ({
           ? ({ '--team-color': resolvedTeamColor } as React.CSSProperties)
           : undefined
       }
-      className={`group relative overflow-hidden rounded-2xl border border-solid p-4 sm:p-5 text-left flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright min-w-0 ${
+      className={`rc-cv group relative overflow-hidden rounded-2xl border border-solid p-4 sm:p-5 text-left flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright min-w-0 ${
         handleClick ? 'cursor-pointer pub-card-lift' : ''
       } ${
         resolvedTeamColor

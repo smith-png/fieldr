@@ -93,6 +93,27 @@ interface PublicSquadRow {
   team_logo_url?: string | null
 }
 
+/**
+ * Builds a PostgREST `or` filter for the public roster search box: matches the player name
+ * (partial, case-insensitive) and, when the text looks like a number or "#0012", the athlete code.
+ * Characters that have meaning inside a PostgREST filter string are stripped from the text.
+ */
+function buildPublicPlayerSearchFilter(raw: string | undefined): string | null {
+  const cleaned = (raw ?? '')
+    .replace(/[,()%_*\\"']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+  if (!cleaned) return null
+
+  const parts = [`name.ilike.%${cleaned}%`]
+  const codeText = cleaned.replace(/^#/, '')
+  if (/^\d{1,9}$/.test(codeText)) {
+    parts.push(`athlete_code.eq.${parseInt(codeText, 10)}`)
+  }
+  return parts.join(',')
+}
+
 const supabasePlayersService: PlayersServiceWithRefund = {
   // Admin and projector lookup: merges public_players view with players table
   async getPlayers(seasonId: string): Promise<Player[]> {
@@ -258,7 +279,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
   async getPublicPlayersPaged(
     params: PublicPlayersPagedParams
   ): Promise<PublicPlayersPagedResult> {
-    const { sport, role: playingRole, academicYear, cursor, pageSize = 12 } = params
+    const { sport, role: playingRole, academicYear, search, cursor, pageSize = 12 } = params
     const offset = cursor ? parseInt(cursor, 10) : 0
     const limit = pageSize
 
@@ -282,6 +303,11 @@ const supabasePlayersService: PlayersServiceWithRefund = {
 
     if (playingRole && playingRole.toLowerCase() !== 'all') {
       query = query.eq('playing_role', playingRole)
+    }
+
+    const searchFilter = buildPublicPlayerSearchFilter(search)
+    if (searchFilter) {
+      query = query.or(searchFilter)
     }
 
     query = query
@@ -803,6 +829,7 @@ export async function getPublicPlayersPaged(
         sport: string
         academicYear?: string
         playingRole?: string
+        search?: string
         offset: number
         limit: number
       }
@@ -813,6 +840,7 @@ export async function getPublicPlayersPaged(
       sport: params.sport,
       role: params.playingRole,
       academicYear: params.academicYear,
+      search: params.search,
       cursor: String(params.offset),
       pageSize: params.limit
     })

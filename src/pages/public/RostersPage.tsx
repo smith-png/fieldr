@@ -5,7 +5,7 @@ import { ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
-import { SportArt, useInViewOnce } from '../../components/home/SportArt'
+import { SportArt, useSportArtBuildIn } from '../../components/home/SportArt'
 import {
   PUBLIC_FOLIO,
   PUBLIC_KICKER,
@@ -43,7 +43,7 @@ interface RosterSportCardProps {
 }
 
 const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, count }) => {
-  const [ref, seen] = useInViewOnce<HTMLAnchorElement>(0.3)
+  const { ref, play: seen, isStatic } = useSportArtBuildIn<HTMLAnchorElement>(slug, 0.3)
   const delay = index * 0.12
   const indexLabel = String(index + 1).padStart(2, '0')
 
@@ -55,7 +55,7 @@ const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, c
       onFocus={() => prefetchRoute(`/rosters/${slug}`)}
       onTouchStart={() => prefetchRoute(`/rosters/${slug}`)}
       style={{ ['--sa-base' as string]: `${delay}s` } as React.CSSProperties}
-      className={`sa-card ${
+      className={`sa-card ${isStatic ? 'sa-static' : ''} ${
         seen ? 'sa-card-play' : ''
       } pub-card-lift group bg-surface border border-border hover:border-accent-bright rounded-2xl p-3 sm:p-5 flex flex-col gap-3 sm:gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright min-w-0`}
     >

@@ -29,6 +29,48 @@ export function useInViewOnce<T extends Element>(threshold = 0.25) {
   return [ref, seen] as const
 }
 
+const PLAYED_PREFIX = 'fieldr:sport-art-played:'
+const playedInMemory = new Set<string>()
+
+function hasPlayed(slug: string): boolean {
+  if (playedInMemory.has(slug)) return true
+  try {
+    return window.sessionStorage.getItem(PLAYED_PREFIX + slug) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markPlayed(slug: string): void {
+  playedInMemory.add(slug)
+  try {
+    window.sessionStorage.setItem(PLAYED_PREFIX + slug, '1')
+  } catch {
+    // Storage unavailable (private mode): the in-memory set still covers this page session
+  }
+}
+
+/**
+ * Build-in animation state for a sport card. The animation plays once per browser
+ * session: after a card has played, later visits render its finished state instantly.
+ * A card only counts as played once it has actually scrolled into view.
+ */
+export function useSportArtBuildIn<T extends Element>(slug: string, threshold = 0.3) {
+  const [ref, seen] = useInViewOnce<T>(threshold)
+  // Decided once at mount, so marking it played does not flip the card to static mid-animation
+  const [alreadyPlayed] = useState(() => hasPlayed(slug))
+
+  useEffect(() => {
+    if (seen && !alreadyPlayed) markPlayed(slug)
+  }, [seen, alreadyPlayed, slug])
+
+  return {
+    ref,
+    play: seen || alreadyPlayed,
+    isStatic: alreadyPlayed
+  }
+}
+
 interface SportArtProps {
   slug: SportSlug
   /** Start the build-in animation (true once the card is on screen). */

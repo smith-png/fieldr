@@ -435,7 +435,11 @@ export const ResultsPage: React.FC = () => {
           setVisibleCount((prev) => Math.min(prev + FEED_PAGE_SIZE, filteredRows.length))
         }
       },
-      { rootMargin: '240px 0px' }
+      {
+        // Filtered views list inside a scrollable box: watch that box, not the page
+        root: sentinel.closest('[data-feed-scroll]'),
+        rootMargin: '240px 0px'
+      }
     )
 
     observer.observe(sentinel)

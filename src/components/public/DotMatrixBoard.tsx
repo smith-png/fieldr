@@ -56,6 +56,7 @@ const PHONE_PAGE_MAX_WIDTH_PX = 520
 const PHONE_PAGE_TARGET_COLS = 120
 const PHONE_PAGE_MIN_DOT_PX = 2.5
 const PHONE_MAIN_MIN_CAP_DOTS = 14
+const PHONE_MAIN_FLOOR_CAP_DOTS = 10
 const PHONE_MAIN_MAX_SINGLE_RATIO = 0.4
 const PHONE_MAIN_MAX_MULTI_RATIO = 0.26
 const PHONE_DIGIT_WITH_LABEL_MAX_RATIO = 0.45
@@ -2002,6 +2003,7 @@ function rasterizePhonePageMessage(
   const mainMaxLines: 1 | 2 | 3 = digitsWithLabel ? 1 : 3
   const noTruncateMain = digitsWithLabel || Boolean(message.noTruncate)
   let mainSpacing = BOARD_HEADLINE_SPACING
+  let mainMinCap = PHONE_MAIN_MIN_CAP_DOTS
 
   let mainFit = fitPhonePageLines(
     rctx,
@@ -2009,13 +2011,36 @@ function rasterizePhonePageMessage(
     maxW,
     availMainH,
     rows,
-    PHONE_MAIN_MIN_CAP_DOTS,
+    mainMinCap,
     singleLineMaxRatio,
     mainSpacing,
     mainMaxLines,
     false,
     noTruncateMain
   )
+
+  // On narrow screens a long word can be too wide at the normal minimum letter height.
+  // Rather than cutting letters off (AUCTION -> AUCTIO.), let the text go a little smaller first.
+  if (mainFit.truncated && !noTruncateMain && availMainH > PHONE_MAIN_FLOOR_CAP_DOTS) {
+    const relaxedFit = fitPhonePageLines(
+      rctx,
+      message.primary,
+      maxW,
+      availMainH,
+      rows,
+      PHONE_MAIN_FLOOR_CAP_DOTS,
+      singleLineMaxRatio,
+      mainSpacing,
+      mainMaxLines,
+      false,
+      noTruncateMain
+    )
+    const keptChars = (fit: { lines: string[] }) => fit.lines.reduce((sum, l) => sum + l.length, 0)
+    if (!relaxedFit.truncated || keptChars(relaxedFit) > keptChars(mainFit)) {
+      mainFit = relaxedFit
+      mainMinCap = PHONE_MAIN_FLOOR_CAP_DOTS
+    }
+  }
 
   // Verify holes of >= 2 dots stay open in 0, 6, 8, 9, O, D, B, G, S.
   // If any is closed, retry once at weight 600, then at a 1-dot larger cap height if it still fails.
@@ -2027,7 +2052,7 @@ function rasterizePhonePageMessage(
         maxW,
         availMainH,
         rows,
-        PHONE_MAIN_MIN_CAP_DOTS,
+        mainMinCap,
         singleLineMaxRatio,
         mainSpacing,
         mainMaxLines,

@@ -232,14 +232,43 @@ export const SoldFeedSection: React.FC<SoldFeedSectionProps> = ({
         />
       ) : (
         <div>
-          <div className="flex flex-col gap-3 sm:gap-3.5">
-            {visibleRows.map((row: PublicResultRow) => (
-              <ResultLedgerRow
-                key={row.player_id}
-                row={row}
-                showSport={selectedSport === 'all'}
-              />
-            ))}
+          {/* Filtered views can grow long: keep them in a fixed-height box that scrolls on its own
+              and loads more as you reach the bottom. The default view (latest 5) stays plain. */}
+          <div
+            data-feed-scroll={hasActiveFilters ? '' : undefined}
+            tabIndex={hasActiveFilters ? 0 : undefined}
+            aria-label={hasActiveFilters ? `${feedTitle} list` : undefined}
+            className={
+              hasActiveFilters
+                ? 'max-h-[70vh] overflow-y-auto rounded-2xl pr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright'
+                : undefined
+            }
+          >
+            <div className="flex flex-col gap-3 sm:gap-3.5">
+              {visibleRows.map((row: PublicResultRow) => (
+                <ResultLedgerRow
+                  key={row.player_id}
+                  row={row}
+                  showSport={selectedSport === 'all'}
+                />
+              ))}
+            </div>
+
+            {/* Infinite scroll sentinel & accessible fallback (filtered views only) */}
+            {hasMore && (
+              <div
+                ref={sentinelRef}
+                className="pt-6 pb-1 flex items-center justify-center min-h-[48px]"
+              >
+                <button
+                  type="button"
+                  onClick={onLoadMore}
+                  className={`${PUBLIC_BTN_SECONDARY} px-5 py-2 text-xs`}
+                >
+                  Load more ({remainingToLoad} remaining)
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Closing block in default view when more than 5 sales exist */}
@@ -259,22 +288,6 @@ export const SoldFeedSection: React.FC<SoldFeedSectionProps> = ({
                 <span>View all teams</span>
                 <ArrowUpRight size={16} weight="regular" aria-hidden="true" />
               </Link>
-            </div>
-          )}
-
-          {/* Infinite scroll sentinel & accessible fallback (filtered views only) */}
-          {hasMore && (
-            <div
-              ref={sentinelRef}
-              className="pt-6 flex items-center justify-center min-h-[48px]"
-            >
-              <button
-                type="button"
-                onClick={onLoadMore}
-                className={`${PUBLIC_BTN_SECONDARY} px-5 py-2 text-xs`}
-              >
-                Load more ({remainingToLoad} remaining)
-              </button>
             </div>
           )}
         </div>

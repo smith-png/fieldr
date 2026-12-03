@@ -545,6 +545,20 @@ button, input, select, textarea {
 @keyframes sa-line { to { transform: scaleX(1); } }
 @keyframes sa-text { to { opacity: 1; transform: translateY(0); } }
 
+/* Already played this session: show the finished illustration immediately */
+.sa-static .sa .sa-fade,
+.sa-static .sa .sa-rise,
+.sa-static .sa .sa-pop { opacity: 1 !important; transform: none !important; animation: none !important; }
+.sa-static .sa .sa-draw { stroke-dashoffset: 0 !important; animation: none !important; }
+.sa-card.sa-static .sa-line,
+.sa-card.sa-static .sa-text { opacity: 1 !important; transform: none !important; animation: none !important; }
+
+/* Roster cards: skip layout and paint work for cards far off screen */
+.rc-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 13rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sa .sa-fade,
   .sa .sa-rise,
