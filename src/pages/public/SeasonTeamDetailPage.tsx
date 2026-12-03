@@ -77,6 +77,7 @@ interface OwnerAnnouncementRow {
 }
 
 const ANNOUNCEMENT_REALTIME_DEBOUNCE_MS = 250
+const OWNER_PANEL_REFRESH_MS = 20_000
 
 function getCachedTeamDetail(
   seasonId?: string,
@@ -306,7 +307,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
     }
   }, [])
 
-  const fetchOwnerOverview = async () => {
+  const fetchOwnerOverview = async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true
     const reqId = ++overviewReqIdRef.current
     if (!user || user.role !== 'owner' || !teamId || !supabase) {
       setOwnerOverview(null)
@@ -318,8 +320,10 @@ export const SeasonTeamDetailPage: React.FC = () => {
       return
     }
     try {
-      setIsLoadingOverview(true)
-      setOwnerOverviewError(null)
+      if (!silent) {
+        setIsLoadingOverview(true)
+        setOwnerOverviewError(null)
+      }
       const [overviewRes, settingsRes] = await Promise.all([
         supabase.rpc('owner_team_overview'),
         id ? getAuctionSettings(id).catch(() => null) : Promise.resolve(null)
@@ -329,6 +333,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
       const { data, error } = overviewRes
       if (error) {
         logError('owner_team_overview error:', error)
+        // Background refresh: keep showing the last good data instead of an error
+        if (silent) return
         setOwnerOverview(null)
         setOverviewUpdatedAt(null)
         setOwnerOverviewError(error.message || 'Could not load owner overview.')
@@ -338,9 +344,11 @@ export const SeasonTeamDetailPage: React.FC = () => {
       const matched = items.find(
         (item) => item && String(item.team_id || item.id) === String(teamId)
       )
-      setOwnerOverview(matched || null)
-      setOwnerOverviewError(null)
-      setOverviewUpdatedAt(matched ? new Date() : null)
+      if (!silent || matched) {
+        setOwnerOverview(matched || null)
+        setOwnerOverviewError(null)
+        setOverviewUpdatedAt(matched ? new Date() : null)
+      }
 
       const rawSettingsMax = settingsRes?.max_squad_size
       const resolvedSettingsMax =
@@ -435,6 +443,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
     } catch (err) {
       if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
       logError('Failed to load owner overview:', err)
+      // Background refresh: keep showing the last good data instead of an error
+      if (silent) return
       setOwnerOverview(null)
       setOverviewUpdatedAt(null)
       setOwnerOverviewError(
@@ -600,6 +610,39 @@ export const SeasonTeamDetailPage: React.FC = () => {
   useEffect(() => {
     void loadData()
   }, [id, teamId])
+
+  // Owner Panel auto-refresh: keeps purse and roster current while the tab is open
+  const ownerPanelRefreshRef = useRef<() => Promise<void>>(async () => {})
+  ownerPanelRefreshRef.current = async () => {
+    await Promise.all([fetchOwnerOverview({ silent: true }), loadData({ force: true })])
+  }
+  const isOwnerAutoRefreshingRef = useRef(false)
+
+  useEffect(() => {
+    if (isAuthLoading || user?.role !== 'owner' || !teamId || !id) return
+
+    const runRefresh = () => {
+      if (document.visibilityState !== 'visible') return
+      if (isOwnerAutoRefreshingRef.current) return
+      isOwnerAutoRefreshingRef.current = true
+      void ownerPanelRefreshRef
+        .current()
+        .catch(() => {})
+        .finally(() => {
+          isOwnerAutoRefreshingRef.current = false
+        })
+    }
+
+    const intervalId = window.setInterval(runRefresh, OWNER_PANEL_REFRESH_MS)
+    document.addEventListener('visibilitychange', runRefresh)
+    window.addEventListener('online', runRefresh)
+
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', runRefresh)
+      window.removeEventListener('online', runRefresh)
+    }
+  }, [isAuthLoading, user?.role, user?.id, id, teamId])
 
   const ownerName = team?.owner_display_name?.trim() || ''
   const ownerPhotoUrl = team?.owner_photo_url?.trim() || ''
