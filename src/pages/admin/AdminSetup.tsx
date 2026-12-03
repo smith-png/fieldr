@@ -49,6 +49,7 @@ import {
   updateSiteSetting
 } from '../../lib/data'
 import { publicCache } from '../../lib/publicCache'
+import { DEFAULT_PRIVACY_BODY, DEFAULT_PRIVACY_TITLE } from '../../lib/privacyDefaults'
 import {
   Button,
   EmptyState,
@@ -291,7 +292,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
 
   // Pages State
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({})
-  const [selectedPageKey, setSelectedPageKey] = useState<'help_page' | 'about_page' | 'rules_page'>('help_page')
+  const [selectedPageKey, setSelectedPageKey] = useState<'help_page' | 'about_page' | 'rules_page' | 'privacy_page'>('help_page')
   const [pageTitle, setPageTitle] = useState('')
   const [pageBody, setPageBody] = useState('')
   const [isSavingPage, setIsSavingPage] = useState(false)
@@ -523,9 +524,11 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
           ? 'Help & Instructions'
           : selectedPageKey === 'about_page'
             ? 'About Fieldr'
-            : ''
+            : selectedPageKey === 'privacy_page'
+              ? DEFAULT_PRIVACY_TITLE
+              : ''
       )
-      setPageBody('')
+      setPageBody(selectedPageKey === 'privacy_page' ? DEFAULT_PRIVACY_BODY : '')
     }
   }, [selectedPageKey, siteSettings])
 
@@ -2466,13 +2469,14 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
               <div
                 role="radiogroup"
                 aria-label="Select public page"
-                className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max self-start sm:self-auto"
+                className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border max-w-full overflow-x-auto self-start sm:self-auto"
               >
                 {(
                   [
                     { value: 'help_page', label: 'Help Page' },
                     { value: 'about_page', label: 'About Page' },
-                    { value: 'rules_page', label: 'Rules Text' }
+                    { value: 'rules_page', label: 'Rules Text' },
+                    { value: 'privacy_page', label: 'Privacy Policy' }
                   ] as const
                 ).map((opt) => {
                   const isSelected = selectedPageKey === opt.value

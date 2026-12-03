@@ -95,7 +95,7 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/handbook', () => import('../pages/public/HandbookPage'))
     return
   }
-  if (cleanPath === '/help' || cleanPath === '/about') {
+  if (cleanPath === '/help' || cleanPath === '/about' || cleanPath === '/privacy') {
     runOncePrefetch('route:/content', () => import('../pages/public/ContentPage'))
     return
   }

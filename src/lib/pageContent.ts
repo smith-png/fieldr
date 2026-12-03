@@ -3,7 +3,7 @@ import { publicCache } from './publicCache'
 import { setCachedQuery } from './queryCache'
 import type { PageContentSetting } from '../types'
 
-export type PageContentKey = 'help_page' | 'about_page' | 'rules_page'
+export type PageContentKey = 'help_page' | 'about_page' | 'rules_page' | 'privacy_page'
 
 const STORAGE_PREFIX = 'fieldr_page_content_v1:'
 
@@ -94,7 +94,9 @@ export function prefetchPageContentForPath(pathname: string): void {
         ? 'about_page'
         : clean === '/rules'
           ? 'rules_page'
-          : null
+          : clean === '/privacy'
+            ? 'privacy_page'
+            : null
   if (!key) return
   void fetchPageContent(key).catch(() => {
     // The page retries and shows its own fallback.

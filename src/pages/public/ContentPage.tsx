@@ -16,7 +16,9 @@ import {
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
 import { SkeletonText } from '../../components/ui'
+import { clearFieldrDeviceData } from '../../lib/clearDeviceData'
 import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
+import { DEFAULT_PRIVACY_BODY } from '../../lib/privacyDefaults'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import {
   isQueryFresh,
@@ -34,11 +36,11 @@ const MarkdownContent = lazy(() =>
 )
 
 interface ContentPageProps {
-  pageKey: 'help_page' | 'about_page'
+  pageKey: 'help_page' | 'about_page' | 'privacy_page'
   fallbackTitle: string
 }
 
-function getCachedPageContent(pageKey: 'help_page' | 'about_page'): {
+function getCachedPageContent(pageKey: 'help_page' | 'about_page' | 'privacy_page'): {
   hasCache: boolean
   value: PageContentSetting | null
 } {
@@ -81,6 +83,11 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [content, setContent] = useState<PageContentSetting | null>(initialCached.value)
   const [isLoading, setIsLoading] = useState<boolean>(!initialCached.hasCache)
+  const [clearedCount, setClearedCount] = useState<number | null>(null)
+
+  // The privacy page shows starter text until an admin saves their own.
+  const bodyText =
+    content?.body || (pageKey === 'privacy_page' ? DEFAULT_PRIVACY_BODY : '')
 
   useEffect(() => {
     let mounted = true
@@ -164,9 +171,9 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
               <SkeletonText width="w-1/2" className="h-4" />
               <SkeletonText width="w-2/3" className="h-4" />
             </div>
-          ) : content?.body ? (
-            <Suspense fallback={<MarkdownLite content={content.body} />}>
-              <MarkdownContent content={content.body} />
+          ) : bodyText ? (
+            <Suspense fallback={<MarkdownLite content={bodyText} />}>
+              <MarkdownContent content={bodyText} />
             </Suspense>
           ) : (
             <div className="py-8">
@@ -176,6 +183,29 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
             </div>
           )}
         </div>
+
+        {pageKey === 'privacy_page' && !isLoading && (
+          <div className="mt-6 rounded-2xl border border-border bg-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-muted leading-relaxed">
+              Remove the small items Fieldr has saved in this browser. You will not be signed out.
+            </p>
+            <button
+              type="button"
+              onClick={() => setClearedCount(clearFieldrDeviceData())}
+              className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-full border border-border bg-bg text-sm font-medium text-text hover:border-accent-bright/60 active:scale-[0.985] transition-[border-color,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer whitespace-nowrap"
+            >
+              Clear saved data on this device
+            </button>
+            <span role="status" className="sr-only">
+              {clearedCount === null ? '' : 'Saved data cleared'}
+            </span>
+          </div>
+        )}
+        {pageKey === 'privacy_page' && clearedCount !== null && (
+          <p className="mt-3 text-xs text-accent-bright" aria-hidden="true">
+            Cleared {clearedCount} saved {clearedCount === 1 ? 'item' : 'items'}.
+          </p>
+        )}
 
         {pageKey === 'about_page' && <CreditsSection />}
       </main>

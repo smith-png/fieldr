@@ -12,6 +12,7 @@ const EXACT_TITLES: Record<string, string> = {
   '/rosters': 'Rosters',
   '/help': 'Help',
   '/about': 'About',
+  '/privacy': 'Privacy Policy',
   '/rules': 'Rules',
   '/handbook': 'Handbook',
   '/login': 'Sign in',

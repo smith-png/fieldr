@@ -888,7 +888,16 @@ export const RegisterPage: React.FC = () => {
                     className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
                   />
                   <span className="text-sm text-text leading-relaxed">
-                    My name, year, sport and photo will be shown on the public site
+                    My name, year, sport and photo will be shown on the public site. See the{' '}
+                    <Link
+                      to="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent-bright underline underline-offset-4"
+                    >
+                      privacy policy
+                    </Link>
+                    .
                   </span>
                 </label>
               </div>

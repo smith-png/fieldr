@@ -241,6 +241,7 @@ export interface SiteSettings {
   help_page?: PageContentSetting
   about_page?: PageContentSetting
   rules_page?: PageContentSetting
+  privacy_page?: PageContentSetting
   auction_timing?: {
     window_duration_seconds?: number
   }

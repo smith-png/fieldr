@@ -19,6 +19,7 @@ import { RouteTitle } from './components/layout/RouteTitle'
 import { ScrollToTop } from './components/layout/ScrollToTop'
 import { SkipLink } from './components/layout/SkipLink'
 
+import { DEFAULT_PRIVACY_TITLE } from './lib/privacyDefaults'
 import { HomePage } from './pages/public/HomePage'
 const LoginPage = lazyWithRetry(() =>
   import('./pages/public/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -212,6 +213,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <ContentPage pageKey="about_page" fallbackTitle="About Fieldr" />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/privacy"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <ContentPage pageKey="privacy_page" fallbackTitle={DEFAULT_PRIVACY_TITLE} />
                     </Suspense>
                   }
                 />

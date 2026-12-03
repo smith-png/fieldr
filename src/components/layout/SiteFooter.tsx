@@ -91,7 +91,17 @@ export const SiteFooter: React.FC = () => {
         </div>
 
         <p className="font-dot text-[11px] sm:text-xs uppercase tracking-[0.14em] text-accent-bright">
-          &copy; Smit Bhute 2026
+          <Link
+            to="/privacy"
+            title="Privacy policy"
+            onMouseEnter={() => prefetchRoute('/privacy')}
+            onFocus={() => prefetchRoute('/privacy')}
+            onTouchStart={() => prefetchRoute('/privacy')}
+            className="inline-block py-2 -my-2 underline-offset-4 decoration-accent-bright/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
+          >
+            &copy; Smit Bhute 2026
+            <span className="sr-only"> (Privacy policy)</span>
+          </Link>
         </p>
       </div>
     </footer>

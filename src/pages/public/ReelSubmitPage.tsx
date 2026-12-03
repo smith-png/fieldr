@@ -716,7 +716,16 @@ export const ReelSubmitPage: React.FC = () => {
                   />
                   <span className="text-sm text-text leading-relaxed">
                     The organizers may share my reel and name (or team name) on the Fieldr site
-                    and college channels.
+                    and college channels. See the{' '}
+                    <Link
+                      to="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent-bright underline underline-offset-4"
+                    >
+                      privacy policy
+                    </Link>
+                    .
                   </span>
                 </label>
               </div>
