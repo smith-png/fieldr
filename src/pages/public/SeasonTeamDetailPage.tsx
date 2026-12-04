@@ -148,7 +148,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
   // Owner Announcements State (Owner Panel only)
   const [latestAnnouncement, setLatestAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
   const hasLoadedAnnouncementRef = useRef<boolean>(false)
-  const seenAnnouncementKeysRef = useRef<Set<string>>(new Set())
+  const seenAnnouncementIdsRef = useRef<Set<string>>(new Set())
   const announcementReqIdRef = useRef<number>(0)
 
   const isOwnerPanelActive = Boolean(
@@ -161,13 +161,13 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
       const reqId = ++announcementReqIdRef.current
       try {
-        // One announcement row per season; clearing it sets is_active to false
         const { data, error } = await supabase
           .from('owner_announcements')
           .select('id, season_id, message, is_active, created_at')
           .eq('season_id', id)
           .eq('is_active', true)
-          .maybeSingle()
+          .order('created_at', { ascending: false })
+          .limit(1)
 
         if (reqId !== announcementReqIdRef.current) return
         if (error) {
@@ -175,22 +175,20 @@ export const SeasonTeamDetailPage: React.FC = () => {
           return
         }
 
-        const next = (data as OwnerAnnouncementRow | null) ?? null
+        const next = ((data as OwnerAnnouncementRow[] | null) ?? [])[0] ?? null
         setLatestAnnouncement(next)
 
         if (next) {
-          // The row is reused for every new message, so a send is told apart by its timestamp
-          const nextKey = `${next.id}:${next.created_at}`
-          const alreadySeen = seenAnnouncementKeysRef.current.has(nextKey)
+          const alreadySeen = seenAnnouncementIdsRef.current.has(next.id)
           if (
             hasLoadedAnnouncementRef.current &&
             options?.notifyIfNew &&
             !alreadySeen
           ) {
-            seenAnnouncementKeysRef.current.add(nextKey)
+            seenAnnouncementIdsRef.current.add(next.id)
             toast.toast(`Announcement: ${next.message}`, 'info')
           } else {
-            seenAnnouncementKeysRef.current.add(nextKey)
+            seenAnnouncementIdsRef.current.add(next.id)
           }
         }
         hasLoadedAnnouncementRef.current = true
@@ -205,12 +203,12 @@ export const SeasonTeamDetailPage: React.FC = () => {
     if (!isOwnerPanelActive || !supabase || !id) {
       setLatestAnnouncement(null)
       hasLoadedAnnouncementRef.current = false
-      seenAnnouncementKeysRef.current = new Set()
+      seenAnnouncementIdsRef.current = new Set()
       return
     }
 
     hasLoadedAnnouncementRef.current = false
-    seenAnnouncementKeysRef.current = new Set()
+    seenAnnouncementIdsRef.current = new Set()
 
     void fetchLatestAnnouncement({ notifyIfNew: false })
 
@@ -1029,11 +1027,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   <OwnerAnnouncementStrip
                     message={activeAnnouncement?.message ?? null}
                     createdAt={activeAnnouncement?.created_at ?? null}
-                    id={
-                      activeAnnouncement
-                        ? `${activeAnnouncement.id}:${activeAnnouncement.created_at}`
-                        : null
-                    }
+                    id={activeAnnouncement?.id ?? null}
                   />
 
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-border">
