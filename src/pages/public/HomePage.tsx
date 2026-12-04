@@ -589,9 +589,9 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* 2. Center: solid Syne 800 wordmark + sage echo + faint stadium arc + sport balls */}
-            <div className="hero-mobile-center hero-desktop-split relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:gap-10">
+            <div className="hero-mobile-center hero-desktop-split relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-center lg:gap-10">
               {/* `contents` keeps the mobile/tablet layout untouched; on desktop this is the left-aligned column */}
-              <div className="contents lg:flex lg:flex-col lg:items-start lg:min-w-0">
+              <div className="hero-desktop-left contents lg:flex lg:flex-col lg:items-start lg:min-w-0">
                 <HeroWord word={HERO_WORD} playIntro={playHeroIntro} />
                 <HeroBalls playerCounts={playerCounts} countsLoaded={hasLoadedCounts} />
               </div>

@@ -462,7 +462,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               ref={closedRowRef}
               className={
                 variant === 'hero'
-                  ? 'relative h-[388px] flex items-center justify-center touch-pan-y'
+                  ? 'relative h-[388px] flex items-center justify-end pr-4 touch-pan-y'
                   : 'relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y'
               }
             >
@@ -572,7 +572,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           ) : isPhone ? (
             <div
               key={`phone-${dealNonce}`}
-              className="relative h-[388px] flex items-center justify-center overflow-hidden touch-pan-y"
+              className={`relative h-[388px] flex items-center overflow-hidden touch-pan-y ${
+                variant === 'hero' ? 'justify-end pr-4' : 'justify-center'
+              }`}
             >
               {isDealingPhase && (
                 <div
@@ -739,15 +741,28 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           )}
 
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
-          <div className="mt-5 h-11 flex items-center justify-center gap-4">
+          <div
+            className={`mt-5 h-11 flex items-center gap-4 ${
+              variant === 'hero' ? 'justify-end' : 'justify-center'
+            }`}
+          >
             {deckPhase === 'closed' && (
               <button
                 type="button"
                 onClick={handleDrawDeck}
                 className={`${variant === 'hero' ? '' : 'md:hidden '}min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
               >
-                Draw a card
-                <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
+                {variant === 'hero' ? (
+                  <>
+                    <span className="sr-only">Draw a card: </span>
+                    {deckCountLabel}
+                  </>
+                ) : (
+                  <>
+                    Draw a card
+                    <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
+                  </>
+                )}
               </button>
             )}
             {canBrowse && (
