@@ -142,6 +142,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
     Boolean(user?.role === 'owner' && teamId && supabase)
   )
   const [overviewUpdatedAt, setOverviewUpdatedAt] = useState<Date | null>(null)
+  const [ownerSoldAtByCode, setOwnerSoldAtByCode] = useState<Record<string, string>>({})
   const [isSharingPublic, setIsSharingPublic] = useState<boolean>(false)
   const [isSharingOwner, setIsSharingOwner] = useState<boolean>(false)
 
@@ -304,6 +305,31 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setOwnerOverview(matched || null)
         setOwnerOverviewError(null)
         setOverviewUpdatedAt(matched ? new Date() : null)
+      }
+
+      // The overview has no sale times, so read them from the public results view
+      const soldTeamName = typeof matched?.name === 'string' ? matched.name : null
+      if (matched && id && soldTeamName) {
+        try {
+          const { data: saleRows, error: saleErr } = await supabase
+            .from('public_results')
+            .select('athlete_code, sold_at')
+            .eq('season_id', id)
+            .eq('team_name', soldTeamName)
+            .eq('status', 'sold')
+          if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
+          if (!saleErr && Array.isArray(saleRows)) {
+            const map: Record<string, string> = {}
+            for (const row of saleRows as Array<{ athlete_code: number | null; sold_at: string | null }>) {
+              if (row.athlete_code !== null && row.athlete_code !== undefined && row.sold_at) {
+                map[formatAthleteCode(row.athlete_code)] = row.sold_at
+              }
+            }
+            setOwnerSoldAtByCode(map)
+          }
+        } catch (saleCatch) {
+          logError('Failed to load owner sale times:', saleCatch)
+        }
       }
     } catch (err) {
       if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
@@ -914,7 +940,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
                     : null
                 return {
                   index,
-                  player_id: String(p?.player_id ?? p?.id ?? ''),
                   athlete_code: formatAthleteCode(
                     (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
                   ),
@@ -962,47 +987,28 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 count: teamPlayers.filter((tp) => tp.academic_year === y.value).length
               }))
 
-              // 2. Acquisition log (newest first)
-              const rosterById = new Map(teamPlayers.map((tp) => [String(tp.id), tp]))
-              const rosterByCode = new Map(
-                teamPlayers
-                  .filter((tp) => tp.athlete_code !== undefined && tp.athlete_code !== null)
-                  .map((tp) => [formatAthleteCode(tp.athlete_code), tp])
-              )
-              const chronological = [...boughtPlayers].sort((a, b) => {
-                const at = a.sold_at ? a.sold_at.getTime() : null
-                const bt = b.sold_at ? b.sold_at.getTime() : null
-                if (at !== null && bt !== null && at !== bt) return at - bt
-                return a.index - b.index
-              })
-              let runningPurse = totalPurse
-              const acquisitionLog = chronological
-                .map((bp, i) => {
-                  runningPurse = Math.max(0, runningPurse - bp.purchase_price)
-                  const match =
-                    (bp.player_id ? rosterById.get(bp.player_id) : undefined) ??
-                    rosterByCode.get(bp.athlete_code)
-                  const base =
-                    match?.base_points !== undefined && match?.base_points !== null
-                      ? Number(match.base_points)
-                      : null
+              // 2. Acquisition log (newest first; rows without a time go last)
+              const acquisitionLog = boughtPlayers
+                .map((bp) => {
+                  const rawTime = ownerSoldAtByCode[bp.athlete_code]
+                  const parsedTime = rawTime ? new Date(rawTime) : bp.sold_at
                   return {
-                    seq: i + 1,
-                    key: `${bp.player_id || bp.athlete_code}-${i}`,
+                    key: `${bp.athlete_code}-${bp.index}`,
+                    index: bp.index,
                     athlete_code: bp.athlete_code,
                     name: bp.name,
-                    playing_role: bp.playing_role,
-                    year: match?.academic_year
-                      ? (ACADEMIC_YEARS.find((y) => y.value === match.academic_year)?.label ??
-                        String(match.academic_year))
-                      : null,
                     price: bp.purchase_price,
-                    base: base !== null && Number.isFinite(base) ? base : null,
-                    sold_at: bp.sold_at,
-                    purse_after: bp.purse_after ?? runningPurse
+                    sold_at: parsedTime && !Number.isNaN(parsedTime.getTime()) ? parsedTime : null
                   }
                 })
-                .reverse()
+                .sort((a, b) => {
+                  const at = a.sold_at ? a.sold_at.getTime() : null
+                  const bt = b.sold_at ? b.sold_at.getTime() : null
+                  if (at !== null && bt !== null && at !== bt) return bt - at
+                  if (at !== null && bt === null) return -1
+                  if (at === null && bt !== null) return 1
+                  return a.index - b.index
+                })
 
               // 3. Role coverage in the sport's configured role order (numbers only)
               const roleCoverageCounts = sportRoles.map((role) => {
@@ -1237,8 +1243,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   </div>
 
                   {/* 3. Acquisition log */}
-                  <div className="pt-6">
-                    <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-border">
+                  <div className="pt-6 space-y-3">
+                    <div className="flex items-baseline justify-between gap-3">
                       <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
                         ACQUISITION LOG
                       </span>
@@ -1248,41 +1254,36 @@ export const SeasonTeamDetailPage: React.FC = () => {
                       </span>
                     </div>
                     {acquisitionLog.length === 0 ? (
-                      <p className="pt-4 text-xs text-muted">No players acquired yet.</p>
+                      <p className="text-xs text-muted">No players acquired yet.</p>
                     ) : (
-                      <ul className="divide-y divide-border">
-                        {acquisitionLog.map((row) => {
-                          const premium = row.base !== null ? row.price - row.base : null
-                          return (
-                            <li key={row.key} className="py-3 flex gap-3">
-                              <span className="font-mono text-[11px] tabular-nums text-muted w-6 shrink-0 pt-0.5">
-                                {String(row.seq).padStart(2, '0')}
-                              </span>
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                                  <span className="text-sm text-text font-medium truncate">
-                                    <span className="font-mono text-[11px] text-muted mr-2">
-                                      {row.athlete_code}
-                                    </span>
+                      <div className="bg-bg border border-border rounded-2xl overflow-hidden">
+                        <div className="overflow-x-auto thin-scrollbar">
+                          <table className="w-full min-w-[440px] text-left border-collapse text-sm">
+                            <thead>
+                              <tr className="border-b border-border bg-surface-2 text-muted font-mono uppercase tracking-wider text-[11px]">
+                                <th className="py-3.5 px-4 font-normal whitespace-nowrap">Player</th>
+                                <th className="py-3.5 px-4 font-normal whitespace-nowrap">ID</th>
+                                <th className="py-3.5 px-4 font-normal text-right whitespace-nowrap">
+                                  Points
+                                </th>
+                                <th className="py-3.5 px-4 font-normal text-right whitespace-nowrap">
+                                  Time
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border">
+                              {acquisitionLog.map((row) => (
+                                <tr key={row.key} className="hover:bg-surface-2/50 transition-colors">
+                                  <td className="py-3.5 px-4 font-medium text-text whitespace-nowrap">
                                     {row.name}
-                                  </span>
-                                  <span className="font-mono text-sm font-bold text-points tabular-nums shrink-0">
+                                  </td>
+                                  <td className="py-3.5 px-4 font-mono text-xs text-muted tabular-nums whitespace-nowrap">
+                                    {row.athlete_code}
+                                  </td>
+                                  <td className="py-3.5 px-4 text-right font-mono font-semibold tabular-nums text-points whitespace-nowrap">
                                     {formatPoints(row.price)}
-                                  </span>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-muted tabular-nums">
-                                  <span>{row.playing_role}</span>
-                                  <span>{row.year ?? '—'}</span>
-                                  <span>
-                                    Base {row.base !== null ? formatPoints(row.base) : '—'}
-                                  </span>
-                                  <span>
-                                    {premium !== null
-                                      ? `${premium >= 0 ? '+' : '-'}${formatPoints(Math.abs(premium))}`
-                                      : '—'}
-                                  </span>
-                                  <span>Purse after {formatPoints(row.purse_after)}</span>
-                                  <span>
+                                  </td>
+                                  <td className="py-3.5 px-4 text-right font-mono text-xs text-muted tabular-nums whitespace-nowrap">
                                     {row.sold_at
                                       ? row.sold_at.toLocaleString([], {
                                           day: 'numeric',
@@ -1291,13 +1292,13 @@ export const SeasonTeamDetailPage: React.FC = () => {
                                           minute: '2-digit'
                                         })
                                       : '—'}
-                                  </span>
-                                </div>
-                              </div>
-                            </li>
-                          )
-                        })}
-                      </ul>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
                     )}
                   </div>
                 </div>
