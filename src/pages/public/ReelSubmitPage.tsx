@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle, Info, Lock, Plus, Trash, WarningCircle } from '
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
+import { HumanCheck } from '../../components/public/HumanCheck'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
@@ -81,6 +82,7 @@ export const ReelSubmitPage: React.FC = () => {
   const loadedAtRef = useRef<number>(Date.now())
   const memberCounterRef = useRef(0)
   const [honeypot, setHoneypot] = useState('')
+  const [humanVerified, setHumanVerified] = useState<boolean>(false)
 
   const [fullName, setFullName] = useState('')
   const [rollNo, setRollNo] = useState('')
@@ -193,6 +195,11 @@ export const ReelSubmitPage: React.FC = () => {
     }
     if (!(consentOriginal && consentRules && consentShare)) {
       setFormError('Tick all three confirmations to submit.')
+      return
+    }
+
+    if (!humanVerified) {
+      setFormError('Please complete the quick check above before submitting.')
       return
     }
 
@@ -730,6 +737,8 @@ export const ReelSubmitPage: React.FC = () => {
                 </label>
               </div>
 
+              <HumanCheck onVerified={() => setHumanVerified(true)} disabled={isSubmitting} />
+
               {formError && (
                 <div role="alert" className={PUBLIC_ERROR_BANNER}>
                   <WarningCircle size={16} weight="regular" className="text-error shrink-0" />
@@ -743,7 +752,7 @@ export const ReelSubmitPage: React.FC = () => {
                 </p>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !humanVerified}
                   className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
                 >
                   {isSubmitting ? 'Submitting...' : 'Submit reel'}

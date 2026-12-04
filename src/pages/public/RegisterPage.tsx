@@ -14,6 +14,7 @@ import {
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
+import { HumanCheck } from '../../components/public/HumanCheck'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
@@ -105,6 +106,7 @@ export const RegisterPage: React.FC = () => {
   // Anti-spam: track page load timestamp + hidden honeypot value
   const loadedAtRef = useRef<number>(Date.now())
   const [honeypot, setHoneypot] = useState<string>('')
+  const [humanVerified, setHumanVerified] = useState<boolean>(false)
 
   // Form fields (no phone or email)
   const [fullName, setFullName] = useState<string>('')
@@ -335,6 +337,11 @@ export const RegisterPage: React.FC = () => {
 
     if (!trimmedCode) {
       setFormError('Please enter the registration code provided by the organizers.')
+      return
+    }
+
+    if (!humanVerified) {
+      setFormError('Please complete the quick check above before submitting.')
       return
     }
 
@@ -902,6 +909,8 @@ export const RegisterPage: React.FC = () => {
                 </label>
               </div>
 
+              <HumanCheck onVerified={() => setHumanVerified(true)} disabled={isBusy} />
+
               {formError && (
                 <div role="alert" className={PUBLIC_ERROR_BANNER}>
                   <WarningCircle size={16} weight="regular" className="text-error shrink-0" />
@@ -915,7 +924,7 @@ export const RegisterPage: React.FC = () => {
                 </p>
                 <button
                   type="submit"
-                  disabled={isBusy || isProcessingPhoto}
+                  disabled={isBusy || isProcessingPhoto || !humanVerified}
                   className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
                 >
                   {submitLabel}
