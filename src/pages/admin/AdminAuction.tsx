@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  CaretDown,
   CheckCircle,
   ClockCounterClockwise,
   Coins,
@@ -71,6 +72,8 @@ interface AdminAuctionProps {
 
 type QueueTab = 'queue' | 'sold'
 
+const RECENT_SALES_LIMIT = 2
+
 function formatBalancedName(name: string): string {
   return name.replace(/\s+(\d+)$/, '\u00A0$1')
 }
@@ -98,6 +101,8 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
   )
   const [playerBids, setPlayerBids] = useState<AuctionBid[]>([])
   const [recentSales, setRecentSales] = useState<AuctionSale[]>([])
+  const [isBidHistoryOpen, setIsBidHistoryOpen] = useState<boolean>(true)
+  const [isRecentSalesOpen, setIsRecentSalesOpen] = useState<boolean>(true)
 
   // Selected sport tab (case-insensitive match with sports table)
   const [selectedSportName, setSelectedSportName] = useState<string>(() => {
@@ -174,7 +179,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
           getPlayers(activeSeason.id),
           getTeams(activeSeason.id),
           getAuctionSettings(activeSeason.id),
-          getRecentAuctionSales(activeSeason.id, 10),
+          getRecentAuctionSales(activeSeason.id, RECENT_SALES_LIMIT),
           getAuctionQueue(activeSeason.id).catch((err) => {
             logError('Failed to fetch auction queue:', err)
             return [] as AuctionQueueEntry[]
@@ -265,7 +270,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
       const [freshPlayers, freshTeams, freshSales] = await Promise.all([
         getPlayers(activeSeason.id),
         getTeams(activeSeason.id),
-        getRecentAuctionSales(activeSeason.id, 10)
+        getRecentAuctionSales(activeSeason.id, RECENT_SALES_LIMIT)
       ])
       if (!isMountedRef.current) return
       setPlayers(freshPlayers)
@@ -930,9 +935,9 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
 
       {/* Two zones on 768px+: Main zone (2/3) + Sticky Queue right rail (1/3).
           Below 768px: single column in order Header -> Stage -> Queue -> Bid History -> Recent Sales. */}
-      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[auto_auto_1fr] gap-5 lg:gap-6 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[auto_auto_1fr] gap-6 xl:gap-8 items-start">
         {/* 1. HEADER */}
-        <header className="md:col-start-1 md:col-span-8 md:row-start-1 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <header className="md:col-start-1 md:col-span-8 md:row-start-1 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-wrap items-center justify-between gap-5">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h1 className="font-syne font-extrabold text-2xl sm:text-3xl text-text tracking-tight whitespace-nowrap">
               Auction Room
@@ -1003,7 +1008,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
         {/* 2. STAGE PANEL */}
         <section
           aria-label="Auction Stage"
-          className="md:col-start-1 md:col-span-8 md:row-start-2 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 shadow-sm min-h-[540px] flex flex-col gap-6"
+          className="md:col-start-1 md:col-span-8 md:row-start-2 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm min-h-[540px] flex flex-col gap-7"
         >
           {/* Stage Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
@@ -1056,7 +1061,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
               </p>
             </div>
           ) : (
-            <div className="flex-1 flex flex-col gap-6">
+            <div className="flex-1 flex flex-col gap-7">
               {/* SOLD BANNER */}
               {isSoldState && (
                 <div className="p-4 sm:p-5 rounded-2xl bg-accent/15 border border-accent-bright/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1118,7 +1123,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
               )}
 
               {/* PLAYER BLOCK + PRICE BLOCK */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
                 {/* Player Block */}
                 <div className="xl:col-span-7 flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 min-w-0">
                   <div className="w-36 sm:w-40 aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border shrink-0 flex items-center justify-center">
@@ -1168,7 +1173,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                 </div>
 
                 {/* Price Block */}
-                <div className="xl:col-span-5 p-5 rounded-2xl bg-surface-2 border border-border flex flex-col justify-between gap-4 min-w-0">
+                <div className="xl:col-span-5 p-5 sm:p-6 rounded-2xl bg-surface-2 border border-border flex flex-col justify-between gap-5 min-w-0">
                   <div>
                     <span className="block font-mono text-xs uppercase tracking-[0.14em] text-muted">
                       {isSoldState ? 'FINAL SOLD PRICE' : 'CURRENT HIGHEST BID'}
@@ -1194,7 +1199,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-4 border-t border-border">
+                  <div className="pt-5 border-t border-border">
                     <span className="block font-mono text-xs uppercase tracking-[0.14em] text-muted mb-2">
                       {isSoldState ? 'BUYER' : 'LEADING TEAM'}
                     </span>
@@ -1232,9 +1237,9 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
 
               {/* LIVE BIDDING CONTROLS, TEAM TILES & ACTION ROW */}
               {isAuctionActive && (
-                <div className="pt-6 border-t border-border flex flex-col gap-6">
+                <div className="pt-7 border-t border-border flex flex-col gap-7">
                   {/* Next Bid Amount + Quick Increments on One Row */}
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="auction-bid-amount"
@@ -1291,7 +1296,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                   </div>
 
                   {/* Team Tiles Grid */}
-                  <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs uppercase tracking-[0.14em] text-muted font-semibold">
                         TAP {stagePlayer.sport.toUpperCase()} TEAM TO BID AT{' '}
@@ -1309,7 +1314,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                         No franchise teams configured for {stagePlayer.sport}.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,168px),1fr))] gap-3">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,168px),1fr))] gap-4">
                         {sportTeams.map((team) => {
                           const squadCount = squadCountsByTeam[team.id] || 0
                           const maxSquad = auctionSettings.max_squad_size
@@ -1344,7 +1349,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                                   ? ({ '--team-color': tileTeamColor } as React.CSSProperties)
                                   : undefined
                               }
-                              className={`min-h-[56px] p-3.5 rounded-2xl border-[1.5px] border-solid text-left flex flex-col justify-between gap-2.5 bg-surface-2 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
+                              className={`min-h-[56px] p-4 rounded-2xl border-[1.5px] border-solid text-left flex flex-col justify-between gap-3 bg-surface-2 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
                                 tileTeamColor
                                   ? 'border-[color:color-mix(in_srgb,var(--team-color)_75%,transparent)]'
                                   : 'border-border'
@@ -1390,7 +1395,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                   </div>
 
                   {/* Action Row: Secure, Mark unsold, Clear bid, Back to idle */}
-                  <div className="pt-5 border-t border-border grid grid-cols-2 xl:grid-cols-4 gap-3">
+                  <div className="pt-6 border-t border-border grid grid-cols-2 xl:grid-cols-4 gap-3.5">
                     <button
                       type="button"
                       disabled={isPending || !leadingTeam}
@@ -1441,9 +1446,9 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
         {/* 3. QUEUE PANEL (Right Rail on 768px+, Sticky; 3rd block below 768px) */}
         <aside
           aria-label="Auction Queue"
-          className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-3 md:sticky md:top-4 min-w-0 rounded-3xl bg-surface border border-border shadow-sm flex flex-col overflow-hidden"
+          className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-3 md:sticky md:top-4 h-[75dvh] md:h-[calc(100dvh-2rem)] min-h-[32rem] min-w-0 rounded-3xl bg-surface border border-border shadow-sm flex flex-col overflow-x-hidden overflow-y-auto thin-scrollbar"
         >
-          <div className="p-4 sm:p-5 border-b border-border flex flex-col gap-3.5 shrink-0 bg-surface">
+          <div className="p-5 xl:p-6 border-b border-border flex flex-col gap-4 shrink-0 bg-surface">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 min-w-0">
                 <Users size={18} className="text-accent-bright shrink-0" weight="bold" />
@@ -1615,7 +1620,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
             onScroll={(e) => {
               queueScrollTopRef.current = e.currentTarget.scrollTop
             }}
-            className="p-3 space-y-2.5 max-h-[55dvh] md:max-h-[calc(100dvh-19rem)] overflow-y-auto overscroll-contain thin-scrollbar"
+            className="flex-1 min-h-40 p-4 xl:p-5 space-y-3.5 overflow-y-auto overscroll-contain thin-scrollbar"
           >
             {displayedQueuePlayers.length === 0 ? (
               <p className="py-10 px-4 text-center text-sm text-muted">
@@ -1640,7 +1645,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                         void handleBringToStage(player)
                       }
                     }}
-                    className={`p-3.5 rounded-2xl bg-surface-2 border flex flex-col gap-3 ${
+                    className={`p-4 rounded-2xl bg-surface-2 border flex flex-col gap-3.5 ${
                       queueTab === 'queue' && !isOnStage ? 'cursor-pointer' : ''
                     } ${isOnStage ? 'border-accent-bright' : 'border-border'}`}
                   >
@@ -1783,174 +1788,212 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
         </aside>
 
         {/* 4. BID HISTORY & RECENT SALES (Main Zone Row 3, Side by Side) */}
-        <div className="md:col-start-1 md:col-span-8 md:row-start-3 min-w-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-5 lg:gap-6 items-start">
+        <div className="md:col-start-1 md:col-span-8 md:row-start-3 min-w-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-6 xl:gap-8 items-start">
           {/* Bid History */}
           <section
             aria-label="Bid History"
-            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 shadow-sm flex flex-col gap-4 min-w-0"
+            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-col gap-4 min-w-0"
           >
-            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-border">
-              <div className="flex items-center gap-2 min-w-0">
-                <ClockCounterClockwise
-                  size={18}
-                  className="text-accent-bright shrink-0"
-                  weight="bold"
-                />
-                <h3 className="font-syne font-bold text-base sm:text-lg text-text truncate">
-                  Bid History{stagePlayer ? ` · ${stagePlayer.name}` : ''}
-                </h3>
-              </div>
-              <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
-                {playerBids.length} {playerBids.length === 1 ? 'bid' : 'bids'}
-              </span>
+            <h3 className="font-syne font-bold text-base sm:text-lg text-text">
+              <button
+                type="button"
+                onClick={() => setIsBidHistoryOpen((open) => !open)}
+                aria-expanded={isBidHistoryOpen}
+                aria-controls="bid-history-panel"
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <ClockCounterClockwise
+                    size={18}
+                    className="text-accent-bright shrink-0"
+                    weight="bold"
+                  />
+                  <span className="truncate">
+                    Bid History{stagePlayer ? ` · ${stagePlayer.name}` : ''}
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
+                    {playerBids.length} {playerBids.length === 1 ? 'bid' : 'bids'}
+                  </span>
+                  <CaretDown
+                    size={16}
+                    weight="bold"
+                    aria-hidden="true"
+                    className={`text-muted transition-transform duration-150 motion-reduce:transition-none ${
+                      isBidHistoryOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+            </h3>
+
+            <div id="bid-history-panel" hidden={!isBidHistoryOpen} className="pt-4 border-t border-border">
+              {!stagePlayer ? (
+                <p className="py-8 text-center text-sm text-muted">
+                  Bring a player to stage to view live bid history.
+                </p>
+              ) : playerBids.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted">
+                  No active bids recorded for {stagePlayer.name} yet.
+                </p>
+              ) : (
+                <div className="space-y-3 max-h-80 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
+                  {playerBids.map((bid, idx) => {
+                    const bidTeam = teams.find((t) => t.id === bid.team_id)
+                    return (
+                      <div
+                        key={bid.id}
+                        className="rounded-2xl bg-surface-2 border border-border px-4 py-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {bidTeam && (
+                            <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-text shrink-0">
+                              {bidTeam.short_code}
+                            </span>
+                          )}
+                          <span
+                            title={bidTeam?.name || 'Team'}
+                            className="font-medium text-sm text-text truncate"
+                          >
+                            {bidTeam?.name || 'Team'}
+                          </span>
+                          {idx === 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-surface border border-accent-bright/50 font-mono text-xs uppercase font-semibold text-accent-bright shrink-0">
+                              TOP
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="block font-mono font-bold text-sm text-points tabular-nums">
+                            {bid.amount.toLocaleString()} PTS
+                          </span>
+                          <span className="block font-mono text-xs text-muted tabular-nums">
+                            {new Date(bid.created_at).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit'
+                            })}
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
-
-            {!stagePlayer ? (
-              <p className="py-8 text-center text-sm text-muted">
-                Bring a player to stage to view live bid history.
-              </p>
-            ) : playerBids.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted">
-                No active bids recorded for {stagePlayer.name} yet.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-72 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
-                {playerBids.map((bid, idx) => {
-                  const bidTeam = teams.find((t) => t.id === bid.team_id)
-                  return (
-                    <div
-                      key={bid.id}
-                      className="rounded-2xl bg-surface-2 border border-border px-3.5 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        {bidTeam && (
-                          <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-text shrink-0">
-                            {bidTeam.short_code}
-                          </span>
-                        )}
-                        <span
-                          title={bidTeam?.name || 'Team'}
-                          className="font-medium text-sm text-text truncate"
-                        >
-                          {bidTeam?.name || 'Team'}
-                        </span>
-                        {idx === 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-surface border border-accent-bright/50 font-mono text-xs uppercase font-semibold text-accent-bright shrink-0">
-                            TOP
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="block font-mono font-bold text-sm text-points tabular-nums">
-                          {bid.amount.toLocaleString()} PTS
-                        </span>
-                        <span className="block font-mono text-xs text-muted tabular-nums">
-                          {new Date(bid.created_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit'
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
           </section>
 
           {/* Recent Sales */}
           <section
             aria-label="Recent Sales"
-            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 shadow-sm flex flex-col gap-4 min-w-0"
+            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-col gap-4 min-w-0"
           >
-            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-border">
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkle size={18} className="text-points shrink-0" weight="bold" />
-                <h3 className="font-syne font-bold text-base sm:text-lg text-text truncate">
-                  Recent Sales
-                </h3>
-              </div>
-              <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
-                Last {recentSales.length} completed
-              </span>
-            </div>
+            <h3 className="font-syne font-bold text-base sm:text-lg text-text">
+              <button
+                type="button"
+                onClick={() => setIsRecentSalesOpen((open) => !open)}
+                aria-expanded={isRecentSalesOpen}
+                aria-controls="recent-sales-panel"
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Sparkle size={18} className="text-points shrink-0" weight="bold" />
+                  <span className="truncate">Recent Sales</span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
+                    {recentSales.length === 1 ? 'Last sale' : `Last ${recentSales.length} sales`}
+                  </span>
+                  <CaretDown
+                    size={16}
+                    weight="bold"
+                    aria-hidden="true"
+                    className={`text-muted transition-transform duration-150 motion-reduce:transition-none ${
+                      isRecentSalesOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </span>
+              </button>
+            </h3>
 
-            {recentSales.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted">
-                No completed sales recorded in this season yet.
-              </p>
-            ) : (
-              <div className="space-y-2.5 max-h-72 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
-                {recentSales.map((sale, idx) => {
-                  const soldPlayer = players.find((p) => p.id === sale.player_id)
-                  const buyerTeam = teams.find((t) => t.id === sale.team_id)
-                  const isNewest = idx === 0
+            <div id="recent-sales-panel" hidden={!isRecentSalesOpen} className="pt-4 border-t border-border">
+              {recentSales.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted">
+                  No completed sales recorded in this season yet.
+                </p>
+              ) : (
+                <div className="space-y-3.5 max-h-80 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
+                  {recentSales.map((sale, idx) => {
+                    const soldPlayer = players.find((p) => p.id === sale.player_id)
+                    const buyerTeam = teams.find((t) => t.id === sale.team_id)
+                    const isNewest = idx === 0
 
-                  return (
-                    <div
-                      key={sale.id}
-                      className="rounded-2xl bg-surface-2 border border-border p-3.5 flex flex-col gap-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap text-sm">
-                            {soldPlayer && (
-                              <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-accent-bright shrink-0 tabular-nums">
-                                #
-                                {formatAthleteCode(
-                                  soldPlayer.athlete_code || soldPlayer.player_code
-                                )}
-                              </span>
-                            )}
-                            <span className="font-syne font-bold text-sm text-text">
-                              {soldPlayer?.name || 'Athlete'}
-                            </span>
-                            <span className="text-muted">to</span>
-                            {buyerTeam && (
-                              <span className="font-medium text-text">
-                                {buyerTeam.name}{' '}
-                                <span className="font-mono text-xs text-muted">
-                                  ({buyerTeam.short_code})
+                    return (
+                      <div
+                        key={sale.id}
+                        className="rounded-2xl bg-surface-2 border border-border p-4 flex flex-col gap-3"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap text-sm">
+                              {soldPlayer && (
+                                <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-accent-bright shrink-0 tabular-nums">
+                                  #
+                                  {formatAthleteCode(
+                                    soldPlayer.athlete_code || soldPlayer.player_code
+                                  )}
                                 </span>
+                              )}
+                              <span className="font-syne font-bold text-sm text-text">
+                                {soldPlayer?.name || 'Athlete'}
                               </span>
-                            )}
+                              <span className="text-muted">to</span>
+                              {buyerTeam && (
+                                <span className="font-medium text-text">
+                                  {buyerTeam.name}{' '}
+                                  <span className="font-mono text-xs text-muted">
+                                    ({buyerTeam.short_code})
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 text-xs font-mono text-muted mt-1">
+                              {soldPlayer && <span>{soldPlayer.sport}</span>}
+                              {soldPlayer && <span aria-hidden="true">·</span>}
+                              <span className="tabular-nums">
+                                {new Date(sale.created_at).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit'
+                                })}
+                              </span>
+                            </div>
                           </div>
 
-                          <div className="flex items-center gap-2 text-xs font-mono text-muted mt-1">
-                            {soldPlayer && <span>{soldPlayer.sport}</span>}
-                            {soldPlayer && <span aria-hidden="true">·</span>}
-                            <span className="tabular-nums">
-                              {new Date(sale.created_at).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit'
-                              })}
-                            </span>
-                          </div>
+                          <span className="font-mono font-bold text-sm text-points tabular-nums shrink-0">
+                            {sale.price.toLocaleString()} PTS
+                          </span>
                         </div>
 
-                        <span className="font-mono font-bold text-sm text-points tabular-nums shrink-0">
-                          {sale.price.toLocaleString()} PTS
-                        </span>
+                        {isNewest && (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => setIsUndoSaleConfirmOpen(true)}
+                            className="min-h-[44px] px-4 rounded-full bg-surface border border-border text-xs font-medium text-text hover:bg-bg inline-flex items-center gap-1.5 self-start transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                          >
+                            <ArrowCounterClockwise size={14} />
+                            <span>Undo last sale</span>
+                          </button>
+                        )}
                       </div>
-
-                      {isNewest && (
-                        <button
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => setIsUndoSaleConfirmOpen(true)}
-                          className="min-h-[44px] px-4 rounded-full bg-surface border border-border text-xs font-medium text-text hover:bg-bg inline-flex items-center gap-1.5 self-start transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                        >
-                          <ArrowCounterClockwise size={14} />
-                          <span>Undo last sale</span>
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       </div>
