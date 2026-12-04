@@ -19,15 +19,16 @@ describe('credits groups', () => {
     expect(isOrganizerRole(null)).toBe(false)
   })
 
-  it('keeps core people in core and sorts the rest by role', () => {
+  it('puts organizer roles first, then core, then contributors', () => {
     const groups = groupCredits([
       person('a', 'core', 'Tournament Organizers'),
       person('b', 'contributor', 'Tournament Organizers'),
       person('c', 'contributor', 'Photographer'),
-      person('d', 'contributor')
+      person('d', 'contributor'),
+      person('e', 'core', 'Head Organizer')
     ])
-    expect(groups.core.map((p) => p.id)).toEqual(['a'])
-    expect(groups.organizers.map((p) => p.id)).toEqual(['b'])
+    expect(groups.core.map((p) => p.id)).toEqual(['e'])
+    expect(groups.organizers.map((p) => p.id)).toEqual(['a', 'b'])
     expect(groups.contributors.map((p) => p.id)).toEqual(['c', 'd'])
   })
 })
