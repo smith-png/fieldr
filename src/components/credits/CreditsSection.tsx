@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { getCreditsPeople } from '../../lib/data/credits'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import type { CreditPerson } from '../../types'
+import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
 
 export function getPersonInitials(name: string): string {
   const parts = (name || '')
@@ -86,7 +87,7 @@ export const CreditsSection: React.FC = () => {
     }
   }, [])
 
-  const corePeople = people.filter((p) => p.kind === 'core').slice(0, 5)
+  const corePeople = people.filter((p) => p.kind === 'core').slice(0, MAX_CORE_PEOPLE)
   const contributors = people.filter((p) => p.kind === 'contributor')
 
   if (!loaded || (corePeople.length === 0 && contributors.length === 0)) {
@@ -107,32 +108,32 @@ export const CreditsSection: React.FC = () => {
         </h2>
       </div>
 
-      {/* Main people (kind 'core', up to 5) */}
+      {/* Main people (kind 'core'); wrapped rows stay centred */}
       {corePeople.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="flex flex-wrap justify-center gap-5">
           {corePeople.map((person) => (
             <div
               key={person.id}
-              className="bg-bg border border-border rounded-3xl p-5 flex flex-col gap-4 min-w-0"
+              className="w-full sm:w-[calc(50%_-_0.625rem)] lg:w-[calc((100%_-_2.5rem)/3)] bg-bg border border-border rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center gap-4 min-w-0"
             >
               <CreditAvatar
                 name={person.name}
                 photoUrl={person.photo_url}
-                className="w-full aspect-[4/4.2] rounded-2xl"
+                className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl shrink-0"
                 initialsClassName="text-3xl sm:text-4xl"
               />
 
-              <div className="flex flex-col gap-1 flex-1 min-w-0">
-                <h3 className="font-syne font-bold text-lg text-text tracking-tight leading-snug">
+              <div className="flex flex-col items-center gap-2 flex-1 min-w-0 w-full">
+                <h3 className="font-syne font-bold text-lg text-text tracking-tight leading-snug break-words [text-wrap:balance] max-w-full">
                   {person.name}
                 </h3>
                 {person.role && (
-                  <div className="text-xs font-sans font-medium text-accent-bright">
+                  <span className="inline-flex max-w-full px-3 py-1 rounded-full border border-accent-bright/30 bg-accent-bright/10 text-xs font-sans font-medium text-accent-bright leading-snug break-words">
                     {person.role}
-                  </div>
+                  </span>
                 )}
                 {person.description && (
-                  <p className="text-xs sm:text-sm font-sans font-light text-muted leading-relaxed mt-1.5 whitespace-pre-wrap">
+                  <p className="text-xs sm:text-sm font-sans font-light text-muted leading-relaxed mt-1 whitespace-pre-wrap">
                     {person.description}
                   </p>
                 )}
@@ -149,24 +150,24 @@ export const CreditsSection: React.FC = () => {
             Also thanks to
           </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <div className="flex flex-wrap justify-center gap-3">
             {contributors.map((person) => (
               <div
                 key={person.id}
-                className="bg-bg border border-border rounded-3xl p-5 flex flex-col items-center text-center gap-3 min-w-0"
+                className="w-[calc(50%_-_0.375rem)] md:w-[calc((100%_-_1.5rem)/3)] lg:w-[calc((100%_-_2.25rem)/4)] bg-bg border border-border rounded-2xl px-3 py-4 flex flex-col items-center text-center gap-2.5 min-w-0"
               >
                 <CreditAvatar
                   name={person.name}
                   photoUrl={person.photo_url}
-                  className="w-20 h-20 rounded-2xl shrink-0"
-                  initialsClassName="text-xl"
+                  className="w-14 h-14 rounded-full shrink-0"
+                  initialsClassName="text-base"
                 />
                 <div className="min-w-0 w-full">
-                  <div className="font-syne font-bold text-sm sm:text-base text-text tracking-tight leading-snug break-words">
+                  <div className="font-syne font-bold text-sm text-text tracking-tight leading-snug break-words [text-wrap:balance]">
                     {person.name}
                   </div>
                   {person.role && (
-                    <div className="text-xs font-sans font-normal text-muted leading-snug mt-0.5 break-words">
+                    <div className="text-xs font-sans font-normal text-muted leading-snug mt-0.5 break-words [text-wrap:balance]">
                       {person.role}
                     </div>
                   )}

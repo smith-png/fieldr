@@ -26,8 +26,8 @@ import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { Button, Dialog, EmptyState, ErrorState } from '../ui'
 import { CreditAvatar } from '../credits/CreditsSection'
 import type { CreditKind, CreditPerson } from '../../types'
+import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
 
-const MAX_CORE_PEOPLE = 5
 
 export const CreditsSetupCard: React.FC = () => {
   const { user } = useAuth()
@@ -447,7 +447,7 @@ export const CreditsSetupCard: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {/* Column 1: Main people (max 5) */}
+          {/* Column 1: Main people (max 12) */}
           <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5 flex-wrap">
@@ -473,7 +473,7 @@ export const CreditsSetupCard: React.FC = () => {
             {corePeople.length === 0 ? (
               <EmptyState
                 title="No main people"
-                description="Add up to 5 main people."
+                description={`Add up to ${MAX_CORE_PEOPLE} main people.`}
               />
             ) : (
               <div className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border">

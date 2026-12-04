@@ -740,6 +740,11 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     )
   }
 
+  const coreRollCols = Math.max(1, Math.min(3, corePeople.length))
+  const coreRollMaxWidth =
+    coreRollCols === 1 ? 'min(86vw, 40rem)' : coreRollCols === 2 ? 'min(90vw, 64rem)' : 'min(92vw, 96rem)'
+  const showCoreDescriptions = corePeople.length <= 6
+
   const openingBlock = (
     <header className="flex flex-col items-center text-center gap-[clamp(0.65rem,1.6vh,2.25rem)] px-4 max-w-[min(90vw,78rem)] mx-auto">
       <FooterMark size={tileSize} eggEnabled={false} staticOnly={true} />
@@ -878,29 +883,39 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
             <span aria-hidden="true" className="w-[clamp(24px,3vw,64px)] h-px bg-border" />
           </div>
 
-          <ul className="w-full flex flex-col items-center gap-[14vh]">
+          <ul
+            className="w-full flex flex-wrap justify-center items-start gap-x-[3vw] gap-y-[clamp(2rem,7vh,5rem)] px-4"
+            style={{ maxWidth: coreRollMaxWidth }}
+          >
             {corePeople.map((person) => (
               <li
                 key={person.id}
-                className="flex flex-col items-center text-center gap-[clamp(0.9rem,2.2vh,2.75rem)] w-full max-w-[min(90vw,64rem)] px-4 min-w-0"
+                style={{ width: `calc((100% - ${(coreRollCols - 1) * 3}vw) / ${coreRollCols})` }}
+                className="flex flex-col items-center text-center gap-[clamp(0.6rem,1.6vh,1.75rem)] min-w-0"
               >
                 <CreditAvatar
                   name={person.name}
                   photoUrl={getSafePhotoUrl(person.photo_url)}
-                  className="w-[min(22vh,48vw)] h-[min(22vh,48vw)] rounded-[clamp(18px,2.2vh,44px)] shrink-0"
-                  initialsClassName="text-[clamp(2rem,6vh,6.5rem)]"
+                  className="w-[min(15vh,26vw)] h-[min(15vh,26vw)] rounded-[clamp(14px,1.8vh,32px)] shrink-0"
+                  initialsClassName="text-[clamp(1.5rem,4.2vh,4.5rem)]"
                 />
-                <div className="flex flex-col items-center gap-[clamp(0.45rem,1.1vh,1.5rem)] w-full min-w-0">
-                  <h3 className="font-syne font-extrabold text-text tracking-tight leading-[1.06] text-[clamp(1.9rem,4.2vw,6.25rem)] max-w-[min(86vw,26ch)] break-words [overflow-wrap:anywhere] [text-wrap:balance]">
+                <div className="flex flex-col items-center gap-[clamp(0.4rem,1vh,1.25rem)] w-full min-w-0">
+                  <h3
+                    className={`font-syne font-extrabold text-text tracking-tight leading-[1.08] max-w-full break-words [text-wrap:balance] ${
+                      coreRollCols === 3
+                        ? 'text-[clamp(1.3rem,2.2vw,3.4rem)]'
+                        : 'text-[clamp(1.6rem,3vw,4.5rem)]'
+                    }`}
+                  >
                     {person.name}
                   </h3>
                   {person.role && (
-                    <p className="font-sans font-semibold uppercase tracking-[0.2em] text-accent-bright text-[clamp(1rem,1.3vw,2.75rem)] leading-snug max-w-[min(86vw,44ch)] break-words [overflow-wrap:anywhere]">
+                    <span className="inline-flex max-w-full px-[1em] py-[0.35em] rounded-full border border-accent-bright/40 bg-accent-bright/10 font-sans font-semibold uppercase tracking-[0.16em] text-accent-bright text-[clamp(0.7rem,0.95vw,1.8rem)] leading-snug break-words">
                       {person.role}
-                    </p>
+                    </span>
                   )}
-                  {person.description && (
-                    <p className="font-sans font-normal text-muted leading-relaxed text-[clamp(1.05rem,1.35vw,2.75rem)] line-clamp-3 max-w-[min(86vw,40ch)] mx-auto mt-1 break-words [overflow-wrap:anywhere]">
+                  {showCoreDescriptions && person.description && (
+                    <p className="font-sans font-normal text-muted leading-snug text-[clamp(0.85rem,1vw,1.9rem)] line-clamp-2 max-w-[34ch] mx-auto">
                       {person.description}
                     </p>
                   )}
