@@ -59,6 +59,14 @@ const AthleteDeckPlaceholder: React.FC = () => (
   </section>
 )
 
+// Reserves the exact space of the desktop hero deck (stack + control row) so nothing shifts on load
+const AthleteDeckHeroPlaceholder: React.FC = () => (
+  <div aria-hidden="true" className="w-full max-w-[420px] mx-auto">
+    <div className="h-[388px]" />
+    <div className="mt-5 h-11" />
+  </div>
+)
+
 const DEFAULT_COUNTS: Record<SportSlug, number> = {
   cricket: 0,
   futsal: 0,
@@ -188,6 +196,26 @@ export const HomePage: React.FC = () => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
     const onChange = () => setShouldReduceMotion(mq.matches)
+    onChange()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange)
+      return () => mq.removeEventListener('change', onChange)
+    }
+    mq.addListener(onChange)
+    return () => mq.removeListener(onChange)
+  }, [])
+
+  // Desktop (Tailwind lg, 1024px+): the athlete deck lives in the hero instead of its own section
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const onChange = () => setIsDesktop(mq.matches)
     onChange()
     if (typeof mq.addEventListener === 'function') {
       mq.addEventListener('change', onChange)
@@ -561,9 +589,34 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* 2. Center: solid Syne 800 wordmark + sage echo + faint stadium arc + sport balls */}
-            <div className="hero-mobile-center relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12">
-              <HeroWord word={HERO_WORD} playIntro={playHeroIntro} />
-              <HeroBalls playerCounts={playerCounts} countsLoaded={hasLoadedCounts} />
+            <div className="hero-mobile-center hero-desktop-split relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12 lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:items-center lg:gap-10">
+              {/* `contents` keeps the mobile/tablet layout untouched; on desktop this is the left-aligned column */}
+              <div className="contents lg:flex lg:flex-col lg:items-start lg:min-w-0">
+                <HeroWord word={HERO_WORD} playIntro={playHeroIntro} />
+                <HeroBalls playerCounts={playerCounts} countsLoaded={hasLoadedCounts} />
+              </div>
+
+              {/* Desktop only: swipeable athlete deck beside the wordmark */}
+              {isDesktop && (
+                <ErrorBoundary name="AthleteDeckHero" fallback={null}>
+                  <div
+                    ref={athleteDeckTriggerRef}
+                    className="relative z-10 flex flex-col items-center justify-center min-w-0"
+                  >
+                    {shouldMountAthleteDeck ? (
+                      <Suspense fallback={<AthleteDeckHeroPlaceholder />}>
+                        <LazyAthleteDeck
+                          variant="hero"
+                          activeSeasonId={activeSeason?.id ?? null}
+                          seasonLoaded={hasLoadedSeason}
+                        />
+                      </Suspense>
+                    ) : (
+                      <AthleteDeckHeroPlaceholder />
+                    )}
+                  </div>
+                </ErrorBoundary>
+              )}
             </div>
 
             {/* 3. Bottom Row (hairline and secondary metadata hidden on mobile, preserved on sm+) */}
@@ -628,21 +681,23 @@ export const HomePage: React.FC = () => {
         </div>
       </ErrorBoundary>
 
-      {/* Meet the athletes interactive card hand (lazy-loaded near viewport or on idle) */}
-      <ErrorBoundary name="AthleteDeckSection" fallback={null}>
-        <div ref={athleteDeckTriggerRef} className="relative z-10">
-          {shouldMountAthleteDeck ? (
-            <Suspense fallback={<AthleteDeckPlaceholder />}>
-              <LazyAthleteDeck
-                activeSeasonId={activeSeason?.id ?? null}
-                seasonLoaded={hasLoadedSeason}
-              />
-            </Suspense>
-          ) : (
-            <AthleteDeckPlaceholder />
-          )}
-        </div>
-      </ErrorBoundary>
+      {/* Meet the athletes interactive card hand (mobile/tablet only; desktop shows it in the hero) */}
+      {!isDesktop && (
+        <ErrorBoundary name="AthleteDeckSection" fallback={null}>
+          <div ref={athleteDeckTriggerRef} className="relative z-10">
+            {shouldMountAthleteDeck ? (
+              <Suspense fallback={<AthleteDeckPlaceholder />}>
+                <LazyAthleteDeck
+                  activeSeasonId={activeSeason?.id ?? null}
+                  seasonLoaded={hasLoadedSeason}
+                />
+              </Suspense>
+            ) : (
+              <AthleteDeckPlaceholder />
+            )}
+          </div>
+        </ErrorBoundary>
+      )}
 
       {/* Permanent quick links (destination pages handle their own locked state) */}
       <ErrorBoundary name="QuickLinksSection" fallback={null}>

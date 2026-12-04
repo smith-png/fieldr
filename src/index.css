@@ -1194,3 +1194,20 @@ button, input, select, textarea {
     display: none;
   }
 }
+
+/* Desktop hero (1024px+): wordmark is smaller and left-aligned beside the athlete deck.
+   Sport balls and counts keep their size and align left under the wordmark. */
+@media (min-width: 1024px) {
+  .hero-desktop-split .hero-word {
+    font-size: clamp(3.5rem, 8.4vw, 8.5rem);
+  }
+
+  .hero-desktop-split .hero-arc-wrap {
+    width: clamp(260px, 30vw, 440px);
+    height: clamp(260px, 30vw, 440px);
+  }
+
+  .hero-desktop-split .hero-mobile-balls {
+    justify-content: flex-start;
+  }
+}

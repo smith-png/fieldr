@@ -20,11 +20,17 @@ import {
 interface AthleteDeckProps {
   activeSeasonId: string | null
   seasonLoaded: boolean
+  /** 'hero' = compact swipe-stack inside the desktop hero (no section header); 'section' = the standalone section */
+  variant?: 'section' | 'hero'
 }
 
 type DeckPhase = 'closed' | 'dealing' | 'open'
 
-export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, seasonLoaded }) => {
+export const AthleteDeck: React.FC<AthleteDeckProps> = ({
+  activeSeasonId,
+  seasonLoaded,
+  variant = 'section'
+}) => {
   const reducedMotion = Boolean(useReducedMotion())
   const initialSession = getDeckSessionState()
 
@@ -69,7 +75,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
 
   const mobileDragX = useMotionValue(0)
   const mobileDragRotate = useTransform(mobileDragX, [-200, 0, 200], [-12, 0, 12])
-  const isPhone = viewportWidth < 640
+  // The hero deck always uses the single swipeable stack (same behaviour as mobile)
+  const isPhone = variant === 'hero' || viewportWidth < 640
   const fanSpacing = useMemo(
     () => (viewportWidth >= 1024 ? 134 : viewportWidth >= 768 ? 98 : 78),
     [viewportWidth]
@@ -183,8 +190,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
 
   const getClosedOffsetX = useCallback(() => {
     const row = closedRowRef.current
-    return viewportWidth >= 768 && row ? -row.clientWidth / 4 : 0
-  }, [viewportWidth])
+    return variant === 'section' && viewportWidth >= 768 && row ? -row.clientWidth / 4 : 0
+  }, [viewportWidth, variant])
 
   const handleDrawDeck = useCallback(() => {
     if (deckPhase !== 'closed' || players.length === 0) return
@@ -408,13 +415,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
     sportList.length > 0 ? ` · ${sportList.length} ${sportList.length === 1 ? 'sport' : 'sports'}` : ''
   }`
 
-  return (
-    <section
-      ref={sectionRef}
-      id="athlete-deck-section"
-      aria-labelledby="athlete-deck-heading"
-      className="w-full max-w-7xl mx-auto px-6 md:px-16 lg:px-24 pb-16 md:pb-24"
-    >
+  const headerNode = (
       <div className="pub-rule flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-5">
         <div>
           <span className="block font-dot text-[11px] sm:text-xs uppercase tracking-[0.18em] text-accent-bright mb-1.5">
@@ -448,7 +449,10 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
           </button>
         )}
       </div>
+  )
 
+  const bodyNode = (
+    <>
       {status === 'loading' ? (
         <AthleteDeckSkeleton />
       ) : (
@@ -456,7 +460,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
           {deckPhase === 'closed' ? (
             <div
               ref={closedRowRef}
-              className="relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y"
+              className={
+                variant === 'hero'
+                  ? 'relative h-[388px] flex items-center justify-center touch-pan-y'
+                  : 'relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y'
+              }
             >
               <div className="flex items-center justify-center">
               <div className={breatheActive ? 'athlete-card-breathe' : 'athlete-card-breathe athlete-card-breathe-paused'}>
@@ -495,6 +503,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
               </div>
 
               {/* Wide screens: short intro beside the deck (hidden on smaller screens) */}
+              {variant !== 'hero' && (
               <div className="hidden md:flex flex-col items-start gap-4 pl-6 lg:pl-12">
                 <span className="font-dot text-xs uppercase tracking-[0.18em] text-accent-bright">
                   {deckCountLabel}
@@ -526,6 +535,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                   <ArrowRight size={16} weight="bold" aria-hidden="true" />
                 </button>
               </div>
+              )}
             </div>
           ) : reducedMotion ? (
             <div
@@ -734,7 +744,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
               <button
                 type="button"
                 onClick={handleDrawDeck}
-                className="md:hidden min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+                className={`${variant === 'hero' ? '' : 'md:hidden '}min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
               >
                 Draw a card
                 <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
@@ -786,9 +796,50 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                 </button>
               </>
             )}
+            {variant === 'hero' && status === 'ready' && players.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleShuffle()}
+                disabled={isShuffling || isDealingPhase}
+                aria-label="Shuffle athletes"
+                aria-busy={isShuffling || undefined}
+                className="w-11 h-11 rounded-full bg-surface border border-border text-text hover:border-accent-bright hover:text-accent-bright active:scale-[0.96] transition-[border-color,color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+              >
+                <Shuffle
+                  size={16}
+                  weight="bold"
+                  aria-hidden="true"
+                  className={isShuffling ? 'animate-spin motion-reduce:animate-none' : undefined}
+                />
+              </button>
+            )}
           </div>
         </div>
       )}
+    </>
+  )
+
+  if (variant === 'hero') {
+    return (
+      <div
+        ref={sectionRef as React.RefObject<HTMLDivElement>}
+        id="athlete-deck-hero"
+        className="w-full max-w-[420px] mx-auto"
+      >
+        {bodyNode}
+      </div>
+    )
+  }
+
+  return (
+    <section
+      ref={sectionRef}
+      id="athlete-deck-section"
+      aria-labelledby="athlete-deck-heading"
+      className="w-full max-w-7xl mx-auto px-6 md:px-16 lg:px-24 pb-16 md:pb-24"
+    >
+      {headerNode}
+      {bodyNode}
     </section>
   )
 }

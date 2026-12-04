@@ -29,17 +29,7 @@ export const AthleteCardBack: React.FC<AthleteCardBackProps> = ({
       aria-hidden="true"
       className="athlete-card-back-lockup relative z-10 w-full flex flex-col items-center justify-center gap-2 pointer-events-none"
     >
-      <svg
-        viewBox="19 16 27 32"
-        fill="none"
-        className="athlete-card-back-mark w-[17%] h-auto"
-      >
-        <path
-          d="M19 16H46V23.5H28.5V29.5H41V36.5H28.5V48H19V16Z"
-          fill="currentColor"
-        />
-      </svg>
-      <span className="font-syne font-extrabold syne-display text-sm sm:text-base tracking-tight text-text leading-none">
+      <span className="font-syne font-extrabold syne-display text-xl sm:text-2xl tracking-tight text-text leading-none">
         Fieldr
       </span>
     </div>
