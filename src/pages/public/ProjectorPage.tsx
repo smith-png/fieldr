@@ -52,7 +52,7 @@ import {
   getAutoSlideshowTeams,
   useAutoSlideshow
 } from '../../hooks/useAutoSlideshow'
-import { useProjectorTheme } from '../../hooks/useTheme'
+import { useProjectorTheme } from '../../lib/theme'
 import { ConnectionDot } from '../../components/layout/ConnectionDot'
 import { getInitials } from '../../lib/utils'
 import type {

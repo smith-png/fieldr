@@ -1142,5 +1142,3 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
     </section>
   )
 }
-
-export default CreditsScene

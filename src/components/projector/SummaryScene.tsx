@@ -222,5 +222,3 @@ export const SummaryScene: React.FC<SummarySceneProps> = ({
     </div>
   )
 }
-
-export default SummaryScene

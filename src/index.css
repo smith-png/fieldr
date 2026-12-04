@@ -1019,18 +1019,6 @@ button, input, select, textarea {
   -webkit-backface-visibility: hidden;
 }
 
-.athlete-card-back-mark {
-  --athlete-card-mark: var(--accent-bright);
-  color: var(--athlete-card-mark);
-  transform: translateX(3%);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-[data-theme="dark"] .athlete-card-back-mark {
-  --athlete-card-mark: var(--text);
-}
-
 .athlete-card-rim {
   --athlete-card-border: var(--accent-bright);
   --athlete-card-border-active: color-mix(in srgb, var(--accent-bright) 88%, var(--text));

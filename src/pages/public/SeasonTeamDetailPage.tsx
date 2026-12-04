@@ -11,7 +11,7 @@ import {
   Users
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
-import { NavigationMenu } from '../../components/layout/NavigationMenu'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
@@ -40,7 +40,7 @@ import { formatAthleteCode, supabase } from '../../lib/data/client'
 import { getActiveSeason, getSeason } from '../../lib/data/seasons'
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import { getPublicTeams, getRolesForSport, getSports } from '../../lib/data/teams'
-import { getValidTeamColor } from '../../lib/utils'
+import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
 import {
   hasDataChanged,
   publicCache,
@@ -52,7 +52,6 @@ import {
   setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
-import { formatPoints, getInitials } from '../../lib/utils'
 import { useAuth } from '../../lib/AuthContext'
 import { useToast } from '../../lib/ToastContext'
 import type { PublicPlayer, PublicTeam, Season } from '../../types'
@@ -528,7 +527,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
   return (
     <div className={PUBLIC_PAGE_SHELL}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <NavigationMenu
+      <LazyNavigationMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
       />
@@ -808,13 +807,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   rawSoldAt && !Number.isNaN(new Date(rawSoldAt).getTime())
                     ? new Date(rawSoldAt)
                     : null
-                const rawPurseAfter = p?.purse_after ?? p?.balance_after ?? null
-                const explicitPurseAfter =
-                  rawPurseAfter !== null &&
-                  rawPurseAfter !== undefined &&
-                  Number.isFinite(Number(rawPurseAfter))
-                    ? Math.max(0, Number(rawPurseAfter))
-                    : null
                 return {
                   index,
                   athlete_code: formatAthleteCode(
@@ -824,8 +816,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   playing_role: String(p?.playing_role || p?.role || 'Player'),
                   purchase_price: Number(p?.purchase_price ?? p?.price ?? p?.amount ?? 0),
                   photo_url: photoUrl,
-                  sold_at: parsedSoldAt,
-                  purse_after: explicitPurseAfter
+                  sold_at: parsedSoldAt
                 }
               })
 

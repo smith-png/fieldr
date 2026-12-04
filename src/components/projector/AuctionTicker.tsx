@@ -211,5 +211,3 @@ export const AuctionTicker: React.FC<AuctionTickerProps> = React.memo(
 )
 
 AuctionTicker.displayName = 'AuctionTicker'
-
-export default AuctionTicker

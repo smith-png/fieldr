@@ -4,8 +4,6 @@ export * from './Toast'
 export * from './EmptyState'
 export * from './ErrorState'
 export * from './Pagination'
-export * from './PageHeader'
 export * from './Spinner'
-export * from './SegmentedControl'
 export * from './Skeleton'
 

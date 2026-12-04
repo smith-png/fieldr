@@ -39,5 +39,3 @@ export const IdleBoard: React.FC<IdleBoardProps> = ({ broadcastMessage }) => {
     </div>
   )
 }
-
-export default IdleBoard

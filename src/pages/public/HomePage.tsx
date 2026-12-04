@@ -2,6 +2,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { HomeBackdrop } from '../../components/home/HomeBackdrop'
 import { HeroWord } from '../../components/home/HeroWord'
 import { HeroArc } from '../../components/home/HeroArc'
@@ -34,13 +35,6 @@ import { matchesSport } from '../../lib/utils'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import type { Season, Sport } from '../../types'
 import type { SportSlug } from '../../lib/sports'
-
-const loadNavigationMenu = () =>
-  import('../../components/layout/NavigationMenu').then((m) => ({
-    default: m.NavigationMenu
-  }))
-
-const LazyNavigationMenu = lazyWithRetry(loadNavigationMenu)
 
 const loadAthleteDeck = () =>
   import('../../components/home/AthleteDeck').then((m) => ({
@@ -170,7 +164,6 @@ export const HomePage: React.FC = () => {
   }, [initialHomeCache, initialTickerCache])
 
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [hasOpenedMenu, setHasOpenedMenu] = useState(false)
   const [activeSeason, setActiveSeason] = useState<Season | null>(initialSeason)
   const [hasLoadedSeason, setHasLoadedSeason] = useState<boolean>(() =>
     Boolean(initialHomeCache?.activeSeason || publicCache.activeSeason.loaded)
@@ -232,29 +225,6 @@ export const HomePage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const prefetchMenu = () => {
-      void loadNavigationMenu().catch(() => {})
-    }
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      cancelIdleCallback?: (id: number) => void
-    }
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(prefetchMenu, { timeout: 2000 })
-      return () => {
-        if (typeof win.cancelIdleCallback === 'function') {
-          win.cancelIdleCallback(id)
-        }
-      }
-    }
-    const timer = window.setTimeout(prefetchMenu, 1200)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [])
-
-  useEffect(() => {
     if (shouldMountAthleteDeck || typeof window === 'undefined') return
     let cancelled = false
     const activate = () => {
@@ -301,7 +271,6 @@ export const HomePage: React.FC = () => {
   }, [shouldMountAthleteDeck])
 
   const handleOpenMenu = useCallback(() => {
-    setHasOpenedMenu(true)
     setIsMenuOpen(true)
   }, [])
 
@@ -564,14 +533,10 @@ export const HomePage: React.FC = () => {
       <HeaderBar onOpenMenu={handleOpenMenu} />
 
       {/* Public Navigation Menu (lazy-loaded until opened) */}
-      <Suspense fallback={null}>
-        {(isMenuOpen || hasOpenedMenu) && (
-          <LazyNavigationMenu
-            isOpen={isMenuOpen}
-            onClose={handleCloseMenu}
-          />
-        )}
-      </Suspense>
+      <LazyNavigationMenu
+        isOpen={isMenuOpen}
+        onClose={handleCloseMenu}
+      />
 
       {/* Hero Fold: on mobile (<640px) fills 100svh minus header with ticker anchored at bottom */}
       <div className="hero-mobile-fold flex flex-col">

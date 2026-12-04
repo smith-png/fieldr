@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft } from '@phosphor-icons/react';
 import { getSiteSettings } from '../../lib/data/site';
+import { logError } from '../../lib/logger';
 import { FIELDR_MARK_PATH } from './logoMask';
 import { createStarfieldController, type StarfieldController } from './energyRelease';
 import { HOLO_GLITTER_SETTING_KEY, clampHoloGlitter } from './glitterSettings';
@@ -511,7 +512,7 @@ function GraphiteFallbackCard({
   );
 }
 
-export function HoloPage() {
+function HoloPage() {
   const navigate = useNavigate();
   const mainRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -655,7 +656,7 @@ export function HoloPage() {
     rendererRef.current = renderer;
     void renderer.ready.catch((cause: unknown) => {
       if (!mounted) return;
-      console.error('Holographic card initialization failed:', cause);
+      logError('Holographic card initialization failed:', cause);
       setDebugError(formatDebugError(cause));
       setFallback(true);
     });

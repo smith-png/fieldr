@@ -397,9 +397,6 @@ export const AdminSeasons: React.FC<AdminSeasonsProps> = ({
           <div className="space-y-3">
             {seasons.map((season) => {
               const isActive = season.is_active || season.id === activeSeason?.id
-              const isRehearsal = Boolean(
-                (season as Season & { is_rehearsal?: boolean }).is_rehearsal
-              )
               const isOnlySeason = seasons.length <= 1
               const isBackingUpThis = backingUpSeasonId === season.id
 
@@ -432,18 +429,11 @@ export const AdminSeasons: React.FC<AdminSeasonsProps> = ({
                         {season.name}
                       </h3>
 
-                      {(isActive || isRehearsal) && (
+                      {isActive && (
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          {isActive && (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent/10 border border-accent-bright/30 text-accent-bright text-[11px] font-medium">
-                              Active
-                            </span>
-                          )}
-                          {isRehearsal && (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-muted text-[11px] font-medium">
-                              Rehearsal
-                            </span>
-                          )}
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent/10 border border-accent-bright/30 text-accent-bright text-[11px] font-medium">
+                            Active
+                          </span>
                         </div>
                       )}
 

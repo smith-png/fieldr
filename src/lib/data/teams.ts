@@ -263,12 +263,6 @@ const supabaseTeamsService: TeamsService = {
     return (data as Team[]) || []
   },
 
-  async getActiveTeams(): Promise<Team[]> {
-    const activeSeason = await getActiveSeason()
-    if (!activeSeason) return []
-    return supabaseTeamsService.getTeams(activeSeason.id)
-  },
-
   async createTeam(
     teamData: Omit<Team, 'id' | 'current_purse' | 'created_at'>
   ): Promise<Team> {
@@ -487,7 +481,6 @@ export const getSportRoleUsageCounts = (sportIdOrName: string) =>
   teamsService.getSportRoleUsageCounts(sportIdOrName)
 export const getTeams = (seasonId: string) => teamsService.getTeams(seasonId)
 export const getPublicTeams = (seasonId: string) => teamsService.getPublicTeams(seasonId)
-export const getActiveTeams = () => teamsService.getActiveTeams()
 export const createTeam = (
   teamData: Omit<Team, 'id' | 'current_purse' | 'created_at'>
 ) => teamsService.createTeam(teamData)

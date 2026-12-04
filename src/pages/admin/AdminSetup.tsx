@@ -56,11 +56,20 @@ import {
   ErrorState,
   SkeletonBlock
 } from '../../components/ui'
-import FooterMark from '../../components/layout/FooterMark'
 import { normalizeConfettiFallSpeed } from '../../components/projector/ProjectorConfetti'
-import { AdminHoloGlitterCard } from '../../components/admin/AdminHoloGlitterCard'
-import { AdminHoloPulsateCard } from '../../components/admin/AdminHoloPulsateCard'
 import { TickerItemDialog } from '../../components/admin/TickerItemDialog'
+
+const FooterMark = lazyWithRetry(() => import('../../components/layout/FooterMark'))
+const AdminHoloGlitterCard = lazyWithRetry(() =>
+  import('../../components/admin/AdminHoloGlitterCard').then((m) => ({
+    default: m.AdminHoloGlitterCard
+  }))
+)
+const AdminHoloPulsateCard = lazyWithRetry(() =>
+  import('../../components/admin/AdminHoloPulsateCard').then((m) => ({
+    default: m.AdminHoloPulsateCard
+  }))
+)
 
 const SecuredSequence = lazyWithRetry(() =>
   import('../../components/projector/SecuredSequence').then((m) => ({
@@ -1744,7 +1753,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                           <Check size={12} weight="bold" />
                         </span>
                       )}
-                      <FooterMark size={56} previewVariant={opt.value} />
+                      <Suspense fallback={<SkeletonBlock className="w-14 h-14 rounded-2xl" />}>
+                        <FooterMark size={56} previewVariant={opt.value} />
+                      </Suspense>
                       <div className="space-y-0.5">
                         <div className="text-sm font-medium text-text">{opt.label}</div>
                         <div className="text-xs text-muted">{opt.description}</div>
@@ -2423,10 +2434,17 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
             </section>
 
             {visitedDisplayGroups.effects && (
-              <>
+              <Suspense
+                fallback={
+                  <div className="space-y-5">
+                    <SkeletonBlock className="h-56 w-full rounded-3xl" />
+                    <SkeletonBlock className="h-56 w-full rounded-3xl" />
+                  </div>
+                }
+              >
                 <AdminHoloGlitterCard />
                 <AdminHoloPulsateCard />
-              </>
+              </Suspense>
             )}
           </div>
 

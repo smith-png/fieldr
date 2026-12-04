@@ -38,25 +38,6 @@ const CLOSED_FALLBACK_CONFIG: PublicRegistrationConfig = {
   confirmation_message: DEFAULT_CONFIRMATION_MESSAGE
 }
 
-// In-memory cache for public registration open/closed state (no polling, no realtime)
-const PUBLIC_CONFIG_TTL_MS = 60_000
-let cachedPublicConfig: PublicRegistrationConfig | null = null
-let cachedPublicConfigAt = 0
-let pendingPublicConfigPromise: Promise<PublicRegistrationConfig> | null = null
-
-export function getCachedPublicRegistrationConfig(): PublicRegistrationConfig | null {
-  if (!cachedPublicConfig) return null
-  if (Date.now() - cachedPublicConfigAt >= PUBLIC_CONFIG_TTL_MS) return null
-  return cachedPublicConfig
-}
-
-export function invalidatePublicRegistrationConfigCache(): void {
-  cachedPublicConfig = null
-  cachedPublicConfigAt = 0
-  pendingPublicConfigPromise = null
-  invalidateRegistrationStatus()
-}
-
 function parsePublicConfig(raw: unknown): PublicRegistrationConfig {
   if (!isRecord(raw)) return { ...CLOSED_FALLBACK_CONFIG }
 
@@ -172,53 +153,14 @@ export async function fetchPublicRegistrationConfigStrict(): Promise<PublicRegis
     const code = typeof error.code === 'string' ? error.code : ''
     // Explicit RPC-not-found means registration is unavailable on this backend
     if (code === 'PGRST202' || code === '42883') {
-      const closed = { ...CLOSED_FALLBACK_CONFIG }
-      cachedPublicConfig = closed
-      cachedPublicConfigAt = Date.now()
-      return closed
+      return { ...CLOSED_FALLBACK_CONFIG }
     }
     throw new AppError(error.message || 'Failed to load registration configuration.', {
       original: error
     })
   }
 
-  const parsed = parsePublicConfig(data)
-  cachedPublicConfig = parsed
-  cachedPublicConfigAt = Date.now()
-  return parsed
-}
-
-export async function getPublicRegistrationConfig(
-  force = false
-): Promise<PublicRegistrationConfig> {
-  if (
-    !force &&
-    cachedPublicConfig &&
-    Date.now() - cachedPublicConfigAt < PUBLIC_CONFIG_TTL_MS
-  ) {
-    return cachedPublicConfig
-  }
-  if (!force && pendingPublicConfigPromise) {
-    return pendingPublicConfigPromise
-  }
-
-  const runner = (async (): Promise<PublicRegistrationConfig> => {
-    try {
-      return await fetchPublicRegistrationConfigStrict()
-    } catch {
-      // Fail closed cleanly on transient error without caching the failure
-      return { ...CLOSED_FALLBACK_CONFIG }
-    }
-  })()
-
-  pendingPublicConfigPromise = runner
-  try {
-    return await runner
-  } finally {
-    if (pendingPublicConfigPromise === runner) {
-      pendingPublicConfigPromise = null
-    }
-  }
+  return parsePublicConfig(data)
 }
 
 export interface SubmitPublicRegistrationParams {
@@ -447,7 +389,7 @@ export async function saveAdminRegistrationSettings(
     throw new AppError(error.message, { original: error })
   }
 
-  invalidatePublicRegistrationConfigCache()
+  invalidateRegistrationStatus()
   broadcastAdminSync('registrations', 'settings_update')
 
   return {

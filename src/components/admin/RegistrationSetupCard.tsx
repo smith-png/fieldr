@@ -148,13 +148,8 @@ export const RegistrationSetupCard: React.FC<RegistrationSetupCardProps> = ({
         setSavedSettings(loaded)
         applySettings(loaded, sports)
 
-        const nonRehearsalActive =
-          allSeasons.find(
-            (s) =>
-              s.is_active &&
-              !(s as Season & { is_rehearsal?: boolean }).is_rehearsal
-          ) || null
-        setTargetSeason(nonRehearsalActive)
+        const activeTarget = allSeasons.find((s) => s.is_active) || null
+        setTargetSeason(activeTarget)
       } catch (err: unknown) {
         if (isMountedRef.current && !silent) {
           showToast(getErrorMessage(err, 'Failed to load registration settings'), 'error')
@@ -179,11 +174,8 @@ export const RegistrationSetupCard: React.FC<RegistrationSetupCardProps> = ({
   // Keep targetSeason synced if prop activeSeason updates
   useEffect(() => {
     if (!activeSeason) return
-    const isRehearsal = Boolean((activeSeason as Season & { is_rehearsal?: boolean }).is_rehearsal)
-    if (activeSeason.is_active && !isRehearsal) {
+    if (activeSeason.is_active) {
       setTargetSeason(activeSeason)
-    } else if (activeSeason.is_active && isRehearsal) {
-      setTargetSeason(null)
     }
   }, [activeSeason])
 
@@ -372,7 +364,7 @@ export const RegistrationSetupCard: React.FC<RegistrationSetupCardProps> = ({
 
           <div className={`${ADMIN_WELL} p-4 flex flex-col justify-center space-y-1`}>
             <span className="text-xs font-mono uppercase tracking-wider text-muted">
-              Target Season (Active Non-Rehearsal)
+              Target Season (Active)
             </span>
             {targetSeason ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -387,7 +379,7 @@ export const RegistrationSetupCard: React.FC<RegistrationSetupCardProps> = ({
               <div className="flex items-center gap-1.5 text-xs text-error">
                 <WarningCircle size={15} weight="regular" className="shrink-0" />
                 <span>
-                  No active non-rehearsal season. Self-registration stays closed until a live season is active.
+                  No active season. Self-registration stays closed until a live season is active.
                 </span>
               </div>
             )}

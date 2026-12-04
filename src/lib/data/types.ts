@@ -57,7 +57,6 @@ export interface TeamsService {
   getSportRoleUsageCounts(sportIdOrName: string): Promise<Record<string, number>>
   getTeams(seasonId: string): Promise<Team[]>
   getPublicTeams(seasonId: string): Promise<PublicTeam[]>
-  getActiveTeams(): Promise<Team[]>
   createTeam(teamData: Omit<Team, 'id' | 'current_purse' | 'created_at'>): Promise<Team>
   bulkCreateTeams(teamsData: Array<Omit<Team, 'id' | 'current_purse' | 'created_at'>>): Promise<Team[]>
   updateTeam(id: string, updates: Partial<Team>): Promise<Team>

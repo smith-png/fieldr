@@ -26,7 +26,6 @@ import {
 } from '../../components/ui'
 import { getAthleteByCode, getAthleteCareer } from '../../lib/data/athletes'
 import { formatAthleteCode } from '../../lib/data/client'
-import { getActiveSeason } from '../../lib/data/seasons'
 import { hasDataChanged, publicCache, type PlayerProfileCacheEntry } from '../../lib/publicCache'
 import {
   isQueryFresh,
@@ -113,14 +112,8 @@ export const PlayerProfilePage: React.FC = () => {
     setHasError(false)
 
     try {
-      const [active, profile] = await Promise.all([
-        publicCache.activeSeason.loaded && !options?.force
-          ? Promise.resolve(publicCache.activeSeason.value)
-          : getActiveSeason(),
-        getAthleteByCode(code)
-      ])
+      const profile = await getAthleteByCode(code)
       if (!isMountedRef.current || reqId !== latestReqIdRef.current) return
-      publicCache.activeSeason = { loaded: true, value: active }
 
       if (!profile) {
         const emptyEntry: PlayerProfileCacheEntry = { athlete: null, career: [] }
