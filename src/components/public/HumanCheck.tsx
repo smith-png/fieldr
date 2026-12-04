@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, WarningCircle } from '@phosphor-icons/react'
-import { SportArt } from '../home/SportArt'
+import { renderBallSvg } from '../home/HeroBalls'
 import { SPORTS } from '../../lib/sports'
 import type { SportSlug } from '../../lib/sports'
 
@@ -168,9 +168,9 @@ export const HumanCheck: React.FC<HumanCheckProps> = ({ onVerified, disabled = f
                 disabled={disabled}
                 aria-label={LABELS[slug]}
                 onClick={() => handlePick(slug)}
-                className="sa-static relative aspect-[8/5] min-h-[52px] overflow-hidden rounded-xl border border-border bg-surface-2 cursor-pointer active:scale-[0.97] transition-[transform,border-color] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 hover:border-accent-bright/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50"
+                className="relative flex items-center justify-center aspect-[8/5] min-h-[52px] overflow-hidden rounded-xl border border-border bg-surface-2 cursor-pointer active:scale-[0.97] transition-[transform,border-color] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 hover:border-accent-bright/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50"
               >
-                <SportArt slug={slug} play className="w-full h-full block pointer-events-none" />
+                {renderBallSvg(slug, 'w-9 h-9 sm:w-10 sm:h-10 pointer-events-none')}
               </button>
             ))}
           </div>

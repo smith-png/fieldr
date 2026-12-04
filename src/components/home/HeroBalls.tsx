@@ -14,10 +14,10 @@ const SPORT_META: ReadonlyArray<{ slug: SportSlug; label: string }> = [
   { slug: 'volleyball', label: 'Volleyball' }
 ]
 
-const renderBallSvg = (slug: SportSlug) => {
+export const renderBallSvg = (slug: SportSlug, className: string = BALL_CLASS) => {
   if (slug === 'cricket') {
     return (
-      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={BALL_CLASS}>
+      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={className}>
         <circle cx="20" cy="20" r="18" fill="var(--error)" />
         <path
           d="M8 11Q20 20 8 29M32 11Q20 20 32 29"
@@ -32,7 +32,7 @@ const renderBallSvg = (slug: SportSlug) => {
 
   if (slug === 'futsal') {
     return (
-      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={BALL_CLASS}>
+      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={className}>
         <defs>
           <clipPath id="hero-ball-clip">
             <circle cx="20" cy="20" r="18" />
@@ -68,7 +68,7 @@ const renderBallSvg = (slug: SportSlug) => {
   }
 
   return (
-    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={BALL_CLASS}>
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" className={className}>
       <circle
         cx="20"
         cy="20"
