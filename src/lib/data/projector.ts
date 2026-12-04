@@ -28,7 +28,7 @@ function clampIntervalSeconds(value: number): number {
 }
 
 const PROJECTOR_STATE_COLS =
-  'season_id, mode, player_id, team_id, current_bid, sale_event_id, sale_player_id, sale_team_id, sale_price, sale_at, auto_sport, auto_filter, auto_interval_seconds, auto_started_at, broadcast_message, confetti_at, updated_at'
+  'season_id, mode, player_id, team_id, current_bid, sale_event_id, sale_player_id, sale_team_id, sale_price, sale_at, auto_sport, auto_filter, auto_interval_seconds, auto_started_at, broadcast_message, confetti_at, credits_skip_at, updated_at'
 
 const supabaseProjectorService: ProjectorService = {
   async getProjectorState(seasonId: string): Promise<ProjectorState> {
@@ -55,6 +55,8 @@ const supabaseProjectorService: ProjectorService = {
       state.mode === PROJECTOR_MODES.ROSTER_AUTO
     const updatedState: ProjectorState = {
       ...state,
+      // Every scene change clears a previous "Skip rolling" so credits roll again next time
+      credits_skip_at: null,
       auto_sport: isAuto ? state.auto_sport ?? null : null,
       auto_started_at: isAuto ? state.auto_started_at ?? null : null,
       updated_at: new Date().toISOString()
@@ -209,6 +211,16 @@ export const triggerConfetti = async (seasonId: string): Promise<void> => {
   if (!supabase) throw new AppError('Supabase not configured')
 
   const { error } = await supabase.rpc('trigger_confetti', {
+    p_season_id: seasonId
+  })
+
+  if (error) throw new AppError(error.message, { original: error })
+}
+
+export const skipCreditsRoll = async (seasonId: string): Promise<void> => {
+  if (!supabase) throw new AppError('Supabase not configured')
+
+  const { error } = await supabase.rpc('skip_credits_roll', {
     p_season_id: seasonId
   })
 

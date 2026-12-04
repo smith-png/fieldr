@@ -4,6 +4,7 @@ import { getCreditsPeople } from '../../lib/data/credits'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import type { CreditPerson } from '../../types'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
+import { groupCredits } from '../../lib/creditsGroups'
 
 export function getPersonInitials(name: string): string {
   const parts = (name || '')
@@ -49,6 +50,36 @@ export const CreditAvatar: React.FC<{
           {getPersonInitials(name)}
         </span>
       )}
+    </div>
+  )
+}
+
+function renderTiles(list: CreditPerson[]): React.ReactNode {
+  return (
+    <div className="flex flex-wrap justify-center gap-3">
+      {list.map((person) => (
+        <div
+          key={person.id}
+          className="w-[calc(50%_-_0.375rem)] md:w-[calc((100%_-_1.5rem)/3)] lg:w-[calc((100%_-_2.25rem)/4)] bg-bg border border-border rounded-2xl px-3 py-4 flex flex-col items-center text-center gap-2.5 min-w-0"
+        >
+          <CreditAvatar
+            name={person.name}
+            photoUrl={person.photo_url}
+            className="w-14 h-14 rounded-full shrink-0"
+            initialsClassName="text-base"
+          />
+          <div className="min-w-0 w-full">
+            <div className="font-syne font-bold text-sm text-text tracking-tight leading-snug break-words [text-wrap:balance]">
+              {person.name}
+            </div>
+            {person.role && (
+              <div className="text-xs font-sans font-normal text-muted leading-snug mt-0.5 break-words [text-wrap:balance]">
+                {person.role}
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -105,13 +136,15 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
     }
   }, [])
 
-  const corePeople = people.filter((p) => p.kind === 'core').slice(0, MAX_CORE_PEOPLE)
-  const contributors = people.filter((p) => p.kind === 'contributor')
+  const groups = groupCredits(people)
+  const corePeople = groups.core.slice(0, MAX_CORE_PEOPLE)
+  const organizers = groups.organizers
+  const contributors = groups.contributors
 
   if (!loaded) return <>{loadingFallback}</>
-  if (corePeople.length === 0 && contributors.length === 0) return <>{emptyFallback}</>
+  if (corePeople.length === 0 && organizers.length === 0 && contributors.length === 0) return <>{emptyFallback}</>
 
-  const action = renderAction ? renderAction([...corePeople, ...contributors]) : null
+  const action = renderAction ? renderAction([...corePeople, ...organizers, ...contributors]) : null
 
   return (
     <section
@@ -135,73 +168,72 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
         </div>
       )}
 
-      {/* Main people (kind 'core'); wrapped rows stay centred */}
       {corePeople.length > 0 && (
-        <div className="flex flex-wrap justify-center gap-5">
-          {corePeople.map((person) => (
-            <div
-              key={person.id}
-              className="w-full sm:w-[calc(50%_-_0.625rem)] lg:w-[calc((100%_-_2.5rem)/3)] bg-bg border border-border rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center gap-4 min-w-0"
-            >
-              <CreditAvatar
-                name={person.name}
-                photoUrl={person.photo_url}
-                className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl shrink-0"
-                initialsClassName="text-3xl sm:text-4xl"
-              />
-
-              <div className="flex flex-col items-center gap-2 flex-1 min-w-0 w-full">
-                <h3 className="font-syne font-bold text-lg text-text tracking-tight leading-snug break-words [text-wrap:balance] max-w-full">
-                  {person.name}
-                </h3>
-                {person.role && (
-                  <span className="inline-flex max-w-full px-3 py-1 rounded-full border border-accent-bright/30 bg-accent-bright/10 text-xs font-sans font-medium text-accent-bright leading-snug break-words">
-                    {person.role}
-                  </span>
-                )}
-                {person.description && (
-                  <p className="text-xs sm:text-sm font-sans font-light text-muted leading-relaxed mt-1 whitespace-pre-wrap">
-                    {person.description}
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Contributors (kind 'contributor', unlimited) */}
-      {contributors.length > 0 && (
-        <div className="space-y-4 pt-2 border-t border-border">
-          <h3 className="font-syne font-bold text-lg text-text tracking-tight pt-4">
-            Also thanks to
-          </h3>
-
-          <div className="flex flex-wrap justify-center gap-3">
-            {contributors.map((person) => (
+        <div className="space-y-5">
+          <h3 className="font-syne font-bold text-lg text-text tracking-tight">Core team</h3>
+          <div className="flex flex-wrap justify-center gap-5">
+            {corePeople.map((person) => (
               <div
                 key={person.id}
-                className="w-[calc(50%_-_0.375rem)] md:w-[calc((100%_-_1.5rem)/3)] lg:w-[calc((100%_-_2.25rem)/4)] bg-bg border border-border rounded-2xl px-3 py-4 flex flex-col items-center text-center gap-2.5 min-w-0"
+                className="w-full sm:w-[calc(50%_-_0.625rem)] lg:w-[calc((100%_-_2.5rem)/3)] bg-bg border border-border rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center gap-4 min-w-0"
               >
                 <CreditAvatar
                   name={person.name}
                   photoUrl={person.photo_url}
-                  className="w-14 h-14 rounded-full shrink-0"
-                  initialsClassName="text-base"
+                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl shrink-0"
+                  initialsClassName="text-3xl sm:text-4xl"
                 />
-                <div className="min-w-0 w-full">
-                  <div className="font-syne font-bold text-sm text-text tracking-tight leading-snug break-words [text-wrap:balance]">
+
+                <div className="flex flex-col items-center gap-2 flex-1 min-w-0 w-full">
+                  <h3 className="font-syne font-bold text-lg text-text tracking-tight leading-snug break-words [text-wrap:balance] max-w-full">
                     {person.name}
-                  </div>
+                  </h3>
                   {person.role && (
-                    <div className="text-xs font-sans font-normal text-muted leading-snug mt-0.5 break-words [text-wrap:balance]">
+                    <span className="inline-flex max-w-full px-3 py-1 rounded-full border border-accent-bright/30 bg-accent-bright/10 text-xs font-sans font-medium text-accent-bright leading-snug break-words">
                       {person.role}
-                    </div>
+                    </span>
+                  )}
+                  {person.description && (
+                    <p className="text-xs sm:text-sm font-sans font-light text-muted leading-relaxed mt-1 whitespace-pre-wrap">
+                      {person.description}
+                    </p>
                   )}
                 </div>
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {organizers.length > 0 && (
+        <div
+          className={`space-y-4 ${corePeople.length > 0 ? 'pt-2 border-t border-border' : ''}`}
+        >
+          <h3
+            className={`font-syne font-bold text-lg text-text tracking-tight ${
+              corePeople.length > 0 ? 'pt-4' : ''
+            }`}
+          >
+            Tournament Organizers
+          </h3>
+          {renderTiles(organizers)}
+        </div>
+      )}
+
+      {contributors.length > 0 && (
+        <div
+          className={`space-y-4 ${
+            corePeople.length > 0 || organizers.length > 0 ? 'pt-2 border-t border-border' : ''
+          }`}
+        >
+          <h3
+            className={`font-syne font-bold text-lg text-text tracking-tight ${
+              corePeople.length > 0 || organizers.length > 0 ? 'pt-4' : ''
+            }`}
+          >
+            Contributors
+          </h3>
+          {renderTiles(contributors)}
         </div>
       )}
     </section>

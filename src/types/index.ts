@@ -187,6 +187,7 @@ export interface ProjectorState {
   auto_started_at?: string | null
   broadcast_message?: string | null
   confetti_at?: string | null
+  credits_skip_at?: string | null
   updated_at: string
 }
 

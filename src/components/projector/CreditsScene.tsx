@@ -6,10 +6,13 @@ import FooterMark from '../layout/FooterMark'
 import { getCreditsPeople } from '../../lib/data/credits'
 import { logError } from '../../lib/logger'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
+import { groupCredits } from '../../lib/creditsGroups'
 import type { CreditPerson } from '../../types'
 
 export interface CreditsSceneProps {
   seasonName?: string | null
+  /** When true the roll is skipped and the final list shows straight away. */
+  skipRoll?: boolean
 }
 
 const HOLD_START_MS = 3000
@@ -49,12 +52,6 @@ interface FinalListDensity {
   roleClass: string
   rowGapClass: string
   truncateText: boolean
-}
-
-function getFinalListColumns(totalPeople: number): 1 | 2 | 3 {
-  if (totalPeople <= 5) return 1
-  if (totalPeople <= 12) return 2
-  return 3
 }
 
 function getFinalListDensity(totalGridRows: number): FinalListDensity {
@@ -187,7 +184,7 @@ function preloadAndDecodePhoto(url: string): Promise<{ url: string; ok: boolean;
 }
 
 
-export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
+export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll = false }) => {
   const shouldReduceMotion = Boolean(useReducedMotion())
   const trimmedSeasonName = (seasonName ?? '').trim()
 
@@ -277,15 +274,11 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     }
   }, [])
 
-  const corePeople = useMemo(
-    () => sortCreditGroup(people.filter((p) => p.kind === 'core')),
-    [people]
-  )
-  const contributors = useMemo(
-    () => sortCreditGroup(people.filter((p) => p.kind === 'contributor')),
-    [people]
-  )
-  const totalPeople = corePeople.length + contributors.length
+  const groups = useMemo(() => groupCredits(people), [people])
+  const corePeople = useMemo(() => sortCreditGroup(groups.core), [groups])
+  const organizers = useMemo(() => sortCreditGroup(groups.organizers), [groups])
+  const contributors = useMemo(() => sortCreditGroup(groups.contributors), [groups])
+  const totalPeople = corePeople.length + organizers.length + contributors.length
 
   const photoUrlsKey = useMemo(() => {
     const urls = new Set<string>()
@@ -345,10 +338,10 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
   const animationRef = useRef<Animation | null>(null)
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastGeometryRef = useRef<MeasuredRollGeometry | null>(null)
-  const hasEnteredFinalRef = useRef(shouldReduceMotion)
+  const hasEnteredFinalRef = useRef(shouldReduceMotion || skipRoll)
 
   const [phase, setPhase] = useState<ScenePhase>(() =>
-    shouldReduceMotion ? 'final' : 'measuring'
+    shouldReduceMotion || skipRoll ? 'final' : 'measuring'
   )
   const [rollReady, setRollReady] = useState(false)
 
@@ -376,6 +369,14 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     hasEnteredFinalRef.current = true
     setPhase('final')
   }, [])
+
+  // Admin pressed "Skip rolling": stop the animation and show the list at once
+  useEffect(() => {
+    if (!skipRoll || hasEnteredFinalRef.current) return
+    cancelRollAnimation()
+    setRollReady(false)
+    enterFinalList()
+  }, [skipRoll, cancelRollAnimation, enterFinalList])
 
   const startRollAnimation = useCallback(
     (startY: number, endY: number, viewportH: number) => {
@@ -543,6 +544,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
 
   const prevContentRef = useRef<{
     corePeople: CreditPerson[]
+    organizers: CreditPerson[]
     contributors: CreditPerson[]
     trimmedSeasonName: string
   } | null>(null)
@@ -569,11 +571,12 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     }
 
     const prev = prevContentRef.current
-    prevContentRef.current = { corePeople, contributors, trimmedSeasonName }
+    prevContentRef.current = { corePeople, organizers, contributors, trimmedSeasonName }
 
     if (
       prev &&
       (prev.corePeople !== corePeople ||
+        prev.organizers !== organizers ||
         prev.contributors !== contributors ||
         prev.trimmedSeasonName !== trimmedSeasonName)
     ) {
@@ -586,6 +589,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     isContentReady,
     shouldReduceMotion,
     corePeople,
+    organizers,
     contributors,
     trimmedSeasonName,
     cancelRollAnimation,
@@ -777,11 +781,18 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
   const isRollMode = phase === 'roll'
   const showFinalList = shouldReduceMotion || phase === 'final'
 
-  const maxColumns = getFinalListColumns(totalPeople)
-  const coreColumns = corePeople.length > 0 ? Math.min(maxColumns, corePeople.length) : 1
-  const contribColumns = contributors.length > 0 ? Math.min(maxColumns, contributors.length) : 1
+  // Final list columns: core team 1 per row, organizers 2 per row, contributors 3 per row
+  const coreColumns = 1
+  const organizerColumns = organizers.length > 0 ? Math.min(2, organizers.length) : 1
+  const contribColumns = contributors.length > 0 ? Math.min(3, contributors.length) : 1
+  const maxColumns = Math.max(
+    corePeople.length > 0 ? coreColumns : 1,
+    organizers.length > 0 ? organizerColumns : 1,
+    contributors.length > 0 ? contribColumns : 1
+  )
   const totalGridRows =
     (corePeople.length > 0 ? Math.ceil(corePeople.length / coreColumns) : 0) +
+    (organizers.length > 0 ? Math.ceil(organizers.length / organizerColumns) : 0) +
     (contributors.length > 0 ? Math.ceil(contributors.length / contribColumns) : 0)
   const density = getFinalListDensity(totalGridRows)
   const rowStaggerStepS =
@@ -868,6 +879,49 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
     )
   }
 
+  // Organizers and contributors roll as 4 per row
+  const renderRollGroup = (heading: string, list: CreditPerson[]) => (
+    <div
+      key={heading}
+      className="w-full flex flex-col items-center gap-[clamp(1.25rem,3.5vh,3.75rem)]"
+    >
+      <div className="flex items-center justify-center gap-4">
+        <span aria-hidden="true" className="w-[clamp(24px,3vw,64px)] h-px bg-border" />
+        <h2 className="font-mono font-medium uppercase tracking-[0.28em] text-accent-bright text-[clamp(0.95rem,1.15vw,2.5rem)]">
+          {heading}
+        </h2>
+        <span aria-hidden="true" className="w-[clamp(24px,3vw,64px)] h-px bg-border" />
+      </div>
+
+      <ul className="w-full max-w-[min(94vw,2200px)] flex flex-wrap justify-center gap-x-[2.5vw] gap-y-[clamp(2rem,5.5vh,5rem)] px-4">
+        {list.map((person) => (
+          <li
+            key={person.id}
+            style={{ width: 'calc((100% - 7.5vw) / 4)' }}
+            className="flex flex-col items-center text-center gap-[clamp(0.6rem,1.4vh,1.75rem)] min-w-0"
+          >
+            <CreditAvatar
+              name={person.name}
+              photoUrl={getSafePhotoUrl(person.photo_url)}
+              className="w-[min(9vh,18vw)] h-[min(9vh,18vw)] min-w-[56px] min-h-[56px] rounded-full shrink-0"
+              initialsClassName="text-[clamp(1.1rem,2.4vh,2.8rem)]"
+            />
+            <div className="w-full min-w-0 space-y-1">
+              <h3 className="font-syne font-bold text-text tracking-tight leading-snug text-[clamp(1.05rem,1.55vw,3.2rem)] break-words [overflow-wrap:anywhere]">
+                {person.name}
+              </h3>
+              {person.role && (
+                <p className="font-sans font-normal text-muted leading-snug text-[clamp(0.85rem,1vw,2.2rem)] break-words [overflow-wrap:anywhere]">
+                  {person.role}
+                </p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+
   const peopleSections = (
     <div
       ref={peopleRef}
@@ -926,50 +980,8 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
         </div>
       )}
 
-      {contributors.length > 0 && (
-        <div className="w-full flex flex-col items-center gap-[clamp(1.25rem,3.5vh,3.75rem)]">
-          <div className="flex items-center justify-center gap-4">
-            <span aria-hidden="true" className="w-[clamp(24px,3vw,64px)] h-px bg-border" />
-            <h2 className="font-mono font-medium uppercase tracking-[0.28em] text-accent-bright text-[clamp(0.95rem,1.15vw,2.5rem)]">
-              Contributors
-            </h2>
-            <span aria-hidden="true" className="w-[clamp(24px,3vw,64px)] h-px bg-border" />
-          </div>
-
-          <ul className="w-full max-w-[min(90vw,1600px)] min-[2200px]:max-w-[min(86vw,2600px)] flex flex-wrap justify-center gap-x-[clamp(1.5rem,4vw,5rem)] gap-y-[clamp(2rem,5.5vh,5rem)] px-4">
-            {contributors.map((person) => {
-              const basisClass =
-                contributors.length === 1
-                  ? 'basis-full max-w-md'
-                  : 'basis-full sm:basis-[calc(50%-2.5vw)] min-[2200px]:basis-[calc(33.333%-3.2vw)]'
-
-              return (
-                <li
-                  key={person.id}
-                  className={`flex flex-col items-center text-center gap-[clamp(0.6rem,1.4vh,1.75rem)] min-w-0 ${basisClass}`}
-                >
-                  <CreditAvatar
-                    name={person.name}
-                    photoUrl={getSafePhotoUrl(person.photo_url)}
-                    className="w-[min(9vh,18vw)] h-[min(9vh,18vw)] min-w-[56px] min-h-[56px] rounded-full shrink-0"
-                    initialsClassName="text-[clamp(1.1rem,2.4vh,2.8rem)]"
-                  />
-                  <div className="w-full min-w-0 space-y-1">
-                    <h3 className="font-syne font-bold text-text tracking-tight leading-snug text-[clamp(1.25rem,1.85vw,3.6rem)] break-words [overflow-wrap:anywhere]">
-                      {person.name}
-                    </h3>
-                    {person.role && (
-                      <p className="font-sans font-normal text-muted leading-snug text-[clamp(1rem,1.15vw,2.4rem)] break-words [overflow-wrap:anywhere]">
-                        {person.role}
-                      </p>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      )}
+      {organizers.length > 0 && renderRollGroup('Tournament Organizers', organizers)}
+      {contributors.length > 0 && renderRollGroup('Contributors', contributors)}
     </div>
   )
 
@@ -1079,6 +1091,28 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
                   </div>
                 )}
 
+                {organizers.length > 0 && (
+                  <div className={`w-full flex flex-col items-center ${density.groupInnerGapClass}`}>
+                    <div className="flex items-center justify-center gap-3.5">
+                      <span aria-hidden="true" className="w-[clamp(20px,3vw,56px)] h-px bg-border" />
+                      <h2
+                        className={`font-mono font-medium uppercase tracking-[0.26em] text-accent-bright leading-tight ${density.groupHeadingClass}`}
+                      >
+                        Tournament Organizers
+                      </h2>
+                      <span aria-hidden="true" className="w-[clamp(20px,3vw,56px)] h-px bg-border" />
+                    </div>
+
+                    <ul
+                      className={`w-full grid ${gridColsClass(organizerColumns)} ${density.gridGapClass} items-start justify-items-center`}
+                    >
+                      {organizers.map((person, index) =>
+                        renderFinalRow(person, corePeople.length + index)
+                      )}
+                    </ul>
+                  </div>
+                )}
+
                 {contributors.length > 0 && (
                   <div className={`w-full flex flex-col items-center ${density.groupInnerGapClass}`}>
                     <div className="flex items-center justify-center gap-3.5">
@@ -1095,7 +1129,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName }) => {
                       className={`w-full grid ${gridColsClass(contribColumns)} ${density.gridGapClass} items-start justify-items-center`}
                     >
                       {contributors.map((person, index) =>
-                        renderFinalRow(person, corePeople.length + index)
+                        renderFinalRow(person, corePeople.length + organizers.length + index)
                       )}
                     </ul>
                   </div>

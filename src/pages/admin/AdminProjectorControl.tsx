@@ -7,6 +7,7 @@ import {
   Minus,
   Plus,
   ShieldCheck,
+  SkipForward,
   Stop,
   Television,
   User,
@@ -29,6 +30,7 @@ import {
   parseAthleteCode,
   setBroadcastMessage,
   setProjectorState,
+  skipCreditsRoll,
   startProjectorAuto,
   stopProjectorAuto,
   type SeasonPlayerLookupResult
@@ -1028,6 +1030,22 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
     }
   }
 
+  const performSkipCreditsRoll = async () => {
+    if (!activeSeason || updatingInFlightRef.current) return
+    updatingInFlightRef.current = true
+    try {
+      setIsUpdating(true)
+      await skipCreditsRoll(activeSeason.id)
+      success('Credits roll skipped')
+      await onRefresh()
+    } catch (err: unknown) {
+      error(err instanceof Error ? err.message : 'Failed to skip the credits roll')
+    } finally {
+      updatingInFlightRef.current = false
+      setIsUpdating(false)
+    }
+  }
+
   const performBroadcastPlayer = async () => {
     if (updatingInFlightRef.current) return
     if (!activeSeason) {
@@ -1841,6 +1859,19 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {isCreditsLive && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  leftIcon={SkipForward}
+                  disabled={isUpdating || !activeSeason || Boolean(projectorState?.credits_skip_at)}
+                  onClick={() => void performSkipCreditsRoll()}
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
+                >
+                  {projectorState?.credits_skip_at ? 'List showing' : 'Skip rolling'}
+                </Button>
+              )}
               {isCreditsLive && (
                 <Button
                   type="button"

@@ -2729,7 +2729,10 @@ export const ProjectorPage: React.FC = () => {
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
               className="fixed inset-0 w-screen h-screen overflow-hidden"
             >
-              <CreditsScene seasonName={activeSeason?.name} />
+              <CreditsScene
+                seasonName={activeSeason?.name}
+                skipRoll={Boolean(projectorState.credits_skip_at)}
+              />
             </motion.div>
           )}
         </AnimatePresence>

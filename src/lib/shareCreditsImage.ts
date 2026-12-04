@@ -1,4 +1,5 @@
 import type { CreditPerson } from '../types'
+import { groupCredits } from './creditsGroups'
 import {
   COLORS,
   drawCircularAvatarOrInitials,
@@ -65,8 +66,8 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
     '600 16px "DM Sans"'
   ])
 
-  const core = options.people.filter((p) => p.kind === 'core').slice(0, options.maxCore ?? 12)
-  const contributors = options.people.filter((p) => p.kind === 'contributor')
+  const groups = groupCredits(options.people)
+  const core = groups.core.slice(0, options.maxCore ?? 12)
 
   const coreRows = chunk(core, COLS)
   const coreBlockH =
@@ -74,12 +75,24 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
 
   const baseH =
     HEADER_BAND_H + 36 + coreBlockH + (coreBlockH > 0 ? 40 : 0) + FOOTER_H + 40
-  const listBudget = MAX_CANVAS_HEIGHT - baseH - SECTION_LABEL_H - 30
+
+  // Organizers are always shown in full. Contributors are capped so the image stays a safe size.
+  const organizerRows = chunk(groups.organizers, COLS)
+  const organizerBlockH =
+    organizerRows.length > 0
+      ? SECTION_LABEL_H +
+        organizerRows.length * LIST_CARD_H +
+        (organizerRows.length - 1) * LIST_GAP +
+        40
+      : 0
+  const listBudget = MAX_CANVAS_HEIGHT - baseH - organizerBlockH - SECTION_LABEL_H - 30
   const maxListRows = Math.max(1, Math.floor((listBudget + LIST_GAP) / (LIST_CARD_H + LIST_GAP)))
   const maxListPeople = maxListRows * COLS
   const shownContributors =
-    contributors.length > maxListPeople ? contributors.slice(0, maxListPeople - 1) : contributors
-  const hiddenContributors = contributors.length - shownContributors.length
+    groups.contributors.length > maxListPeople
+      ? groups.contributors.slice(0, maxListPeople - 1)
+      : groups.contributors
+  const hiddenContributors = groups.contributors.length - shownContributors.length
   const listRows = chunk(shownContributors, COLS)
   const listBlockH =
     listRows.length > 0
@@ -89,9 +102,9 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
         (hiddenContributors > 0 ? 40 : 0)
       : 0
 
-  const canvasH = Math.round(baseH + listBlockH)
+  const canvasH = Math.round(baseH + organizerBlockH + listBlockH)
 
-  const photoTargets = [...core, ...shownContributors]
+  const photoTargets = [...core, ...groups.organizers, ...shownContributors]
   const photos = await Promise.all(photoTargets.map((p) => loadImageAnonymous(p.photo_url)))
   const photoById = new Map<string, HTMLImageElement | null>()
   photoTargets.forEach((p, i) => photoById.set(p.id, photos[i]))
@@ -123,7 +136,7 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
 
   let cursorY = HEADER_BAND_H + 36
 
-  // Main people
+  // Core team
   coreRows.forEach((row, rowIdx) => {
     const y = cursorY + rowIdx * (CORE_CARD_H + GAP)
     row.forEach((person, i) => {
@@ -187,18 +200,17 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
 
   cursorY += coreBlockH + (coreBlockH > 0 ? 40 : 0)
 
-  // Contributors
-  if (listRows.length > 0) {
+  const drawList = (label: string, rows: CreditPerson[][], hiddenCount: number): void => {
     ctx.save()
     ctx.fillStyle = COLORS.muted
     ctx.font = `600 13px ${FONT_SANS}`
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
-    drawTrackedText(ctx, 'ALSO THANKS TO', PAD_X, cursorY, 3.0)
+    drawTrackedText(ctx, label, PAD_X, cursorY, 3.0)
     ctx.restore()
     cursorY += SECTION_LABEL_H
 
-    listRows.forEach((row, rowIdx) => {
+    rows.forEach((row, rowIdx) => {
       const y = cursorY + rowIdx * (LIST_CARD_H + LIST_GAP)
       row.forEach((person, i) => {
         const x = cardX(i, row.length)
@@ -246,21 +258,29 @@ async function renderCreditsCanvas(options: ShareCreditsOptions): Promise<HTMLCa
       })
     })
 
-    cursorY += listRows.length * LIST_CARD_H + (listRows.length - 1) * LIST_GAP
+    cursorY += rows.length * LIST_CARD_H + (rows.length - 1) * LIST_GAP
 
-    if (hiddenContributors > 0) {
+    if (hiddenCount > 0) {
       ctx.save()
       ctx.fillStyle = COLORS.mutedSubtle
       ctx.font = `500 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
       ctx.textAlign = 'left'
       ctx.textBaseline = 'top'
       ctx.fillText(
-        `+${hiddenContributors} more ${hiddenContributors === 1 ? 'person' : 'people'}`,
+        `+${hiddenCount} more ${hiddenCount === 1 ? 'person' : 'people'}`,
         PAD_X,
         cursorY + 18
       )
       ctx.restore()
     }
+  }
+
+  if (organizerRows.length > 0) {
+    drawList('TOURNAMENT ORGANIZERS', organizerRows, 0)
+    cursorY += 40
+  }
+  if (listRows.length > 0) {
+    drawList('CONTRIBUTORS', listRows, hiddenContributors)
   }
 
   // Footer (same as the results card)
