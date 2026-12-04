@@ -5,8 +5,6 @@ import {
   ArrowLeft,
   ArrowsClockwise,
   CircleNotch,
-  Minus,
-  Plus,
   ShareNetwork,
   ShieldCheck,
   SignOut,
@@ -43,7 +41,6 @@ import { formatAthleteCode, supabase } from '../../lib/data/client'
 import { getActiveSeason, getSeason } from '../../lib/data/seasons'
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import { getPublicTeams, getRolesForSport, getSports } from '../../lib/data/teams'
-import { getAuctionSettings } from '../../lib/data/auction'
 import { getValidTeamColor } from '../../lib/utils'
 import {
   hasDataChanged,
@@ -60,6 +57,7 @@ import { formatPoints, getInitials } from '../../lib/utils'
 import { useAuth } from '../../lib/AuthContext'
 import { useToast } from '../../lib/ToastContext'
 import type { PublicPlayer, PublicTeam, Season } from '../../types'
+import { ACADEMIC_YEARS } from '../../lib/academicYears'
 
 function getTeamCacheKey(seasonId?: string, teamId?: string): string {
   return `${seasonId || ''}::${teamId || ''}`
@@ -144,54 +142,18 @@ export const SeasonTeamDetailPage: React.FC = () => {
     Boolean(user?.role === 'owner' && teamId && supabase)
   )
   const [overviewUpdatedAt, setOverviewUpdatedAt] = useState<Date | null>(null)
-  const [ownerMaxSquadSize, setOwnerMaxSquadSize] = useState<number | null>(null)
-  const [ownerMinAvailableBase, setOwnerMinAvailableBase] = useState<number | null>(null)
-  const [ownerPublicBaseById, setOwnerPublicBaseById] = useState<Record<string, number> | null>(null)
-  const [customTargetSquadSize, setCustomTargetSquadSize] = useState<number | null>(null)
   const [isSharingPublic, setIsSharingPublic] = useState<boolean>(false)
   const [isSharingOwner, setIsSharingOwner] = useState<boolean>(false)
 
   // Owner Announcements State (Owner Panel only)
   const [latestAnnouncement, setLatestAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
   const hasLoadedAnnouncementRef = useRef<boolean>(false)
-  const seenAnnouncementIdsRef = useRef<Set<string>>(new Set())
+  const seenAnnouncementKeysRef = useRef<Set<string>>(new Set())
   const announcementReqIdRef = useRef<number>(0)
 
   const isOwnerPanelActive = Boolean(
     supabase && user?.role === 'owner' && ownerOverview && id
   )
-
-  useEffect(() => {
-    if (!teamId || typeof window === 'undefined') {
-      setCustomTargetSquadSize(null)
-      return
-    }
-    try {
-      const saved = window.localStorage.getItem(`fieldr_owner_target_squad_${teamId}`)
-      if (saved) {
-        const parsed = Number.parseInt(saved, 10)
-        if (Number.isFinite(parsed) && parsed > 0) {
-          setCustomTargetSquadSize(parsed)
-          return
-        }
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-    setCustomTargetSquadSize(null)
-  }, [teamId])
-
-  const updateTargetSquadSize = (nextSize: number) => {
-    const clean = Math.max(1, Math.round(nextSize))
-    setCustomTargetSquadSize(clean)
-    if (teamId && typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(`fieldr_owner_target_squad_${teamId}`, String(clean))
-      } catch {
-        // Ignore storage access errors
-      }
-    }
-  }
 
   const fetchLatestAnnouncement = useCallback(
     async (options?: { notifyIfNew?: boolean }) => {
@@ -199,13 +161,13 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
       const reqId = ++announcementReqIdRef.current
       try {
+        // One announcement row per season; clearing it sets is_active to false
         const { data, error } = await supabase
           .from('owner_announcements')
           .select('id, season_id, message, is_active, created_at')
           .eq('season_id', id)
           .eq('is_active', true)
-          .order('created_at', { ascending: false })
-          .limit(1)
+          .maybeSingle()
 
         if (reqId !== announcementReqIdRef.current) return
         if (error) {
@@ -213,20 +175,22 @@ export const SeasonTeamDetailPage: React.FC = () => {
           return
         }
 
-        const next = ((data as OwnerAnnouncementRow[] | null) ?? [])[0] ?? null
+        const next = (data as OwnerAnnouncementRow | null) ?? null
         setLatestAnnouncement(next)
 
         if (next) {
-          const alreadySeen = seenAnnouncementIdsRef.current.has(next.id)
+          // The row is reused for every new message, so a send is told apart by its timestamp
+          const nextKey = `${next.id}:${next.created_at}`
+          const alreadySeen = seenAnnouncementKeysRef.current.has(nextKey)
           if (
             hasLoadedAnnouncementRef.current &&
             options?.notifyIfNew &&
             !alreadySeen
           ) {
-            seenAnnouncementIdsRef.current.add(next.id)
+            seenAnnouncementKeysRef.current.add(nextKey)
             toast.toast(`Announcement: ${next.message}`, 'info')
           } else {
-            seenAnnouncementIdsRef.current.add(next.id)
+            seenAnnouncementKeysRef.current.add(nextKey)
           }
         }
         hasLoadedAnnouncementRef.current = true
@@ -241,12 +205,12 @@ export const SeasonTeamDetailPage: React.FC = () => {
     if (!isOwnerPanelActive || !supabase || !id) {
       setLatestAnnouncement(null)
       hasLoadedAnnouncementRef.current = false
-      seenAnnouncementIdsRef.current = new Set()
+      seenAnnouncementKeysRef.current = new Set()
       return
     }
 
     hasLoadedAnnouncementRef.current = false
-    seenAnnouncementIdsRef.current = new Set()
+    seenAnnouncementKeysRef.current = new Set()
 
     void fetchLatestAnnouncement({ notifyIfNew: false })
 
@@ -314,9 +278,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      setOwnerMaxSquadSize(null)
-      setOwnerMinAvailableBase(null)
-      setOwnerPublicBaseById(null)
       return
     }
     try {
@@ -324,10 +285,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setIsLoadingOverview(true)
         setOwnerOverviewError(null)
       }
-      const [overviewRes, settingsRes] = await Promise.all([
-        supabase.rpc('owner_team_overview'),
-        id ? getAuctionSettings(id).catch(() => null) : Promise.resolve(null)
-      ])
+      const overviewRes = await supabase.rpc('owner_team_overview')
       if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
 
       const { data, error } = overviewRes
@@ -348,97 +306,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setOwnerOverview(matched || null)
         setOwnerOverviewError(null)
         setOverviewUpdatedAt(matched ? new Date() : null)
-      }
-
-      const rawSettingsMax = settingsRes?.max_squad_size
-      const resolvedSettingsMax =
-        rawSettingsMax !== null &&
-        rawSettingsMax !== undefined &&
-        Number.isFinite(Number(rawSettingsMax)) &&
-        Number(rawSettingsMax) > 0
-          ? Math.round(Number(rawSettingsMax))
-          : null
-      setOwnerMaxSquadSize(resolvedSettingsMax)
-
-      if (matched && id) {
-        const directMinBase =
-          matched.min_available_base_points ??
-          matched.lowest_available_base_points ??
-          matched.min_base_points
-        const hasDirectMinBase =
-          directMinBase !== undefined &&
-          directMinBase !== null &&
-          Number.isFinite(Number(directMinBase))
-
-        const { data: seasonPlayerRows, error: seasonPlayerErr } = await supabase
-          .from('players')
-          .select('id, base_points, status')
-          .eq('season_id', id)
-        if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
-
-        if (!seasonPlayerErr && Array.isArray(seasonPlayerRows)) {
-          const availableBases: number[] = []
-          for (const row of seasonPlayerRows as Array<{
-            id?: string
-            base_points?: unknown
-            status?: unknown
-          }>) {
-            if (!row.id) continue
-            const parsedBase =
-              row.base_points !== null &&
-              row.base_points !== undefined &&
-              Number.isFinite(Number(row.base_points))
-                ? Math.max(0, Number(row.base_points))
-                : null
-            const statusStr =
-              typeof row.status === 'string' && row.status.trim()
-                ? row.status.trim().toLowerCase()
-                : null
-            if (statusStr === 'available' && parsedBase !== null) {
-              availableBases.push(parsedBase)
-            }
-          }
-          setOwnerPublicBaseById(null)
-          if (hasDirectMinBase) {
-            setOwnerMinAvailableBase(Math.max(0, Number(directMinBase)))
-          } else {
-            setOwnerMinAvailableBase(
-              availableBases.length > 0 ? Math.min(...availableBases) : 0
-            )
-          }
-        } else {
-          const { data: pubBaseRows, error: pubBaseErr } = await supabase
-            .from('public_players')
-            .select('id, base_points')
-            .eq('season_id', id)
-          if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
-
-          if (!pubBaseErr && Array.isArray(pubBaseRows)) {
-            const baseMap: Record<string, number> = {}
-            for (const row of pubBaseRows as Array<{ id?: string; base_points?: unknown }>) {
-              if (
-                row.id &&
-                row.base_points !== null &&
-                row.base_points !== undefined &&
-                Number.isFinite(Number(row.base_points))
-              ) {
-                baseMap[String(row.id)] = Math.max(0, Number(row.base_points))
-              }
-            }
-            setOwnerPublicBaseById(Object.keys(baseMap).length > 0 ? baseMap : null)
-          } else {
-            setOwnerPublicBaseById(null)
-          }
-
-          if (hasDirectMinBase) {
-            setOwnerMinAvailableBase(Math.max(0, Number(directMinBase)))
-          } else {
-            setOwnerMinAvailableBase(null)
-          }
-        }
-      } else {
-        setOwnerMinAvailableBase(null)
-        setOwnerPublicBaseById(null)
       }
     } catch (err) {
       if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
@@ -463,17 +330,11 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      setOwnerMaxSquadSize(null)
-      setOwnerMinAvailableBase(null)
-      setOwnerPublicBaseById(null)
       void fetchOwnerOverview()
     } else {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      setOwnerMaxSquadSize(null)
-      setOwnerMinAvailableBase(null)
-      setOwnerPublicBaseById(null)
       setIsLoadingOverview(false)
     }
   }, [isAuthLoading, user?.role, user?.id, id, teamId])
@@ -1055,6 +916,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                     : null
                 return {
                   index,
+                  player_id: String(p?.player_id ?? p?.id ?? ''),
                   athlete_code: formatAthleteCode(
                     (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
                   ),
@@ -1095,66 +957,56 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   })
                 : null
 
-              // 1. Max Bid calculation
-              const rawOverviewMaxSquad =
-                ownerOverview.max_squad_size ??
-                ownerOverview.maximum_squad_size ??
-                ownerOverview.squad_limit ??
-                null
-              const resolvedMaxSquadSize =
-                rawOverviewMaxSquad !== null &&
-                rawOverviewMaxSquad !== undefined &&
-                Number.isFinite(Number(rawOverviewMaxSquad)) &&
-                Number(rawOverviewMaxSquad) > 0
-                  ? Math.round(Number(rawOverviewMaxSquad))
-                  : ownerMaxSquadSize
+              // 1. Squad by academic year (counts only, from the loaded team roster)
+              const yearCounts = ACADEMIC_YEARS.map((y) => ({
+                value: y.value as string,
+                label: y.label,
+                count: teamPlayers.filter((tp) => tp.academic_year === y.value).length
+              }))
 
-              const lowestAvailableBaseFromLoaded = (() => {
-                if (ownerMinAvailableBase !== null) return ownerMinAvailableBase
-                const availableBases: number[] = []
-                for (const p of allPlayers) {
-                  const isAvailable = p.status === 'available' || (!p.status && !p.team_id)
-                  if (!isAvailable) continue
-                  const baseVal =
-                    p.base_points !== undefined && p.base_points !== null
-                      ? Number(p.base_points)
-                      : ownerPublicBaseById && ownerPublicBaseById[p.id] !== undefined
-                      ? ownerPublicBaseById[p.id]
-                      : null
-                  if (baseVal !== null && Number.isFinite(baseVal)) {
-                    availableBases.push(Math.max(0, baseVal))
-                  }
-                }
-                if (availableBases.length > 0) {
-                  return Math.min(...availableBases)
-                }
-                return null
-              })()
-
-              const hasConfiguredMaxSquad =
-                resolvedMaxSquadSize !== null && resolvedMaxSquadSize > 0
-              const minTargetSquadSize = rosterCount + 1
-              const effectiveTargetSquadSize = Math.max(
-                minTargetSquadSize,
-                customTargetSquadSize ?? minTargetSquadSize
+              // 2. Acquisition log (newest first)
+              const rosterById = new Map(teamPlayers.map((tp) => [String(tp.id), tp]))
+              const rosterByCode = new Map(
+                teamPlayers
+                  .filter((tp) => tp.athlete_code !== undefined && tp.athlete_code !== null)
+                  .map((tp) => [formatAthleteCode(tp.athlete_code), tp])
               )
-              const activeSquadLimit = hasConfiguredMaxSquad
-                ? resolvedMaxSquadSize
-                : effectiveTargetSquadSize
+              const chronological = [...boughtPlayers].sort((a, b) => {
+                const at = a.sold_at ? a.sold_at.getTime() : null
+                const bt = b.sold_at ? b.sold_at.getTime() : null
+                if (at !== null && bt !== null && at !== bt) return at - bt
+                return a.index - b.index
+              })
+              let runningPurse = totalPurse
+              const acquisitionLog = chronological
+                .map((bp, i) => {
+                  runningPurse = Math.max(0, runningPurse - bp.purchase_price)
+                  const match =
+                    (bp.player_id ? rosterById.get(bp.player_id) : undefined) ??
+                    rosterByCode.get(bp.athlete_code)
+                  const base =
+                    match?.base_points !== undefined && match?.base_points !== null
+                      ? Number(match.base_points)
+                      : null
+                  return {
+                    seq: i + 1,
+                    key: `${bp.player_id || bp.athlete_code}-${i}`,
+                    athlete_code: bp.athlete_code,
+                    name: bp.name,
+                    playing_role: bp.playing_role,
+                    year: match?.academic_year
+                      ? (ACADEMIC_YEARS.find((y) => y.value === match.academic_year)?.label ??
+                        String(match.academic_year))
+                      : null,
+                    price: bp.purchase_price,
+                    base: base !== null && Number.isFinite(base) ? base : null,
+                    sold_at: bp.sold_at,
+                    purse_after: bp.purse_after ?? runningPurse
+                  }
+                })
+                .reverse()
 
-              const remainingSlots = Math.max(0, activeSquadLimit - rosterCount)
-              const reserveSlots = Math.max(0, remainingSlots - 1)
-              const effectiveMinBase = lowestAvailableBaseFromLoaded ?? 0
-              const rawMaxBid = safeRemaining - reserveSlots * effectiveMinBase
-              const isNotEnoughPurse =
-                remainingSlots > 0 &&
-                lowestAvailableBaseFromLoaded !== null &&
-                lowestAvailableBaseFromLoaded > 0 &&
-                rawMaxBid < lowestAvailableBaseFromLoaded
-              const maxBidValue =
-                remainingSlots > 0 && !isNotEnoughPurse ? Math.max(0, rawMaxBid) : 0
-
-              // 2. Role coverage in the sport's configured role order (numbers only)
+              // 3. Role coverage in the sport's configured role order (numbers only)
               const roleCoverageCounts = sportRoles.map((role) => {
                 const target = role.trim().toLowerCase()
                 const count = boughtPlayers.filter(
@@ -1177,7 +1029,11 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   <OwnerAnnouncementStrip
                     message={activeAnnouncement?.message ?? null}
                     createdAt={activeAnnouncement?.created_at ?? null}
-                    id={activeAnnouncement?.id ?? null}
+                    id={
+                      activeAnnouncement
+                        ? `${activeAnnouncement.id}:${activeAnnouncement.created_at}`
+                        : null
+                    }
                   />
 
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-border">
@@ -1324,109 +1180,42 @@ export const SeasonTeamDetailPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Max Bid & Role Coverage side by side on wide screens */}
+                  {/* Squad by year & Role Coverage side by side on wide screens */}
                   <div
                     className={`pt-6 grid grid-cols-1 gap-4 ${
-                      roleCoverageCounts.length > 0
-                        ? 'lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]'
-                        : ''
+                      roleCoverageCounts.length > 0 ? 'lg:grid-cols-2' : ''
                     }`}
                   >
-                    {/* 1. Max Bid Card */}
+                    {/* 1. Squad by year */}
                     <div className="frost border border-border rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                          MAX BID
-                        </span>
-
-                        {!hasConfiguredMaxSquad && (
-                          <div className="inline-flex items-center gap-2">
-                            <span className="text-xs text-muted">Target squad size</span>
-                            <div className="inline-flex items-center rounded-full bg-surface-2 border border-border p-0.5">
-                              <button
-                                type="button"
-                                aria-label="Decrease target squad size"
-                                disabled={effectiveTargetSquadSize <= minTargetSquadSize}
-                                onClick={() =>
-                                  updateTargetSquadSize(effectiveTargetSquadSize - 1)
-                                }
-                                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                              >
-                                <Minus size={12} weight="bold" />
-                              </button>
-                              <span className="px-2 font-mono text-xs font-bold text-text tabular-nums min-w-[24px] text-center">
-                                {effectiveTargetSquadSize}
+                      <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                        SQUAD BY YEAR
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 my-auto">
+                        {yearCounts.map(({ value, label, count }) => {
+                          const overLimit = count > 3
+                          return (
+                            <div
+                              key={value}
+                              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border ${
+                                overLimit
+                                  ? 'bg-error/15 border-error/50'
+                                  : 'bg-surface-2 border-border'
+                              }`}
+                            >
+                              <span className={`text-xs ${overLimit ? 'text-error' : 'text-muted'}`}>
+                                {label}
                               </span>
-                              <button
-                                type="button"
-                                aria-label="Increase target squad size"
-                                onClick={() =>
-                                  updateTargetSquadSize(effectiveTargetSquadSize + 1)
-                                }
-                                className="relative hit-44 w-6 h-6 rounded-full inline-flex items-center justify-center text-text hover:bg-surface cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                              <span
+                                className={`font-mono text-xs font-bold tabular-nums ${
+                                  overLimit ? 'text-error' : 'text-text'
+                                }`}
                               >
-                                <Plus size={12} weight="bold" />
-                              </button>
+                                {count}
+                              </span>
                             </div>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-                        <div className="min-w-0">
-                          <span className="block text-[11px] text-muted">Purse left</span>
-                          <div className="font-mono text-lg sm:text-xl font-bold text-text tabular-nums mt-0.5">
-                            {formatPoints(safeRemaining)}
-                          </div>
-                        </div>
-
-                        <div className="min-w-0">
-                          <span className="block text-[11px] text-muted">Remaining slots</span>
-                          <div className="font-mono text-lg sm:text-xl font-bold text-text tabular-nums mt-0.5">
-                            {remainingSlots}
-                            <span className="text-[11px] font-normal text-muted ml-1">
-                              / {activeSquadLimit}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="col-span-2 sm:col-span-1 min-w-0">
-                          <span className="block text-[11px] text-muted">Max bid</span>
-                          {remainingSlots === 0 ? (
-                            <div className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight mt-0.5">
-                              Squad full
-                            </div>
-                          ) : (
-                            <div className="font-mono text-lg sm:text-xl font-bold text-accent-bright tabular-nums mt-0.5">
-                              {formatPoints(maxBidValue)}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="pt-2.5 border-t border-border space-y-1 text-xs text-muted">
-                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                          <span className="font-mono text-[11px] tabular-nums">
-                            Lowest base available:{' '}
-                            <span className="text-points font-semibold">
-                              {lowestAvailableBaseFromLoaded !== null
-                                ? formatPoints(lowestAvailableBaseFromLoaded)
-                                : '—'}
-                            </span>
-                          </span>
-                          {isNotEnoughPurse && (
-                            <span className="text-error font-medium">
-                              Not enough purse to fill the squad
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] leading-snug">
-                          {remainingSlots === 0
-                            ? `All ${activeSquadLimit} squad slots are filled (${rosterCount} owned).`
-                            : `Purse (${formatPoints(safeRemaining)}) minus (${remainingSlots} - 1) remaining ${
-                                reserveSlots === 1 ? 'slot' : 'slots'
-                              } x ${formatPoints(effectiveMinBase)} lowest base available.`}
-                        </p>
+                          )
+                        })}
                       </div>
                     </div>
 
@@ -1450,6 +1239,71 @@ export const SeasonTeamDetailPage: React.FC = () => {
                           ))}
                         </div>
                       </div>
+                    )}
+                  </div>
+
+                  {/* 3. Acquisition log */}
+                  <div className="pt-6">
+                    <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-border">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                        ACQUISITION LOG
+                      </span>
+                      <span className="font-mono text-xs tabular-nums text-muted">
+                        {acquisitionLog.length}{' '}
+                        {acquisitionLog.length === 1 ? 'entry' : 'entries'}
+                      </span>
+                    </div>
+                    {acquisitionLog.length === 0 ? (
+                      <p className="pt-4 text-xs text-muted">No players acquired yet.</p>
+                    ) : (
+                      <ul className="divide-y divide-border">
+                        {acquisitionLog.map((row) => {
+                          const premium = row.base !== null ? row.price - row.base : null
+                          return (
+                            <li key={row.key} className="py-3 flex gap-3">
+                              <span className="font-mono text-[11px] tabular-nums text-muted w-6 shrink-0 pt-0.5">
+                                {String(row.seq).padStart(2, '0')}
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                                  <span className="text-sm text-text font-medium truncate">
+                                    <span className="font-mono text-[11px] text-muted mr-2">
+                                      {row.athlete_code}
+                                    </span>
+                                    {row.name}
+                                  </span>
+                                  <span className="font-mono text-sm font-bold text-points tabular-nums shrink-0">
+                                    {formatPoints(row.price)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-muted tabular-nums">
+                                  <span>{row.playing_role}</span>
+                                  <span>{row.year ?? '—'}</span>
+                                  <span>
+                                    Base {row.base !== null ? formatPoints(row.base) : '—'}
+                                  </span>
+                                  <span>
+                                    {premium !== null
+                                      ? `${premium >= 0 ? '+' : '-'}${formatPoints(Math.abs(premium))}`
+                                      : '—'}
+                                  </span>
+                                  <span>Purse after {formatPoints(row.purse_after)}</span>
+                                  <span>
+                                    {row.sold_at
+                                      ? row.sold_at.toLocaleString([], {
+                                          day: 'numeric',
+                                          month: 'short',
+                                          hour: 'numeric',
+                                          minute: '2-digit'
+                                        })
+                                      : '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
                     )}
                   </div>
                 </div>

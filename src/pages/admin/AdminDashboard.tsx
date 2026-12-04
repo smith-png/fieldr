@@ -1,20 +1,17 @@
 import { logError } from '../../lib/logger'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowsLeftRight,
   CircleNotch,
   Coins,
-  EyeSlash,
   Megaphone,
   PaperPlaneTilt,
   ShieldCheck,
   Television,
-  Users,
-  X
+  Users
 } from '@phosphor-icons/react'
-import { Button, EmptyState, ErrorState } from '../../components/ui'
+import { Button, EmptyState } from '../../components/ui'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -41,51 +38,6 @@ interface OwnerAnnouncementRow {
 }
 
 const MAX_ANNOUNCEMENT_LENGTH = 200
-const MAX_DISMISSED_ANNOUNCEMENT_IDS = 100
-const DISMISSED_ANNOUNCEMENTS_KEY_PREFIX = 'fieldr_admin_dismissed_announcements_'
-
-function getDismissedAnnouncementsStorageKey(seasonId: string): string {
-  return `${DISMISSED_ANNOUNCEMENTS_KEY_PREFIX}${seasonId}`
-}
-
-function normalizeDismissedIds(ids: string[]): string[] {
-  const seen = new Set<string>()
-  const deduped: string[] = []
-  for (const raw of ids) {
-    if (typeof raw !== 'string') continue
-    const trimmed = raw.trim()
-    if (!trimmed || seen.has(trimmed)) continue
-    seen.add(trimmed)
-    deduped.push(trimmed)
-  }
-  return deduped.slice(-MAX_DISMISSED_ANNOUNCEMENT_IDS)
-}
-
-function readDismissedAnnouncementIds(seasonId?: string | null): string[] {
-  if (!seasonId || typeof window === 'undefined') return []
-  try {
-    const raw = window.localStorage.getItem(getDismissedAnnouncementsStorageKey(seasonId))
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return normalizeDismissedIds(parsed.filter((item): item is string => typeof item === 'string'))
-  } catch {
-    return []
-  }
-}
-
-function writeDismissedAnnouncementIds(seasonId: string, ids: string[]): void {
-  if (!seasonId || typeof window === 'undefined') return
-  try {
-    const capped = normalizeDismissedIds(ids)
-    window.localStorage.setItem(
-      getDismissedAnnouncementsStorageKey(seasonId),
-      JSON.stringify(capped)
-    )
-  } catch {
-    // Ignore storage quota or access errors
-  }
-}
 
 function formatAnnouncementTime(isoString: string): string {
   const date = new Date(isoString)
@@ -121,18 +73,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const soldPlayers = safePlayers.filter((p) => p?.status === 'sold')
   const availablePlayers = safePlayers.filter((p) => p?.status === 'available')
 
-  // Owner Announcements state
-  const prefersReducedMotion = Boolean(useReducedMotion())
+  // Owner announcement state (a single live message per season, like the projector broadcast)
   const [announcementText, setAnnouncementText] = useState('')
-  const [recentAnnouncements, setRecentAnnouncements] = useState<OwnerAnnouncementRow[]>([])
-  const [isLoadingAnnouncements, setIsLoadingAnnouncements] = useState(false)
-  const [announcementsError, setAnnouncementsError] = useState<string | null>(null)
-  const [isSendingAnnouncement, setIsSendingAnnouncement] = useState(false)
-  const [hidingAnnouncementId, setHidingAnnouncementId] = useState<string | null>(null)
-  const [dismissedAnnouncementIds, setDismissedAnnouncementIds] = useState<string[]>(() =>
-    readDismissedAnnouncementIds(activeSeason?.id)
-  )
-  const [confirmDismissId, setConfirmDismissId] = useState<string | null>(null)
+  const [currentAnnouncement, setCurrentAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
+  const [isLoadingAnnouncement, setIsLoadingAnnouncement] = useState(false)
+  const [announcementError, setAnnouncementError] = useState<string | null>(null)
+  const [isAnnouncementPending, setIsAnnouncementPending] = useState(false)
 
   const isMountedRef = useRef(true)
   const latestReqIdRef = useRef(0)
@@ -145,181 +91,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [])
 
-  useEffect(() => {
-    setDismissedAnnouncementIds(readDismissedAnnouncementIds(activeSeason?.id))
-    setConfirmDismissId(null)
-  }, [activeSeason?.id])
-
-  const loadAnnouncements = useCallback(async () => {
+  const loadAnnouncement = useCallback(async () => {
     const reqId = ++latestReqIdRef.current
     if (!supabase || !activeSeason?.id) {
-      setRecentAnnouncements([])
-      setAnnouncementsError(null)
+      setCurrentAnnouncement(null)
+      setAnnouncementError(null)
       return
     }
-    setIsLoadingAnnouncements(true)
-    setAnnouncementsError(null)
+    setIsLoadingAnnouncement(true)
+    setAnnouncementError(null)
     try {
       const { data, error } = await supabase
         .from('owner_announcements')
         .select('id, season_id, message, is_active, created_at')
         .eq('season_id', activeSeason.id)
-        .order('created_at', { ascending: false })
-        .limit(5)
+        .maybeSingle()
 
       if (!isMountedRef.current || reqId !== latestReqIdRef.current) return
 
       if (error) {
-        logError('Failed to load owner announcements:', error.message)
-        setAnnouncementsError(error.message || 'Could not load recent announcements.')
+        logError('Failed to load owner announcement:', error.message)
+        setAnnouncementError(error.message || 'Could not load the owner announcement.')
         return
       }
 
-      setRecentAnnouncements(Array.isArray(data) ? (data as OwnerAnnouncementRow[]) : [])
-      setAnnouncementsError(null)
+      setCurrentAnnouncement((data as OwnerAnnouncementRow | null) ?? null)
     } catch (err) {
       if (!isMountedRef.current || reqId !== latestReqIdRef.current) return
-      logError('Failed to load owner announcements:', err)
-      setAnnouncementsError(
-        err instanceof Error ? err.message : 'Could not load recent announcements.'
+      logError('Failed to load owner announcement:', err)
+      setAnnouncementError(
+        err instanceof Error ? err.message : 'Could not load the owner announcement.'
       )
     } finally {
       if (isMountedRef.current && reqId === latestReqIdRef.current) {
-        setIsLoadingAnnouncements(false)
+        setIsLoadingAnnouncement(false)
       }
     }
   }, [activeSeason?.id])
 
   useEffect(() => {
-    void loadAnnouncements()
-  }, [loadAnnouncements])
+    void loadAnnouncement()
+  }, [loadAnnouncement])
 
   useAdminRealtimeTopics(
     ['owner_announcements'],
     () => {
-      void loadAnnouncements()
+      void loadAnnouncement()
     },
     Boolean(activeSeason?.id)
   )
 
+  const activeAnnouncementMessage = currentAnnouncement?.is_active
+    ? currentAnnouncement.message.trim()
+    : ''
+
+  // Replaces the live announcement, or clears it when message is null
+  const saveAnnouncement = async (message: string | null): Promise<boolean> => {
+    if (!supabase || !activeSeason?.id || announcementInFlightRef.current) return false
+    announcementInFlightRef.current = true
+    setIsAnnouncementPending(true)
+    try {
+      const { error } = await supabase.rpc('set_owner_announcement', {
+        p_season_id: activeSeason.id,
+        p_message: message
+      })
+      if (error) {
+        toast.error(error.message || 'Could not update the announcement.')
+        return false
+      }
+      await loadAnnouncement()
+      return true
+    } catch (err) {
+      logError('Failed to update owner announcement:', err)
+      toast.error('Could not update the announcement.')
+      return false
+    } finally {
+      announcementInFlightRef.current = false
+      setIsAnnouncementPending(false)
+    }
+  }
+
   const handleSendAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!supabase || !activeSeason?.id || isSendingAnnouncement || announcementInFlightRef.current) {
-      return
-    }
-
     const trimmed = announcementText.trim()
-    if (!trimmed) return
+    if (!trimmed || isAnnouncementPending) return
     if (trimmed.length > MAX_ANNOUNCEMENT_LENGTH) {
       toast.error(`Announcement must be ${MAX_ANNOUNCEMENT_LENGTH} characters or fewer.`)
       return
     }
-
-    announcementInFlightRef.current = true
-    setIsSendingAnnouncement(true)
-    try {
-      const { error } = await supabase.from('owner_announcements').insert({
-        season_id: activeSeason.id,
-        message: trimmed,
-        is_active: true
-      })
-
-      if (error) {
-        toast.error(error.message || 'Could not send announcement.')
-        return
-      }
-
+    if (await saveAnnouncement(trimmed)) {
       setAnnouncementText('')
       toast.success('Announcement sent to owners.')
-      await loadAnnouncements()
-    } catch (err) {
-      logError('Failed to send announcement:', err)
-      toast.error('Could not send announcement.')
-    } finally {
-      announcementInFlightRef.current = false
-      setIsSendingAnnouncement(false)
     }
   }
 
-  const dismissAnnouncements = useCallback(
-    (idsToDismiss: string[]) => {
-      if (!activeSeason?.id || idsToDismiss.length === 0) return
-      const seasonId = activeSeason.id
-      setDismissedAnnouncementIds((prev) => {
-        const next = normalizeDismissedIds([...prev, ...idsToDismiss])
-        writeDismissedAnnouncementIds(seasonId, next)
-        return next
-      })
-      setConfirmDismissId((prev) => (prev && idsToDismiss.includes(prev) ? null : prev))
-    },
-    [activeSeason?.id]
-  )
-
-  const handleHideAnnouncement = async (announcementId: string): Promise<boolean> => {
-    if (!supabase || !activeSeason?.id || hidingAnnouncementId || announcementInFlightRef.current) {
-      return false
-    }
-
-    announcementInFlightRef.current = true
-    setHidingAnnouncementId(announcementId)
-    try {
-      const { error } = await supabase
-        .from('owner_announcements')
-        .update({ is_active: false })
-        .eq('id', announcementId)
-        .eq('season_id', activeSeason.id)
-
-      if (error) {
-        toast.error(error.message || 'Could not hide announcement.')
-        return false
-      }
-
-      setRecentAnnouncements((prev) =>
-        prev.map((item) =>
-          item.id === announcementId ? { ...item, is_active: false } : item
-        )
-      )
-      setConfirmDismissId((prev) => (prev === announcementId ? null : prev))
-      toast.success('Announcement hidden.')
-      return true
-    } catch (err) {
-      logError('Failed to hide announcement:', err)
-      toast.error('Could not hide announcement.')
-      return false
-    } finally {
-      announcementInFlightRef.current = false
-      setHidingAnnouncementId(null)
+  const handleClearAnnouncement = async () => {
+    if (!activeAnnouncementMessage || isAnnouncementPending) return
+    if (await saveAnnouncement(null)) {
+      toast.success('Announcement cleared.')
     }
   }
-
-  const handleConfirmHideAndDismiss = async (announcementId: string) => {
-    const hidden = await handleHideAnnouncement(announcementId)
-    if (hidden) {
-      dismissAnnouncements([announcementId])
-    }
-  }
-
-  const dismissedAnnouncementIdSet = useMemo(
-    () => new Set(dismissedAnnouncementIds),
-    [dismissedAnnouncementIds]
-  )
-
-  const visibleAnnouncements = useMemo(
-    () => recentAnnouncements.filter((item) => !dismissedAnnouncementIdSet.has(item.id)),
-    [recentAnnouncements, dismissedAnnouncementIdSet]
-  )
-
-  const visibleHiddenIds = useMemo(
-    () => visibleAnnouncements.filter((item) => !item.is_active).map((item) => item.id),
-    [visibleAnnouncements]
-  )
 
   const trimmedAnnouncement = announcementText.trim()
   const canSendAnnouncement =
     Boolean(supabase && activeSeason?.id) &&
     trimmedAnnouncement.length > 0 &&
     announcementText.length <= MAX_ANNOUNCEMENT_LENGTH &&
-    !isSendingAnnouncement
+    !isAnnouncementPending
 
   return (
     <div className={ADMIN_PAGE_WRAPPER}>
@@ -497,7 +375,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </section>
       </div>
 
-      {/* Owner Announcements Card */}
+      {/* Owner Announcement Card */}
       <section className={ADMIN_CARD}>
         <div className={ADMIN_CARD_HEADER}>
           <div className="flex items-center gap-2.5 min-w-0">
@@ -505,13 +383,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <Megaphone size={18} weight="regular" className="text-accent-bright" />
             </span>
             <div className="min-w-0">
-              <h2 className={ADMIN_CARD_TITLE}>Owner announcements</h2>
+              <h2 className={ADMIN_CARD_TITLE}>Owner announcement</h2>
               <p className="text-xs text-muted mt-0.5">
-                Broadcast a live banner update to team owners in this season.
+                One live banner for team owners in this season. Sending replaces it.
               </p>
             </div>
           </div>
-          <span className={ADMIN_COUNT_PILL}>{recentAnnouncements.length}</span>
+          <span className={ADMIN_COUNT_PILL}>{activeAnnouncementMessage ? 'Live' : 'Off'}</span>
         </div>
 
         <form onSubmit={handleSendAnnouncement} className="space-y-3">
@@ -525,7 +403,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               maxLength={MAX_ANNOUNCEMENT_LENGTH}
               value={announcementText}
               onChange={(e) => setAnnouncementText(e.target.value)}
-              disabled={!supabase || !activeSeason?.id || isSendingAnnouncement}
+              disabled={!supabase || !activeSeason?.id || isAnnouncementPending}
               placeholder={
                 activeSeason
                   ? 'Write a short update for team owners...'
@@ -544,11 +422,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               variant="secondary"
               size="sm"
               leftIcon={PaperPlaneTilt}
-              isLoading={isSendingAnnouncement}
+              isLoading={isAnnouncementPending}
               disabled={!canSendAnnouncement}
               className="rounded-full px-5"
             >
-              Send
+              {activeAnnouncementMessage ? 'Replace' : 'Send'}
             </Button>
           </div>
         </form>
@@ -556,172 +434,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="pt-4 border-t border-border space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              Recent announcements
+              Live now
             </span>
-            <div className="flex items-center gap-3">
-              {visibleHiddenIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => dismissAnnouncements(visibleHiddenIds)}
-                  disabled={Boolean(hidingAnnouncementId)}
-                  className="text-xs font-medium text-muted hover:text-text transition-colors disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
-                >
-                  Clear hidden
-                </button>
-              )}
-              {isLoadingAnnouncements && (
-                <CircleNotch
-                  size={14}
-                  weight="regular"
-                  className="text-muted animate-spin motion-reduce:animate-none"
-                />
-              )}
-            </div>
+            {isLoadingAnnouncement && (
+              <CircleNotch
+                size={14}
+                weight="regular"
+                className="text-muted animate-spin motion-reduce:animate-none"
+              />
+            )}
           </div>
 
-          {announcementsError && recentAnnouncements.length === 0 ? (
-            <ErrorState
-              title="Could not load announcements"
-              message={announcementsError}
-              onRetry={() => void loadAnnouncements()}
-              isRetrying={isLoadingAnnouncements}
-              className="py-6"
-            />
-          ) : recentAnnouncements.length === 0 ? (
-            <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
-              No announcements sent for this season yet.
-            </p>
-          ) : visibleAnnouncements.length === 0 ? (
-            <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
-              No recent announcements. Dismissed items are only hidden from this list.
-            </p>
+          {announcementError && !currentAnnouncement ? (
+            <div className={`${ADMIN_WELL} px-4 py-4 text-center space-y-2`}>
+              <p className="text-xs text-error">{announcementError}</p>
+              <button
+                type="button"
+                onClick={() => void loadAnnouncement()}
+                className="text-xs font-medium text-muted hover:text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+              >
+                Retry
+              </button>
+            </div>
+          ) : activeAnnouncementMessage ? (
+            <div
+              className={`${ADMIN_WELL} px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-sm text-text break-words leading-snug">
+                  {activeAnnouncementMessage}
+                </p>
+                <span className="block text-[11px] font-mono text-muted tabular-nums">
+                  {currentAnnouncement ? formatAnnouncementTime(currentAnnouncement.created_at) : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleClearAnnouncement()}
+                disabled={isAnnouncementPending}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 self-start sm:self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+              >
+                Clear
+              </button>
+            </div>
           ) : (
-            <ul>
-              <AnimatePresence initial={false}>
-                {visibleAnnouncements.map((item) => {
-                  const isHiding = hidingAnnouncementId === item.id
-                  const isConfirmingActiveDismiss = item.is_active && confirmDismissId === item.id
-                  return (
-                    <motion.li
-                      key={item.id}
-                      initial={false}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={
-                        prefersReducedMotion
-                          ? { opacity: 0, transition: { duration: 0.01 } }
-                          : {
-                              opacity: 0,
-                              height: 0,
-                              transition: { duration: 0.2, ease: 'easeOut' }
-                            }
-                      }
-                      className="overflow-hidden"
-                    >
-                      <div className="pb-2">
-                        <div
-                          className={`${ADMIN_WELL} px-4 py-3 ${
-                            item.is_active ? '' : 'opacity-60'
-                          }`}
-                        >
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <p className="text-sm text-text break-words leading-snug">
-                                {item.message}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-muted tabular-nums">
-                                <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded-full border ${
-                                    item.is_active
-                                      ? 'bg-accent/10 border-accent-bright/30 text-accent-bright font-medium'
-                                      : 'bg-surface-2 border-border text-muted'
-                                  }`}
-                                >
-                                  {item.is_active ? 'Active' : 'Hidden'}
-                                </span>
-                                <span>{formatAnnouncementTime(item.created_at)}</span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                              {item.is_active && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleHideAnnouncement(item.id)}
-                                  disabled={Boolean(hidingAnnouncementId)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                                >
-                                  {isHiding ? (
-                                    <CircleNotch
-                                      size={13}
-                                      weight="regular"
-                                      className="animate-spin motion-reduce:animate-none"
-                                    />
-                                  ) : (
-                                    <EyeSlash size={13} weight="regular" />
-                                  )}
-                                  <span>Hide</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (item.is_active) {
-                                    setConfirmDismissId((prev) =>
-                                      prev === item.id ? null : item.id
-                                    )
-                                  } else {
-                                    dismissAnnouncements([item.id])
-                                  }
-                                }}
-                                disabled={Boolean(hidingAnnouncementId)}
-                                aria-label="Dismiss from list"
-                                className="relative hit-44 w-8 h-8 rounded-full bg-surface-2 border border-border inline-flex items-center justify-center text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                              >
-                                <X size={14} weight="bold" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {isConfirmingActiveDismiss && (
-                            <div className="mt-3 pt-2.5 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                              <p className="text-xs text-muted">
-                                This is still visible to owners. Hide it and remove from list?
-                              </p>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDismissId(null)}
-                                  disabled={isHiding}
-                                  className="px-3 py-1 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text transition-colors disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleConfirmHideAndDismiss(item.id)}
-                                  disabled={Boolean(hidingAnnouncementId)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-btn-bg text-btn-fg text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-45 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                                >
-                                  {isHiding && (
-                                    <CircleNotch
-                                      size={12}
-                                      weight="regular"
-                                      className="animate-spin motion-reduce:animate-none"
-                                    />
-                                  )}
-                                  <span>Hide and remove</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </motion.li>
-                  )
-                })}
-              </AnimatePresence>
-            </ul>
+            <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
+              No announcement is live for this season.
+            </p>
           )}
         </div>
       </section>
