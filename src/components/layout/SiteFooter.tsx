@@ -86,6 +86,17 @@ export const SiteFooter: React.FC = () => {
                   </Link>
                 </li>
               </ul>
+              <div className="flex justify-end">
+                <Link
+                  to="/credits"
+                  onMouseEnter={() => prefetchRoute('/credits')}
+                  onFocus={() => prefetchRoute('/credits')}
+                  onTouchStart={() => prefetchRoute('/credits')}
+                  className={FOOTER_PILL_CLASS}
+                >
+                  Credits
+                </Link>
+              </div>
             </div>
           </nav>
         </div>

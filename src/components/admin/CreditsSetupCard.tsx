@@ -585,7 +585,7 @@ export const CreditsSetupCard: React.FC = () => {
             {contributorPeople.length === 0 ? (
               <EmptyState
                 title="No contributors"
-                description="Add contributors to appear on the About page."
+                description="Add contributors to appear on the Credits page."
               />
             ) : (
               <div className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border">

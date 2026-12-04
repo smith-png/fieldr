@@ -91,6 +91,9 @@ const ReelsPage = lazyWithRetry(() =>
 const ReelSubmitPage = lazyWithRetry(() =>
   import('./pages/public/ReelSubmitPage').then((m) => ({ default: m.ReelSubmitPage }))
 )
+const CreditsPage = lazyWithRetry(() =>
+  import('./pages/public/CreditsPage').then((m) => ({ default: m.CreditsPage }))
+)
 const HoloPage = lazyWithRetry(() => import('./features/holo'))
 
 export default function App() {
@@ -213,6 +216,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <ContentPage pageKey="about_page" fallbackTitle="About Fieldr" />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/credits"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <CreditsPage />
                     </Suspense>
                   }
                 />

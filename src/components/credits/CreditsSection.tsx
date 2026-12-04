@@ -53,7 +53,25 @@ export const CreditAvatar: React.FC<{
   )
 }
 
-export const CreditsSection: React.FC = () => {
+interface CreditsSectionProps {
+  /** Hide the in-card "Credits" heading when the page already has its own title. */
+  showHeading?: boolean
+  /** Rendered in the header row (for example an export button) once people have loaded. */
+  renderAction?: (people: CreditPerson[]) => React.ReactNode
+  /** Shown while loading. Defaults to nothing. */
+  loadingFallback?: React.ReactNode
+  /** Shown when loading finished and nobody is listed. Defaults to nothing. */
+  emptyFallback?: React.ReactNode
+  className?: string
+}
+
+export const CreditsSection: React.FC<CreditsSectionProps> = ({
+  showHeading = true,
+  renderAction,
+  loadingFallback = null,
+  emptyFallback = null,
+  className = 'mt-8'
+}) => {
   const [people, setPeople] = useState<CreditPerson[]>(
     publicCache.creditsPeople.loaded ? publicCache.creditsPeople.value : []
   )
@@ -90,23 +108,32 @@ export const CreditsSection: React.FC = () => {
   const corePeople = people.filter((p) => p.kind === 'core').slice(0, MAX_CORE_PEOPLE)
   const contributors = people.filter((p) => p.kind === 'contributor')
 
-  if (!loaded || (corePeople.length === 0 && contributors.length === 0)) {
-    return null
-  }
+  if (!loaded) return <>{loadingFallback}</>
+  if (corePeople.length === 0 && contributors.length === 0) return <>{emptyFallback}</>
+
+  const action = renderAction ? renderAction([...corePeople, ...contributors]) : null
 
   return (
     <section
-      aria-labelledby="credits-section-heading"
-      className="mt-8 bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-8 min-w-0"
+      aria-labelledby={showHeading ? 'credits-section-heading' : undefined}
+      aria-label={showHeading ? undefined : 'Credits'}
+      className={`${className} bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-8 min-w-0`}
     >
-      <div className="pb-5 border-b border-border">
-        <h2
-          id="credits-section-heading"
-          className="font-syne font-bold text-xl text-text tracking-tight"
-        >
-          Credits
-        </h2>
-      </div>
+      {(showHeading || action) && (
+        <div className="pb-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
+          {showHeading ? (
+            <h2
+              id="credits-section-heading"
+              className="font-syne font-bold text-xl text-text tracking-tight"
+            >
+              Credits
+            </h2>
+          ) : (
+            <span />
+          )}
+          {action}
+        </div>
+      )}
 
       {/* Main people (kind 'core'); wrapped rows stay centred */}
       {corePeople.length > 0 && (

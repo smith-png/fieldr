@@ -6,7 +6,6 @@ import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import FooterMark, { type FlameColor } from '../../components/layout/FooterMark'
-import { CreditsSection } from '../../components/credits/CreditsSection'
 import { MarkdownLite } from '../../components/common/MarkdownLite'
 import {
   PUBLIC_BACK_LINK,
@@ -207,7 +206,6 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
           </p>
         )}
 
-        {pageKey === 'about_page' && <CreditsSection />}
       </main>
 
       <SiteFooter />

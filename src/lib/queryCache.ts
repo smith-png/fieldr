@@ -99,6 +99,10 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/content', () => import('../pages/public/ContentPage'))
     return
   }
+  if (cleanPath === '/credits') {
+    runOncePrefetch('route:/credits', () => import('../pages/public/CreditsPage'))
+    return
+  }
   if (cleanPath === '/login') {
     runOncePrefetch('route:/login', () => import('../pages/public/LoginPage'))
     return
