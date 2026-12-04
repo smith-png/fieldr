@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -13,7 +13,6 @@ import {
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { NavigationMenu } from '../../components/layout/NavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
-import { OwnerAnnouncementStrip } from '../../components/public/OwnerAnnouncementStrip'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
@@ -66,15 +65,6 @@ function getTeamCacheKey(seasonId?: string, teamId?: string): string {
 // Shape returned by the owner_team_overview RPC varies by field name, so it is read defensively.
 type OwnerOverviewRow = Record<string, unknown>
 
-interface OwnerAnnouncementRow {
-  id: string
-  season_id: string
-  message: string
-  is_active: boolean
-  created_at: string
-}
-
-const ANNOUNCEMENT_REALTIME_DEBOUNCE_MS = 250
 const OWNER_PANEL_REFRESH_MS = 20_000
 
 function getCachedTeamDetail(
@@ -145,119 +135,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const [ownerSoldAtByCode, setOwnerSoldAtByCode] = useState<Record<string, string>>({})
   const [isSharingPublic, setIsSharingPublic] = useState<boolean>(false)
   const [isSharingOwner, setIsSharingOwner] = useState<boolean>(false)
-
-  // Owner Announcements State (Owner Panel only)
-  const [latestAnnouncement, setLatestAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
-  const hasLoadedAnnouncementRef = useRef<boolean>(false)
-  const seenAnnouncementIdsRef = useRef<Set<string>>(new Set())
-  const announcementReqIdRef = useRef<number>(0)
-
-  const isOwnerPanelActive = Boolean(
-    supabase && user?.role === 'owner' && ownerOverview && id
-  )
-
-  const fetchLatestAnnouncement = useCallback(
-    async (options?: { notifyIfNew?: boolean }) => {
-      if (!supabase || !id || !user || user.role !== 'owner') return
-
-      const reqId = ++announcementReqIdRef.current
-      try {
-        const { data, error } = await supabase
-          .from('owner_announcements')
-          .select('id, season_id, message, is_active, created_at')
-          .eq('season_id', id)
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
-          .limit(1)
-
-        if (reqId !== announcementReqIdRef.current) return
-        if (error) {
-          logError('Failed to load owner announcements:', error.message)
-          return
-        }
-
-        const next = ((data as OwnerAnnouncementRow[] | null) ?? [])[0] ?? null
-        setLatestAnnouncement(next)
-
-        if (next) {
-          const alreadySeen = seenAnnouncementIdsRef.current.has(next.id)
-          if (
-            hasLoadedAnnouncementRef.current &&
-            options?.notifyIfNew &&
-            !alreadySeen
-          ) {
-            seenAnnouncementIdsRef.current.add(next.id)
-            toast.toast(`Announcement: ${next.message}`, 'info')
-          } else {
-            seenAnnouncementIdsRef.current.add(next.id)
-          }
-        }
-        hasLoadedAnnouncementRef.current = true
-      } catch (err) {
-        logError('Failed to load owner announcements:', err)
-      }
-    },
-    [id, user, toast]
-  )
-
-  useEffect(() => {
-    if (!isOwnerPanelActive || !supabase || !id) {
-      setLatestAnnouncement(null)
-      hasLoadedAnnouncementRef.current = false
-      seenAnnouncementIdsRef.current = new Set()
-      return
-    }
-
-    hasLoadedAnnouncementRef.current = false
-    seenAnnouncementIdsRef.current = new Set()
-
-    void fetchLatestAnnouncement({ notifyIfNew: false })
-
-    let active = true
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-    const scheduleAnnouncementFetch = () => {
-      if (!active) return
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null
-        if (!active) return
-        void fetchLatestAnnouncement({ notifyIfNew: true })
-      }, ANNOUNCEMENT_REALTIME_DEBOUNCE_MS)
-    }
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void fetchLatestAnnouncement({ notifyIfNew: true })
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    const channel = supabase
-      .channel(`owner_announcements_${id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'owner_announcements',
-          filter: `season_id=eq.${id}`
-        },
-        () => {
-          scheduleAnnouncementFetch()
-        }
-      )
-      .subscribe()
-
-    return () => {
-      active = false
-      if (debounceTimer) clearTimeout(debounceTimer)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-      if (supabase) {
-        supabase.removeChannel(channel)
-      }
-    }
-  }, [isOwnerPanelActive, id, user?.id, fetchLatestAnnouncement])
 
   const isMountedRef = useRef(true)
   const overviewReqIdRef = useRef(0)
@@ -1024,18 +901,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 remaining: safeRemaining
               }
 
-              const activeAnnouncement = latestAnnouncement?.is_active
-                ? latestAnnouncement
-                : null
-
               return (
                 <div className={`${PUBLIC_CARD} relative overflow-hidden`}>
-                  <OwnerAnnouncementStrip
-                    message={activeAnnouncement?.message ?? null}
-                    createdAt={activeAnnouncement?.created_at ?? null}
-                    id={activeAnnouncement?.id ?? null}
-                  />
-
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-border">
                     <div className="min-w-0">
                       <span className="block text-[11px] font-mono uppercase tracking-[0.16em] text-accent-bright font-semibold mb-1">
@@ -1086,7 +953,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
                         onClick={() => {
                           void loadData({ force: true })
                           void fetchOwnerOverview()
-                          void fetchLatestAnnouncement({ notifyIfNew: false })
                         }}
                         disabled={isLoadingOverview}
                         className={`${PUBLIC_BTN_SECONDARY} px-3.5 py-2 text-xs disabled:opacity-50`}

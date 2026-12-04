@@ -1,12 +1,8 @@
-import { logError } from '../../lib/logger'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React from 'react'
 import {
   ArrowRight,
   ArrowsLeftRight,
-  CircleNotch,
   Coins,
-  Megaphone,
-  PaperPlaneTilt,
   ShieldCheck,
   Television,
   Users
@@ -16,39 +12,13 @@ import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
   ADMIN_CARD_TITLE,
-  ADMIN_COUNT_PILL,
   ADMIN_PAGE_HEADER,
   ADMIN_PAGE_TITLE,
   ADMIN_PAGE_WRAPPER,
   ADMIN_TABLE_SHELL,
-  ADMIN_TEXTAREA,
   ADMIN_WELL
 } from '../../components/admin/adminStyles'
-import { supabase } from '../../lib/data/client'
-import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
-import { useToast } from '../../lib/ToastContext'
 import type { AdminTab, Player, PurseTransaction, Season, Team } from '../../types'
-
-interface OwnerAnnouncementRow {
-  id: string
-  season_id: string
-  message: string
-  is_active: boolean
-  created_at: string
-}
-
-const MAX_ANNOUNCEMENT_LENGTH = 200
-
-function formatAnnouncementTime(isoString: string): string {
-  const date = new Date(isoString)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  })
-}
 
 interface AdminDashboardProps {
   activeSeason: Season | null
@@ -65,139 +35,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   transactions,
   onGoToTab
 }) => {
-  const toast = useToast()
   const safeTeams = Array.isArray(teams) ? teams : []
   const safePlayers = Array.isArray(players) ? players : []
   const safeTransactions = Array.isArray(transactions) ? transactions : []
   const totalPurse = safeTeams.reduce((acc, t) => acc + Number(t?.current_purse ?? 0), 0)
   const soldPlayers = safePlayers.filter((p) => p?.status === 'sold')
   const availablePlayers = safePlayers.filter((p) => p?.status === 'available')
-
-  // Owner announcement state (a single live message per season, like the projector broadcast)
-  const [announcementText, setAnnouncementText] = useState('')
-  const [currentAnnouncement, setCurrentAnnouncement] = useState<OwnerAnnouncementRow | null>(null)
-  const [isLoadingAnnouncement, setIsLoadingAnnouncement] = useState(false)
-  const [announcementError, setAnnouncementError] = useState<string | null>(null)
-  const [isAnnouncementPending, setIsAnnouncementPending] = useState(false)
-
-  const isMountedRef = useRef(true)
-  const latestReqIdRef = useRef(0)
-  const announcementInFlightRef = useRef(false)
-
-  useEffect(() => {
-    isMountedRef.current = true
-    return () => {
-      isMountedRef.current = false
-    }
-  }, [])
-
-  const loadAnnouncement = useCallback(async () => {
-    const reqId = ++latestReqIdRef.current
-    if (!supabase || !activeSeason?.id) {
-      setCurrentAnnouncement(null)
-      setAnnouncementError(null)
-      return
-    }
-    setIsLoadingAnnouncement(true)
-    setAnnouncementError(null)
-    try {
-      const { data, error } = await supabase
-        .from('owner_announcements')
-        .select('id, season_id, message, is_active, created_at')
-        .eq('season_id', activeSeason.id)
-        .maybeSingle()
-
-      if (!isMountedRef.current || reqId !== latestReqIdRef.current) return
-
-      if (error) {
-        logError('Failed to load owner announcement:', error.message)
-        setAnnouncementError(error.message || 'Could not load the owner announcement.')
-        return
-      }
-
-      setCurrentAnnouncement((data as OwnerAnnouncementRow | null) ?? null)
-    } catch (err) {
-      if (!isMountedRef.current || reqId !== latestReqIdRef.current) return
-      logError('Failed to load owner announcement:', err)
-      setAnnouncementError(
-        err instanceof Error ? err.message : 'Could not load the owner announcement.'
-      )
-    } finally {
-      if (isMountedRef.current && reqId === latestReqIdRef.current) {
-        setIsLoadingAnnouncement(false)
-      }
-    }
-  }, [activeSeason?.id])
-
-  useEffect(() => {
-    void loadAnnouncement()
-  }, [loadAnnouncement])
-
-  useAdminRealtimeTopics(
-    ['owner_announcements'],
-    () => {
-      void loadAnnouncement()
-    },
-    Boolean(activeSeason?.id)
-  )
-
-  const activeAnnouncementMessage = currentAnnouncement?.is_active
-    ? currentAnnouncement.message.trim()
-    : ''
-
-  // Replaces the live announcement, or clears it when message is null
-  const saveAnnouncement = async (message: string | null): Promise<boolean> => {
-    if (!supabase || !activeSeason?.id || announcementInFlightRef.current) return false
-    announcementInFlightRef.current = true
-    setIsAnnouncementPending(true)
-    try {
-      const { error } = await supabase.rpc('set_owner_announcement', {
-        p_season_id: activeSeason.id,
-        p_message: message
-      })
-      if (error) {
-        toast.error(error.message || 'Could not update the announcement.')
-        return false
-      }
-      await loadAnnouncement()
-      return true
-    } catch (err) {
-      logError('Failed to update owner announcement:', err)
-      toast.error('Could not update the announcement.')
-      return false
-    } finally {
-      announcementInFlightRef.current = false
-      setIsAnnouncementPending(false)
-    }
-  }
-
-  const handleSendAnnouncement = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmed = announcementText.trim()
-    if (!trimmed || isAnnouncementPending) return
-    if (trimmed.length > MAX_ANNOUNCEMENT_LENGTH) {
-      toast.error(`Announcement must be ${MAX_ANNOUNCEMENT_LENGTH} characters or fewer.`)
-      return
-    }
-    if (await saveAnnouncement(trimmed)) {
-      setAnnouncementText('')
-      toast.success('Announcement sent to owners.')
-    }
-  }
-
-  const handleClearAnnouncement = async () => {
-    if (!activeAnnouncementMessage || isAnnouncementPending) return
-    if (await saveAnnouncement(null)) {
-      toast.success('Announcement cleared.')
-    }
-  }
-
-  const trimmedAnnouncement = announcementText.trim()
-  const canSendAnnouncement =
-    Boolean(supabase && activeSeason?.id) &&
-    trimmedAnnouncement.length > 0 &&
-    announcementText.length <= MAX_ANNOUNCEMENT_LENGTH &&
-    !isAnnouncementPending
 
   return (
     <div className={ADMIN_PAGE_WRAPPER}>
@@ -374,116 +217,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </section>
       </div>
-
-      {/* Owner Announcement Card */}
-      <section className={ADMIN_CARD}>
-        <div className={ADMIN_CARD_HEADER}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center shrink-0">
-              <Megaphone size={18} weight="regular" className="text-accent-bright" />
-            </span>
-            <div className="min-w-0">
-              <h2 className={ADMIN_CARD_TITLE}>Owner announcement</h2>
-              <p className="text-xs text-muted mt-0.5">
-                One live banner for team owners in this season. Sending replaces it.
-              </p>
-            </div>
-          </div>
-          <span className={ADMIN_COUNT_PILL}>{activeAnnouncementMessage ? 'Live' : 'Off'}</span>
-        </div>
-
-        <form onSubmit={handleSendAnnouncement} className="space-y-3">
-          <div>
-            <label htmlFor="owner-announcement-input" className="sr-only">
-              Announcement message
-            </label>
-            <textarea
-              id="owner-announcement-input"
-              rows={2}
-              maxLength={MAX_ANNOUNCEMENT_LENGTH}
-              value={announcementText}
-              onChange={(e) => setAnnouncementText(e.target.value)}
-              disabled={!supabase || !activeSeason?.id || isAnnouncementPending}
-              placeholder={
-                activeSeason
-                  ? 'Write a short update for team owners...'
-                  : 'Select an active season to send announcements.'
-              }
-              className={ADMIN_TEXTAREA}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-mono text-xs tabular-nums text-muted">
-              {announcementText.length} / {MAX_ANNOUNCEMENT_LENGTH}
-            </span>
-            <Button
-              type="submit"
-              variant="secondary"
-              size="sm"
-              leftIcon={PaperPlaneTilt}
-              isLoading={isAnnouncementPending}
-              disabled={!canSendAnnouncement}
-              className="rounded-full px-5"
-            >
-              {activeAnnouncementMessage ? 'Replace' : 'Send'}
-            </Button>
-          </div>
-        </form>
-
-        <div className="pt-4 border-t border-border space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-              Live now
-            </span>
-            {isLoadingAnnouncement && (
-              <CircleNotch
-                size={14}
-                weight="regular"
-                className="text-muted animate-spin motion-reduce:animate-none"
-              />
-            )}
-          </div>
-
-          {announcementError && !currentAnnouncement ? (
-            <div className={`${ADMIN_WELL} px-4 py-4 text-center space-y-2`}>
-              <p className="text-xs text-error">{announcementError}</p>
-              <button
-                type="button"
-                onClick={() => void loadAnnouncement()}
-                className="text-xs font-medium text-muted hover:text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
-              >
-                Retry
-              </button>
-            </div>
-          ) : activeAnnouncementMessage ? (
-            <div
-              className={`${ADMIN_WELL} px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <p className="text-sm text-text break-words leading-snug">
-                  {activeAnnouncementMessage}
-                </p>
-                <span className="block text-[11px] font-mono text-muted tabular-nums">
-                  {currentAnnouncement ? formatAnnouncementTime(currentAnnouncement.created_at) : ''}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleClearAnnouncement()}
-                disabled={isAnnouncementPending}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:border-accent-bright/50 transition-colors disabled:opacity-45 cursor-pointer shrink-0 self-start sm:self-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-              >
-                Clear
-              </button>
-            </div>
-          ) : (
-            <p className={`${ADMIN_WELL} px-4 py-4 text-xs text-muted text-center`}>
-              No announcement is live for this season.
-            </p>
-          )}
-        </div>
-      </section>
 
       {/* Recent Purse Activity Card */}
       <section className={ADMIN_CARD}>

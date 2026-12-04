@@ -17,7 +17,6 @@ export type AdminRealtimeTableTopic =
   | 'purse_transactions'
   | 'auction_queue'
   | 'seasons'
-  | 'owner_announcements'
   | 'carousel_items'
   | 'site_settings'
 

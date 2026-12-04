@@ -1,6 +1,6 @@
 # Fieldr Project Reference
 
-Fieldr is a live sports player auction and tournament operations web app built for college sports tournaments. It lets organisers manage tournament seasons, athlete self-registration, franchise teams, purses, live bidding, a full-screen hall projector, public rosters and live results, access-coded handbooks, rules documents, and a reel competition. Team owners get a private franchise panel inside their team page showing live purse balances, remaining squad slots, role coverage, and organiser announcements.
+Fieldr is a live sports player auction and tournament operations web app built for college sports tournaments. It lets organisers manage tournament seasons, athlete self-registration, franchise teams, purses, live bidding, a full-screen hall projector, public rosters and live results, access-coded handbooks, rules documents, and a reel competition. Team owners get a private franchise panel inside their team page showing live purse balances, remaining squad slots, and role coverage.
 
 Last verified: 1 Dec 2026 against the repository main branch
 
@@ -113,7 +113,7 @@ Authentication uses Supabase Auth (email/password). Each user's role is stored i
 | Role | Sign-in Route | Allowed Protected Routes | Database Access Summary |
 | --- | --- | --- | --- |
 | Public (unauthenticated / `anon`) | None | Public routes only | Read-only access to public views (`public_players`, `public_teams`, `public_results`, `public_squads`), public metadata (`seasons`, `sports`, `site_settings`, `carousel_items`, `credits_people`, `rules_documents`, `reel_settings`, non-admin `auction_settings`), and public RPCs (`submit_athlete_registration`, `attach_registration_photo`, `get_public_registration_config`, `submit_reel_entry`, `get_public_reel_gallery`, `handbook_list`, `get_public_results_version`, `keepalive`). |
-| `owner` | `/owner-login` (also works on `/login`) | Public routes + Owner Panel on their own `/season/:id/teams/:teamId` | Can read their own `profiles` row, call `owner_team_overview()` for their own linked franchise (`teams.owner_user_id = auth.uid()`), read `owner_announcements` for their team's season, and read/write their own rows in `owner_shortlist` (note: `owner_shortlist` is not wired into the UI). Cannot access `/admin` or `/projector`. |
+| `owner` | `/owner-login` (also works on `/login`) | Public routes + Owner Panel on their own `/season/:id/teams/:teamId` | Can read their own `profiles` row, call `owner_team_overview()` for their own linked franchise (`teams.owner_user_id = auth.uid()`), and read/write their own rows in `owner_shortlist` (note: `owner_shortlist` is not wired into the UI). Cannot access `/admin` or `/projector`. |
 | `projector` | `/login` | Public routes + `/projector` | Can view `/projector` and read live projector/season data needed for the hall display (`projector_state`, `seasons`, `sports`, `teams`, `players`, `auction_settings`, `site_settings`, `credits_people`). Cannot run auction actions or access `/admin`. |
 | `admin` | `/login` | All routes including `/admin`, `/admin/logs`, `/projector` | Full read/write access across admin tables and all admin RPCs (`is_admin()`). Can manage owner accounts via the `manage-owner` Edge Function and delete owner accounts (never admin accounts) via `admin_delete_account`. |
 
@@ -130,7 +130,7 @@ Authentication uses Supabase Auth (email/password). Each user's role is stored i
 All Supabase calls live under `src/lib/data/`. Key design patterns verified in code:
 
 - **Client initialization (`src/lib/data/client.ts`)**: Creates a single Supabase client using `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Exports `isSupabaseConfigured` so `App.tsx` can block rendering cleanly if environment variables are missing.
-- **Realtime hub (`src/hooks/useAdminRealtime.tsx`, `src/lib/adminRealtime.ts`)**: Instead of opening separate channels per admin tab, admin pages share one realtime hub subscribed to active-season table changes (`projector_state`, `players`, `teams`, `purse_transactions`, `auction_queue`, `auction_settings`, `site_settings`, `registrations`, `owner_announcements`, `seasons`, `sports`, `carousel_items`, `reel_submissions`, `handbooks`, `rules_documents`, `credits_people`), plus Supabase Presence to display how many admins are currently online. Events are debounced (~300ms per topic) and mirrored across same-browser tabs via `broadcastAdminSync`.
+- **Realtime hub (`src/hooks/useAdminRealtime.tsx`, `src/lib/adminRealtime.ts`)**: Instead of opening separate channels per admin tab, admin pages share one realtime hub subscribed to active-season table changes (`projector_state`, `players`, `teams`, `purse_transactions`, `auction_queue`, `auction_settings`, `site_settings`, `registrations`, `seasons`, `sports`, `carousel_items`, `reel_submissions`, `handbooks`, `rules_documents`, `credits_people`), plus Supabase Presence to display how many admins are currently online. Events are debounced (~300ms per topic) and mirrored across same-browser tabs via `broadcastAdminSync`.
 - **Connection health monitoring (`src/hooks/useConnectionStatus.ts`, `ConnectionBanner.tsx`, `ConnectionDot.tsx`)**: Checks `navigator.onLine` and `supabase.realtime.isConnected()` every 3 seconds with an 8-second grace period before marking realtime as down.
   - On Admin pages, `ConnectionBanner` stays hidden while healthy and displays `"Offline. Changes will not sync."` or `"Live updates are reconnecting."` (with `"Last synced ... ago"`) if disconnected.
   - On `/projector`, `ConnectionDot` renders a 6px corner dot: green (`#16a34a`) when connected, amber (`#f59e0b`) when reconnecting, red (`#dc2626`) when offline.
@@ -162,7 +162,6 @@ Note on snapshot scope: `supabase/LIVE_SCHEMA_SNAPSHOT.md` lists all tables, vie
 | `auction_sales` | Completed sales ledger supporting one-click reversal of the latest sale. | `id`, `season_id`, `player_id`, `team_id`, `price`, `sold_by`, `created_at`, `reversed_at` |
 | `purse_transactions` | Audit ledger of every purse change (`initial`, `add`, `deduct`, `set`, `purchase`, `refund`). | `id`, `season_id`, `team_id`, `type`, `amount`, `balance_after`, `reason`, `created_at`, `created_by` |
 | `profiles` | Maps Supabase Auth users to their Fieldr role (`admin`, `projector`, `owner`). | `id`, `role`, `created_at` |
-| `owner_announcements` | Organiser announcements sent to team owners for a season. | `id`, `season_id`, `message`, `is_active`, `created_by`, `created_at` |
 | `owner_shortlist` | Per-owner player shortlist table present in the database (not referenced by any front-end code). | `id`, `owner_user_id`, `season_id`, `player_id`, `note`, `created_at`, `updated_at` |
 | `registrations` | Athlete self-registration submissions awaiting review or already approved/rejected. | `id`, `season_id`, `full_name`, `roll_no`, `roll_no_norm`, `academic_year`, `sport_entries` (jsonb), `consent_given`, `pending_photo_path`, `pending_thumb_path`, `photo_uploaded`, `status` (default `'pending'`), `rejection_reason`, `approved_athlete_id`, `reviewed_at`, `reviewed_by`, `created_at` |
 | `registration_settings` | Singleton controlling self-registration open/close toggle, schedule window, organiser code, accepted sports, default base points, and copy. | `id`, `is_open`, `opens_at`, `closes_at`, `registration_code`, `accepted_sports`, `default_base_points` (default `100`), `instructions_md`, `confirmation_message`, `updated_at` |
@@ -233,7 +232,7 @@ The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with fo
 
 | Sidebar Item | Component(s) | What Organisers Can Do |
 | --- | --- | --- |
-| **Dashboard** | `AdminDashboard.tsx` | View active-season counts (athletes, sold/unsold/available, franchises, total purse), and post or hide live **Owner Announcements** (`owner_announcements`) that appear immediately in every owner's panel. |
+| **Dashboard** | `AdminDashboard.tsx` | View active-season counts (athletes, sold/unsold/available, franchises, total purse) and manage the rest of the season from the quick links. |
 | **Auction** | `AdminAuction.tsx` | Live auction room: select sport tab, manage the per-sport player queue (search-add, bulk-add by athlete codes, reorder up/down, remove, clear), bring a player to stage, adjust bid amount using `bid_increments` shortcut buttons or manual entry, place bids for eligible sport teams, clear current bid, secure sale, mark unsold, return stage to idle, inspect bid history and recent sales, and undo the last sale. |
 | **Projector** | `AdminProjectorControl.tsx` | Control the hall projector (`/projector`): choose Idle Broadcast style (**Classic strip** or **Dot Board**), toggle the **Auction ticker** on live auction screens, set Summary screen rotation speed (4-20s), send/clear a live text announcement (up to 200 chars), send/clear an ephemeral broadcast photo (never stored in database; local same-browser `BroadcastChannel` up to 100 MB / 60 MP or cloud Realtime broadcast compressed under 180 KB for files `<= 5 MB`), run single or auto-rotating Teams & Purses slideshows, run single or auto-rotating Player Spotlights (filtered by All/Available/Sold/Unsold, 3-120s interval), switch to Summary or Credits scenes, with an Auction Stage Guard warning whenever an auction is live. |
 | **Athletes** | `AdminAthletes.tsx`, `AdminPlayers.tsx`, `AdminRegistrationsTab.tsx`, `BulkRegisterPanel.tsx` | Combines the master athlete directory, season player pool, and pending self-registration queue. Add/edit athletes, upload photos, bulk-register athletes into the active season, review/edit/approve/reject self-registrations, clear approved history or purge rejected/incomplete registrations, and manage season player base points and assignments. (Note: manual team assignment calls `assign_player_to_team`, which is missing from `LIVE_SCHEMA_SNAPSHOT.md`; see Section 19.) |
@@ -376,7 +375,6 @@ What the Owner Panel shows:
   - Formula displayed in the card: `Purse left - (remaining slots - 1) x lowest base points among currently available players`.
   - Warns `"Not enough purse to fill the squad"` if remaining purse cannot cover minimum slots, or shows `"Squad full"` when remaining slots reach `0`.
 - **Role Coverage**: Pill counters for each configured playing role in that team's sport so owners can track positional gaps.
-- **Owner Announcement Strip**: Displays the latest active organiser announcement from `owner_announcements` via a live Supabase Realtime subscription (`owner_announcements_<seasonId>`).
 
 ---
 
@@ -571,7 +569,7 @@ These procedures translate the verified code and database behaviour into step-by
    - It reserves enough points to fill your remaining squad slots at the lowest base points currently available.
    - If organisers did not set a hard `max_squad_size`, use the **Target squad size** `-` / `+` buttons to match your planned squad size.
    - Stop bidding on a single player above your Max Bid if you want to stay able to fill the rest of your roster.
-5. Watch **Role Coverage** to track how many players you have bought in each playing role, and watch the top of the panel for live **Owner Announcements** from organisers.
+5. Watch **Role Coverage** to track how many players you have bought in each playing role.
 6. Tap **Share squad** at any time to generate a shareable squad summary card (with spent and remaining purse). Tap **Sign out** when finished on a shared device.
 7. *To be confirmed by organisers*: Whether owners may share their login across co-owners, official paddle/bidding rules in the hall, and whether any minimum role quotas are enforced by tournament rules (Fieldr displays role counts only and does not block bids by role).
 

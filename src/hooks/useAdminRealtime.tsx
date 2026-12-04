@@ -231,11 +231,6 @@ export function AdminRealtimeProvider({
           { event: '*', schema: 'public', table: 'auction_queue', filter: seasonFilter },
           () => emitTopic('auction_queue')
         )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'owner_announcements', filter: seasonFilter },
-          () => emitTopic('owner_announcements')
-        )
     }
 
     channel.subscribe((status) => {
