@@ -577,7 +577,6 @@ export const HomePage: React.FC = () => {
             {/* 1. Top Row (hairline hidden on mobile, preserved on sm+) */}
             <div className="relative z-10 shrink-0 flex items-center justify-between gap-4 pb-0 sm:pb-3.5 sm:border-b sm:border-border/60 min-h-[2rem]">
               <div className="flex items-center gap-2.5 font-sans text-[11px] sm:text-xs font-medium uppercase tracking-[0.2em] text-muted shrink-0">
-                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
                 <span>LIVE PLAYER AUCTION</span>
               </div>
               <span className="sm:hidden font-sans text-[11px] font-medium uppercase tracking-[0.18em] text-text tabular-nums text-right shrink-0">
@@ -588,7 +587,7 @@ export const HomePage: React.FC = () => {
               </span>
             </div>
 
-            {/* 2. Center: solid Syne 800 wordmark + sage echo + faint stadium arc + sport balls */}
+            {/* 2. Center: solid Syne 700 wordmark + sage echo + faint stadium arc + sport balls */}
             <div className="hero-mobile-center hero-desktop-split relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)] lg:items-center lg:gap-10">
               {/* `contents` keeps the mobile/tablet layout untouched; on desktop this is the left-aligned column */}
               <div className="hero-desktop-left contents lg:flex lg:flex-col lg:items-start lg:min-w-0">
@@ -638,7 +637,7 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleScrollToRosters}
-                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-btn-bg text-btn-fg font-sans font-semibold text-sm hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap"
+                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-transparent text-muted hover:text-text border border-border font-sans font-medium text-sm hover:bg-surface-2 active:scale-[0.985] transition-[color,background-color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap"
                 >
                   <span>Rosters</span>
                   <ArrowDown size={15} weight="bold" />
@@ -648,7 +647,7 @@ export const HomePage: React.FC = () => {
                   onMouseEnter={() => prefetchRoute('/teams')}
                   onFocus={() => prefetchRoute('/teams')}
                   onTouchStart={() => prefetchRoute('/teams')}
-                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-surface/85 hover:bg-surface-2 text-text border border-border font-sans font-semibold text-sm active:scale-[0.985] transition-[background-color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap"
+                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-transparent hover:bg-surface-2 text-muted hover:text-text border border-border font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap"
                 >
                   <span>Teams</span>
                   <ArrowUpRight size={15} weight="bold" />

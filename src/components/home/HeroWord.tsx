@@ -23,7 +23,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro }) => {
         if (currentW > 0 && currentFs > 0 && Math.abs(currentW - targetW) > 2) {
           const nextFs = Math.max(
             28,
-            Math.min(92, Math.floor((currentFs * (targetW / currentW)) * 2) / 2)
+            Math.min(120, Math.floor((currentFs * (targetW / currentW)) * 2) / 2)
           )
           const prevProp = parseFloat(stage.style.getPropertyValue('--hero-mobile-fs'))
           if (Number.isNaN(prevProp) || Math.abs(nextFs - prevProp) >= 0.5) {
@@ -446,7 +446,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro }) => {
         {word}
       </span>
 
-      {/* Solid Syne 800 wordmark with scroll-driven green sheen */}
+      {/* Solid Syne 700 wordmark with scroll-driven green sheen */}
       <div className={`hero-word-main-wrap${playIntro ? ' hero-word-enter' : ''}`}>
         <h1 ref={wordRef} className="hero-word hero-word-main">
           <span className="sr-only">{word}</span>

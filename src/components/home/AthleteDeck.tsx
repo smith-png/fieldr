@@ -573,7 +573,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
             <div
               key={`phone-${dealNonce}`}
               className={`relative h-[388px] flex items-center overflow-hidden touch-pan-y ${
-                variant === 'hero' ? 'justify-end pr-4' : 'justify-center'
+                variant === 'hero'
+                  ? 'justify-end pr-[88px] -mx-[72px] deck-fade-edge-hero'
+                  : 'justify-center deck-fade-edge'
               }`}
             >
               {isDealingPhase && (
@@ -750,7 +752,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               <button
                 type="button"
                 onClick={handleDrawDeck}
-                className={`${variant === 'hero' ? '' : 'md:hidden '}min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
+                className={`${variant === 'hero' ? '' : 'md:hidden '}min-h-[44px] px-5 rounded-full ${variant === 'hero' ? 'bg-transparent border border-border text-muted hover:text-text font-medium' : 'bg-accent text-on-accent font-semibold'} text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
               >
                 {variant === 'hero' ? (
                   <>
@@ -771,7 +773,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(-1)}
                   aria-label="Previous athlete"
-                  className="w-11 h-11 rounded-full bg-surface border border-border text-text hover:border-accent-bright hover:text-accent-bright active:scale-[0.96] transition-[border-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
                 >
                   <ArrowLeft size={16} weight="bold" aria-hidden="true" />
                 </button>
@@ -790,7 +792,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                       >
                         <span
                           aria-hidden="true"
-                          className={`block w-2.5 h-2.5 rounded-full transition-[transform,opacity] duration-200 motion-reduce:transition-none ${
+                          className={`block w-1.5 h-1.5 rounded-full transition-[transform,opacity] duration-200 motion-reduce:transition-none ${
                             isActive
                               ? 'bg-accent-bright scale-125 opacity-100'
                               : 'bg-muted scale-90 opacity-45 hover:opacity-75'
@@ -805,7 +807,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(1)}
                   aria-label="Next athlete"
-                  className="w-11 h-11 rounded-full bg-surface border border-border text-text hover:border-accent-bright hover:text-accent-bright active:scale-[0.96] transition-[border-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
                 >
                   <ArrowRight size={16} weight="bold" aria-hidden="true" />
                 </button>
@@ -818,7 +820,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 disabled={isShuffling || isDealingPhase}
                 aria-label="Shuffle athletes"
                 aria-busy={isShuffling || undefined}
-                className="w-11 h-11 rounded-full bg-surface border border-border text-text hover:border-accent-bright hover:text-accent-bright active:scale-[0.96] transition-[border-color,color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
               >
                 <Shuffle
                   size={16}
