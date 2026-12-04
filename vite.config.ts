@@ -3,13 +3,37 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {wgslVitePlugin} from 'vgpu/client';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
+// Inlines the entry stylesheet into index.html at build time, so the browser
+// does not have to wait for a separate render-blocking CSS request.
+function inlineEntryCss(): Plugin {
+  return {
+    name: 'fieldr-inline-entry-css',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const htmlAsset = bundle['index.html'];
+      if (!htmlAsset || htmlAsset.type !== 'asset' || typeof htmlAsset.source !== 'string') return;
+
+      htmlAsset.source = htmlAsset.source.replace(
+        /<link\b[^>]*\brel="stylesheet"[^>]*\bhref="\/?([^"]+\.css)"[^>]*>/g,
+        (tag, href: string) => {
+          const cssAsset = bundle[href];
+          if (!cssAsset || cssAsset.type !== 'asset' || typeof cssAsset.source !== 'string') return tag;
+          if (cssAsset.source.includes('</style')) return tag;
+          return `<style>${cssAsset.source}</style>`;
+        },
+      );
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), wgslVitePlugin()],
+    plugins: [react(), tailwindcss(), wgslVitePlugin(), inlineEntryCss()],
     resolve: {
       alias: {
         '@': path.resolve(rootDir, '.'),

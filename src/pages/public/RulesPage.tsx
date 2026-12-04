@@ -150,24 +150,39 @@ export const RulesPage: React.FC = () => {
             <span className={PUBLIC_KICKER}>OFFICIAL REGULATIONS</span>
             <h1 className={PUBLIC_PAGE_TITLE}>Auction Rules</h1>
           </div>
-          {!isLoading && (
-            <div className={PUBLIC_META_ROW}>
-              <span>
-                {documents.length} {documents.length === 1 ? 'document' : 'documents'}
-              </span>
-            </div>
-          )}
+          {/* Always rendered (hidden while loading) so the header keeps its height. */}
+          <div className={`${PUBLIC_META_ROW} min-h-4`}>
+            <span className={isLoading ? 'invisible' : undefined}>
+              {isLoading
+                ? '0 documents'
+                : `${documents.length} ${documents.length === 1 ? 'document' : 'documents'}`}
+            </span>
+          </div>
         </header>
 
+        {/* Reserved height keeps the footer below the fold, so late content cannot shove it. */}
+        <div className="min-h-[75dvh]">
         {isLoading ? (
-          <div className="divide-y divide-border border-b border-border">
-            <div className="py-5">
-              <SkeletonBlock className="h-12 w-full rounded-2xl" />
-            </div>
-            <div className="py-5">
-              <SkeletonBlock className="h-12 w-full rounded-2xl" />
-            </div>
-          </div>
+          <ol aria-hidden="true" className="divide-y divide-border border-b border-border">
+            {[0, 1].map((i) => (
+              <li
+                key={i}
+                className="px-3 sm:px-4 py-4 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-baseline gap-3.5 min-w-0 flex-1">
+                  <SkeletonBlock className="h-4 w-6 rounded" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <SkeletonBlock className="h-6 w-3/5 rounded-lg" />
+                    <SkeletonBlock className="h-4 w-24 rounded" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0 pl-7 sm:pl-0">
+                  <SkeletonBlock className="h-9 w-[4.5rem] rounded-full" />
+                  <SkeletonBlock className="h-9 w-[6.5rem] rounded-full" />
+                </div>
+              </li>
+            ))}
+          </ol>
         ) : documents.length === 0 ? (
           <EmptyState
             icon={FilePdf}
@@ -245,6 +260,7 @@ export const RulesPage: React.FC = () => {
             </Suspense>
           </section>
         )}
+        </div>
       </main>
 
       <SiteFooter />
