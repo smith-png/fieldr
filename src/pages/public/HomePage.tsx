@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { HomeBackdrop } from '../../components/home/HomeBackdrop'
 import { HeroWord } from '../../components/home/HeroWord'
+import { HeroArc } from '../../components/home/HeroArc'
 import { HeroBalls } from '../../components/home/HeroBalls'
 import { TickerStrip } from '../../components/home/TickerStrip'
 import { SportCardsGrid } from '../../components/home/SportCardsGrid'
@@ -556,6 +557,9 @@ export const HomePage: React.FC = () => {
       {/* Muted inline vector sports backdrop */}
       <HomeBackdrop />
 
+      {/* Desktop: the stadium arc is a fixed, viewport-centred backdrop that stays put while scrolling */}
+      {isDesktop && <HeroArc fixed />}
+
       {/* Scroll-aware sticky Header */}
       <HeaderBar onOpenMenu={handleOpenMenu} />
 
@@ -591,7 +595,7 @@ export const HomePage: React.FC = () => {
             <div className="hero-mobile-center hero-desktop-split relative flex-1 sm:flex-initial flex flex-col items-center justify-center sm:py-10 lg:py-12 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)] lg:items-center lg:gap-10">
               {/* `contents` keeps the mobile/tablet layout untouched; on desktop this is the left-aligned column */}
               <div className="hero-desktop-left contents lg:flex lg:flex-col lg:items-start lg:min-w-0">
-                <HeroWord word={HERO_WORD} playIntro={playHeroIntro} />
+                <HeroWord word={HERO_WORD} playIntro={playHeroIntro} hideArc={isDesktop} />
                 <HeroBalls playerCounts={playerCounts} countsLoaded={hasLoadedCounts} />
               </div>
 
