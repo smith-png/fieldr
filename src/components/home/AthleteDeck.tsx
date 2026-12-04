@@ -5,7 +5,7 @@ import { getPublicPlayersBySeason } from '../../lib/data/players'
 import type { PublicPlayer } from '../../types'
 import { AthleteCard, AthleteCardBack, AthleteDeckSkeleton } from './AthleteCard'
 import {
-  CLOSED_STACK_EDGES,
+  CLOSED_STACK_ALL_EDGES,
   getDeckSessionState,
   getFanPose,
   getNormalizedCode,
@@ -45,6 +45,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
   const [dismissDir, setDismissDir] = useState<number>(0)
   const [isShuffling, setIsShuffling] = useState<boolean>(false)
   const [dealNonce, setDealNonce] = useState<number>(0)
+  // Horizontal distance from the closed deck (left column on wide screens) to the centred fan
+  const [dealOffsetX, setDealOffsetX] = useState<number>(0)
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   )
@@ -55,6 +57,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
   )
 
   const sectionRef = useRef<HTMLElement>(null)
+  const closedRowRef = useRef<HTMLDivElement>(null)
   const cardButtonRefs = useRef<Array<HTMLButtonElement | null>>([])
   const wasDraggedRef = useRef<boolean>(false)
   const dismissTimerRef = useRef<number | null>(null)
@@ -178,6 +181,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
 
   const safeActiveIndex = players.length > 0 ? activeIndex % players.length : 0
 
+  const getClosedOffsetX = useCallback(() => {
+    const row = closedRowRef.current
+    return viewportWidth >= 768 && row ? -row.clientWidth / 4 : 0
+  }, [viewportWidth])
+
   const handleDrawDeck = useCallback(() => {
     if (deckPhase !== 'closed' || players.length === 0) return
 
@@ -189,6 +197,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
       return
     }
 
+    setDealOffsetX(getClosedOffsetX())
     setDeckPhase('dealing')
     const steps = isPhone ? Math.min(players.length, 3) : players.length
     const finishMs = 560 + Math.max(steps - 1, 0) * 130
@@ -198,7 +207,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
       setDeckPhase('open')
       setSheenCounter((c) => c + 1)
     }, finishMs)
-  }, [deckPhase, players.length, reducedMotion, isPhone])
+  }, [deckPhase, players.length, reducedMotion, isPhone, getClosedOffsetX])
 
   const handleShuffle = useCallback(async () => {
     const targetSeasonId = activeSeasonId ?? getDeckSessionState().seasonId
@@ -243,6 +252,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
         return
       }
 
+      setDealOffsetX(deckPhase === 'closed' ? getClosedOffsetX() : 0)
       setDeckPhase('dealing')
       const steps = isPhone ? Math.min(nextHand.length, 3) : nextHand.length
       const finishMs = 560 + Math.max(steps - 1, 0) * 130
@@ -257,7 +267,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
       isShufflingRef.current = false
       if (isMountedRef.current) setIsShuffling(false)
     }
-  }, [deckPhase, activeSeasonId, players, mobileDragX, reducedMotion, isPhone])
+  }, [deckPhase, activeSeasonId, players, mobileDragX, reducedMotion, isPhone, getClosedOffsetX])
 
   const handleDeckPointerDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
     deckPressStartRef.current = { x: e.clientX, y: e.clientY }
@@ -393,6 +403,10 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
   const canBrowse = isOpenPhase && players.length > 1
   const breatheActive = !reducedMotion && isInView && !isDragging && (deckPhase === 'closed' || isOpenPhase)
   const minRelOffset = players.length > 1 ? -Math.floor((players.length - 1) / 2) : 0
+  const sportList = Array.from(new Set(players.map((p) => p.sport).filter(Boolean)))
+  const deckCountLabel = `${players.length} ${players.length === 1 ? 'athlete' : 'athletes'}${
+    sportList.length > 0 ? ` · ${sportList.length} ${sportList.length === 1 ? 'sport' : 'sports'}` : ''
+  }`
 
   return (
     <section
@@ -440,7 +454,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
       ) : (
         <div role="region" aria-label="Featured athletes" onKeyDown={handleRegionKeyDown}>
           {deckPhase === 'closed' ? (
-            <div className="relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center touch-pan-y">
+            <div
+              ref={closedRowRef}
+              className="relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y"
+            >
+              <div className="flex items-center justify-center">
               <div className={breatheActive ? 'athlete-card-breathe' : 'athlete-card-breathe athlete-card-breathe-paused'}>
                 <button
                   type="button"
@@ -453,14 +471,14 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                   className="group relative block w-[236px] sm:w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7] rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg"
                 >
                   {/* Always 3 decorative stacked edges behind the top card (independent of player count) */}
-                  {CLOSED_STACK_EDGES.slice()
+                  {CLOSED_STACK_ALL_EDGES.slice()
                     .reverse()
                     .map((edge, idx) => (
                       <div
                         key={idx}
                         aria-hidden="true"
                         style={{
-                          transform: `translate3d(${edge.x}px, ${edge.y}px, 0)`,
+                          transform: `translate3d(${edge.x}px, ${edge.y}px, 0) rotate(${edge.rotate ?? 0}deg)`,
                           opacity: edge.opacity
                         }}
                         className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
@@ -472,6 +490,40 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                     label="Tap to draw"
                     className="relative w-full h-full shadow-xl"
                   />
+                </button>
+              </div>
+              </div>
+
+              {/* Wide screens: short intro beside the deck (hidden on smaller screens) */}
+              <div className="hidden md:flex flex-col items-start gap-4 pl-6 lg:pl-12">
+                <span className="font-dot text-xs uppercase tracking-[0.18em] text-accent-bright">
+                  {deckCountLabel}
+                </span>
+                <h3 className="font-syne font-extrabold text-2xl lg:text-3xl text-text tracking-tight leading-tight">
+                  This season’s featured players
+                </h3>
+                <p className="text-muted font-light leading-relaxed max-w-[34ch]">
+                  Tap the deck to draw. Then swipe, use the arrows or your keyboard to browse.
+                </p>
+                {sportList.length > 0 && (
+                  <ul className="flex flex-wrap gap-2" aria-label="Sports in this hand">
+                    {sportList.map((sport) => (
+                      <li
+                        key={sport}
+                        className="text-xs px-3 py-1 rounded-full border border-border bg-surface text-muted"
+                      >
+                        {sport}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDrawDeck}
+                  className="athlete-draw-cta relative min-h-[48px] px-6 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+                >
+                  Draw a card
+                  <ArrowRight size={16} weight="bold" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -518,13 +570,13 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                   className="pointer-events-none absolute w-[236px] aspect-[5/7]"
                   style={{ zIndex: 0 }}
                 >
-                  {CLOSED_STACK_EDGES.slice()
+                  {CLOSED_STACK_ALL_EDGES.slice()
                     .reverse()
                     .map((edge, idx) => (
                       <motion.div
                         key={idx}
-                        initial={{ x: edge.x, y: edge.y, opacity: edge.opacity }}
-                        animate={{ x: edge.x, y: edge.y, opacity: 0 }}
+                        initial={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: edge.opacity }}
+                        animate={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: 0 }}
                         transition={{ duration: 0.28, ease: 'easeOut' }}
                         className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
                       />
@@ -609,15 +661,15 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7]"
-                  style={{ zIndex: 0 }}
+                  style={{ zIndex: 0, transform: `translateX(${dealOffsetX}px)` }}
                 >
-                  {CLOSED_STACK_EDGES.slice()
+                  {CLOSED_STACK_ALL_EDGES.slice()
                     .reverse()
                     .map((edge, idx) => (
                       <motion.div
                         key={idx}
-                        initial={{ x: edge.x, y: edge.y, opacity: edge.opacity }}
-                        animate={{ x: edge.x, y: edge.y, opacity: 0 }}
+                        initial={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: edge.opacity }}
+                        animate={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: 0 }}
                         transition={{ duration: 0.28, ease: 'easeOut' }}
                         className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
                       />
@@ -635,7 +687,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
                 return (
                   <motion.div
                     key={`${dealNonce}-${player.id}`}
-                    initial={isDealingPhase ? startPose : false}
+                    initial={isDealingPhase ? { ...startPose, x: startPose.x + dealOffsetX } : false}
                     animate={{ x: pose.x, y: pose.y, rotate: pose.rotate, scale: pose.scale, opacity: pose.opacity }}
                     transition={{
                       type: 'spring',
@@ -678,6 +730,16 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({ activeSeasonId, season
 
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
           <div className="mt-5 h-11 flex items-center justify-center gap-4">
+            {deckPhase === 'closed' && (
+              <button
+                type="button"
+                onClick={handleDrawDeck}
+                className="md:hidden min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              >
+                Draw a card
+                <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
+              </button>
+            )}
             {canBrowse && (
               <>
                 <button

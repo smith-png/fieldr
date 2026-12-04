@@ -14,15 +14,24 @@ export interface StackEdgePose {
   x: number
   y: number
   opacity: number
+  rotate?: number
 }
 
 export const MAX_HAND_SIZE = 5
 
-// Closed deck decorative stack edges behind the top card (nearest to deepest, ~3px right and 4px down per layer)
+// Closed deck decorative stack edges behind the top card (nearest to deepest).
+// Slightly rotated, with small sideways offsets, so the pile reads as a real deck without spreading out.
 export const CLOSED_STACK_EDGES: readonly StackEdgePose[] = [
-  { x: 3, y: 4, opacity: 0.88 },
-  { x: 6, y: 8, opacity: 0.72 },
-  { x: 9, y: 12, opacity: 0.54 }
+  { x: -8, y: 4, rotate: -2.5, opacity: 0.9 },
+  { x: 8, y: 8, rotate: 2.5, opacity: 0.8 },
+  { x: -4, y: 12, rotate: -1.2, opacity: 0.64 }
+]
+
+// Two extra, deeper layers used only for the closed-deck visual and its fade-out (never for deal start poses)
+export const CLOSED_STACK_ALL_EDGES: readonly StackEdgePose[] = [
+  ...CLOSED_STACK_EDGES,
+  { x: 5, y: 16, rotate: 1.2, opacity: 0.5 },
+  { x: 0, y: 20, rotate: 0, opacity: 0.38 }
 ]
 
 // Module-level session memory: resets on browser refresh, never reshuffles on in-app navigation
@@ -128,7 +137,7 @@ export function getRelativeFanOffset(index: number, activeIndex: number, count: 
 export function getStackStartPose(idx: number): { x: number; y: number; rotate: number; scale: number; opacity: number } {
   if (idx === 0) return { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 }
   const edge = CLOSED_STACK_EDGES[Math.min(idx - 1, CLOSED_STACK_EDGES.length - 1)]
-  return { x: edge.x, y: edge.y, rotate: 0, scale: 1, opacity: 1 }
+  return { x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, scale: 1, opacity: 1 }
 }
 
 export function getFanPose(rel: number, spacing: number): CardPose {

@@ -1167,4 +1167,30 @@ button, input, select, textarea {
   }
 }
 
+/* Draw button on the home deck: soft pulsing ring to show it is tappable */
+.athlete-draw-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--accent-bright);
+  pointer-events: none;
+  animation: athleteDrawRing 2.8s ease-out infinite;
+}
 
+@keyframes athleteDrawRing {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .athlete-draw-cta::after {
+    display: none;
+  }
+}
