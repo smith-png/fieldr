@@ -574,8 +574,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               key={`phone-${dealNonce}`}
               className={`relative h-[388px] flex items-center overflow-hidden touch-pan-y ${
                 variant === 'hero'
-                  ? 'justify-end pr-[88px] -mx-[72px] deck-fade-edge-hero'
-                  : 'justify-center deck-fade-edge'
+                  ? 'justify-end pr-[88px] -ml-[40px] -mr-[72px]'
+                  : 'justify-center'
               }`}
             >
               {isDealingPhase && (
@@ -659,6 +659,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   </motion.div>
                 )
               })}
+              <span aria-hidden="true" className={`deck-blur-l${variant === 'hero' ? ' deck-blur-hero' : ''}`} />
+              <span aria-hidden="true" className={`deck-blur-r${variant === 'hero' ? ' deck-blur-hero' : ''}`} />
             </div>
           ) : (
             <motion.div
@@ -841,7 +843,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       <div
         ref={sectionRef as React.RefObject<HTMLDivElement>}
         id="athlete-deck-hero"
-        className="w-full max-w-[420px]"
+        className="w-full max-w-[340px]"
       >
         {bodyNode}
       </div>

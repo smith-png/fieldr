@@ -195,8 +195,8 @@ button, input, select, textarea {
   margin: 0;
   padding-block: 0.08em;
   font-family: 'Syne', sans-serif;
-  font-weight: 700;
-  font-size: clamp(3.9rem, 20vw, 12rem);
+  font-weight: 800;
+  font-size: clamp(3.9rem, 16.5vw, 13.5rem);
   line-height: 0.86;
   letter-spacing: -0.05em;
   font-kerning: none;
@@ -269,7 +269,7 @@ button, input, select, textarea {
   }
 
   .hero-word {
-    font-size: var(--hero-mobile-fs, clamp(2.5rem, calc((100vw - 48px) / 4.2), 6.5rem));
+    font-size: var(--hero-mobile-fs, clamp(2.5rem, calc((100vw - 48px) / 6.15), 5.4rem));
   }
 
   .hero-arc-wrap {
@@ -1148,15 +1148,44 @@ button, input, select, textarea {
   }
 }
 
-/* Swiped cards dissolve at the clipped edges instead of being cut off */
-.deck-fade-edge {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 14%, #000 86%, transparent 100%);
+/* Swiped cards blur away at the clipped edges (two blur strengths per side, strongest at the very edge) */
+.deck-blur-l,
+.deck-blur-r {
+  --edge: 64px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 50;
+  pointer-events: none;
+  width: var(--edge);
 }
-.deck-fade-edge-hero {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 88px, #000 calc(100% - 72px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 88px, #000 calc(100% - 72px), transparent 100%);
+.deck-blur-l { left: 0; --dir: 90deg; }
+.deck-blur-r { right: 0; --dir: 270deg; }
+.deck-blur-l::before,
+.deck-blur-l::after,
+.deck-blur-r::before,
+.deck-blur-r::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  -webkit-mask-image: linear-gradient(var(--dir), #000 0, transparent 100%);
+  mask-image: linear-gradient(var(--dir), #000 0, transparent 100%);
 }
+.deck-blur-l::before, .deck-blur-r::before {
+  width: 100%;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.deck-blur-l::after, .deck-blur-r::after {
+  width: 50%;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.deck-blur-l::before, .deck-blur-l::after { left: 0; }
+.deck-blur-r::before, .deck-blur-r::after { right: 0; }
+.deck-blur-hero.deck-blur-l { --edge: 96px; }
+.deck-blur-hero.deck-blur-r { --edge: 72px; }
 
 .athlete-card-breathe {
   animation: athleteCardBreathe 4.4s ease-in-out var(--breathe-delay, 0s) infinite;
@@ -1214,8 +1243,8 @@ button, input, select, textarea {
   }
 
   .hero-desktop-split .hero-word {
-    font-size: clamp(3.5rem, 9.5vw, 10.5rem);
-    font-size: clamp(2.75rem, 22cqw, 10.5rem);
+    font-size: clamp(3.5rem, 9vw, 9.5rem);
+    font-size: clamp(2.75rem, 16.5cqw, 9.5rem);
   }
 
   .hero-desktop-split .hero-arc-wrap {
