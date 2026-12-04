@@ -637,7 +637,7 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleScrollToRosters}
-                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-transparent text-muted hover:text-text border border-border font-sans font-medium text-sm hover:bg-surface-2 active:scale-[0.985] transition-[color,background-color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap"
+                  className="h-[52px] sm:h-auto sm:min-h-[44px] px-6 sm:py-2.5 rounded-full bg-btn-bg text-btn-fg font-sans font-semibold text-sm hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap"
                 >
                   <span>Rosters</span>
                   <ArrowDown size={15} weight="bold" />
