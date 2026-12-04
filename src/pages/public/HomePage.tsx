@@ -61,7 +61,7 @@ const AthleteDeckPlaceholder: React.FC = () => (
 
 // Reserves the exact space of the desktop hero deck (stack + control row) so nothing shifts on load
 const AthleteDeckHeroPlaceholder: React.FC = () => (
-  <div aria-hidden="true" className="w-full max-w-[420px] mx-auto">
+  <div aria-hidden="true" className="w-full max-w-[420px]">
     <div className="h-[388px]" />
     <div className="mt-5 h-11" />
   </div>
@@ -601,7 +601,7 @@ export const HomePage: React.FC = () => {
                 <ErrorBoundary name="AthleteDeckHero" fallback={null}>
                   <div
                     ref={athleteDeckTriggerRef}
-                    className="relative z-10 flex flex-col items-center justify-center min-w-0"
+                    className="relative z-10 flex flex-col items-end justify-center min-w-0"
                   >
                     {shouldMountAthleteDeck ? (
                       <Suspense fallback={<AthleteDeckHeroPlaceholder />}>

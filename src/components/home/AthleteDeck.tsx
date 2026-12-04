@@ -824,7 +824,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       <div
         ref={sectionRef as React.RefObject<HTMLDivElement>}
         id="athlete-deck-hero"
-        className="w-full max-w-[420px] mx-auto"
+        className="w-full max-w-[420px]"
       >
         {bodyNode}
       </div>
