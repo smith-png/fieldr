@@ -79,9 +79,28 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
     onSelect,
     onCloseDetails
   }) => {
-    const photoSrc = player.photo_url || player.photo_thumb_url || ''
-    const [failedSrc, setFailedSrc] = useState<string | null>(null)
-    const showPhoto = Boolean(photoSrc) && failedSrc !== photoSrc
+    const thumbSrc = player.photo_thumb_url || ''
+    const fullSrc = player.photo_url || ''
+    const [failedThumbSrc, setFailedThumbSrc] = useState<string | null>(null)
+    const [failedFullSrc, setFailedFullSrc] = useState<string | null>(null)
+    const useThumb = Boolean(thumbSrc) && failedThumbSrc !== thumbSrc
+    const photoSrc = useThumb
+      ? thumbSrc
+      : fullSrc && failedFullSrc !== fullSrc
+        ? fullSrc
+        : ''
+    const showPhoto = Boolean(photoSrc)
+
+    const handlePhotoError = () => {
+      if (useThumb) {
+        setFailedThumbSrc(thumbSrc)
+        if (fullSrc === thumbSrc) {
+          setFailedFullSrc(fullSrc)
+        }
+      } else if (fullSrc) {
+        setFailedFullSrc(fullSrc)
+      }
+    }
 
     const formattedCode = formatAthleteCode(player.athlete_code ?? player.player_code)
     const profileHref = `/players/${player.athlete_code || formattedCode}`
@@ -193,7 +212,7 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      onError={() => setFailedSrc(photoSrc)}
+                      onError={handlePhotoError}
                       className="relative z-[1] w-full h-full object-cover object-top"
                     />
                   ) : (
