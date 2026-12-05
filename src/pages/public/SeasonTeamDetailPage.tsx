@@ -64,6 +64,29 @@ function getTeamCacheKey(seasonId?: string, teamId?: string): string {
 // Shape returned by the owner_team_overview RPC varies by field name, so it is read defensively.
 type OwnerOverviewRow = Record<string, unknown>
 
+interface OwnerOverviewFetchResult {
+  ok: boolean
+  signature: string | null
+  matched: OwnerOverviewRow | null
+  reqId: number
+  saleTimesOk: boolean
+}
+
+function buildOwnerOverviewSignature(row: OwnerOverviewRow): string {
+  const serialize = (value: unknown): string => {
+    if (value === null || value === undefined) return String(value)
+    if (typeof value !== 'object') return JSON.stringify(value)
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => serialize(item)).join(',')}]`
+    }
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${serialize(v)}`).join(',')}}`
+  }
+  return serialize(row)
+}
+
 const OWNER_PANEL_REFRESH_MS = 20_000
 
 function getCachedTeamDetail(
@@ -138,6 +161,9 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const isMountedRef = useRef(true)
   const overviewReqIdRef = useRef(0)
   const detailReqIdRef = useRef(0)
+  const lastSyncedOverviewSigRef = useRef<string | null>(null)
+  const initialOverviewSigRef = useRef<string | null>(null)
+  const loadedDetailKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -146,14 +172,57 @@ export const SeasonTeamDetailPage: React.FC = () => {
     }
   }, [])
 
-  const fetchOwnerOverview = async (options?: { silent?: boolean }) => {
+  const fetchOwnerSaleTimes = async (
+    matched: OwnerOverviewRow,
+    reqId: number
+  ): Promise<boolean> => {
+    // The overview has no sale times, so read them from the public results view
+    const soldTeamName = typeof matched.name === 'string' ? matched.name : null
+    if (!id || !soldTeamName || !supabase) return true
+    try {
+      const { data: saleRows, error: saleErr } = await supabase
+        .from('public_results')
+        .select('athlete_code, sold_at')
+        .eq('season_id', id)
+        .eq('team_name', soldTeamName)
+        .eq('status', 'sold')
+      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return false
+      if (saleErr || !Array.isArray(saleRows)) {
+        if (saleErr) {
+          logError('Failed to load owner sale times:', saleErr)
+        }
+        return false
+      }
+      const map: Record<string, string> = {}
+      for (const row of saleRows as Array<{
+        athlete_code: number | null
+        sold_at: string | null
+      }>) {
+        if (row.athlete_code !== null && row.athlete_code !== undefined && row.sold_at) {
+          map[formatAthleteCode(row.athlete_code)] = row.sold_at
+        }
+      }
+      setOwnerSoldAtByCode(map)
+      return true
+    } catch (saleCatch) {
+      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return false
+      logError('Failed to load owner sale times:', saleCatch)
+      return false
+    }
+  }
+
+  const fetchOwnerOverview = async (options?: {
+    silent?: boolean
+    skipSaleTimes?: boolean
+  }): Promise<OwnerOverviewFetchResult> => {
     const silent = options?.silent === true
+    const skipSaleTimes = options?.skipSaleTimes === true
     const reqId = ++overviewReqIdRef.current
     if (!user || user.role !== 'owner' || !teamId || !supabase) {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      return
+      return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
     }
     try {
       if (!silent) {
@@ -161,62 +230,58 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setOwnerOverviewError(null)
       }
       const overviewRes = await supabase.rpc('owner_team_overview')
-      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
+      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) {
+        return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
+      }
 
       const { data, error } = overviewRes
       if (error) {
         logError('owner_team_overview error:', error)
         // Background refresh: keep showing the last good data instead of an error
-        if (silent) return
+        if (silent) {
+          return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
+        }
         setOwnerOverview(null)
         setOverviewUpdatedAt(null)
         setOwnerOverviewError(error.message || 'Could not load owner overview.')
-        return
+        return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
       }
       const items = Array.isArray(data) ? data : data ? [data] : []
-      const matched = items.find(
-        (item) => item && String(item.team_id || item.id) === String(teamId)
-      )
+      const matched =
+        items.find(
+          (item) => item && String(item.team_id || item.id) === String(teamId)
+        ) || null
       if (!silent || matched) {
-        setOwnerOverview(matched || null)
+        setOwnerOverview(matched)
         setOwnerOverviewError(null)
         setOverviewUpdatedAt(matched ? new Date() : null)
       }
-
-      // The overview has no sale times, so read them from the public results view
-      const soldTeamName = typeof matched?.name === 'string' ? matched.name : null
-      if (matched && id && soldTeamName) {
-        try {
-          const { data: saleRows, error: saleErr } = await supabase
-            .from('public_results')
-            .select('athlete_code, sold_at')
-            .eq('season_id', id)
-            .eq('team_name', soldTeamName)
-            .eq('status', 'sold')
-          if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
-          if (!saleErr && Array.isArray(saleRows)) {
-            const map: Record<string, string> = {}
-            for (const row of saleRows as Array<{ athlete_code: number | null; sold_at: string | null }>) {
-              if (row.athlete_code !== null && row.athlete_code !== undefined && row.sold_at) {
-                map[formatAthleteCode(row.athlete_code)] = row.sold_at
-              }
-            }
-            setOwnerSoldAtByCode(map)
-          }
-        } catch (saleCatch) {
-          logError('Failed to load owner sale times:', saleCatch)
-        }
+      if (!matched) {
+        return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
       }
+
+      const signature = buildOwnerOverviewSignature(matched)
+      if (skipSaleTimes) {
+        return { ok: true, signature, matched, reqId, saleTimesOk: false }
+      }
+
+      const saleTimesOk = await fetchOwnerSaleTimes(matched, reqId)
+      return { ok: true, signature, matched, reqId, saleTimesOk }
     } catch (err) {
-      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) return
+      if (!isMountedRef.current || reqId !== overviewReqIdRef.current) {
+        return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
+      }
       logError('Failed to load owner overview:', err)
       // Background refresh: keep showing the last good data instead of an error
-      if (silent) return
+      if (silent) {
+        return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
+      }
       setOwnerOverview(null)
       setOverviewUpdatedAt(null)
       setOwnerOverviewError(
         err instanceof Error ? err.message : 'Could not load owner overview.'
       )
+      return { ok: false, signature: null, matched: null, reqId, saleTimesOk: false }
     } finally {
       if (isMountedRef.current && reqId === overviewReqIdRef.current) {
         setIsLoadingOverview(false)
@@ -225,12 +290,31 @@ export const SeasonTeamDetailPage: React.FC = () => {
   }
 
   useEffect(() => {
+    overviewReqIdRef.current += 1
+    lastSyncedOverviewSigRef.current = null
+    initialOverviewSigRef.current = null
     if (isAuthLoading) return
     if (user?.role === 'owner' && teamId) {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      void fetchOwnerOverview()
+      void fetchOwnerOverview().then((overview) => {
+        if (
+          overview.ok &&
+          overview.saleTimesOk &&
+          overview.signature &&
+          isMountedRef.current &&
+          overview.reqId === overviewReqIdRef.current
+        ) {
+          initialOverviewSigRef.current = overview.signature
+          if (
+            lastSyncedOverviewSigRef.current === null &&
+            loadedDetailKeyRef.current === getTeamCacheKey(id, teamId)
+          ) {
+            lastSyncedOverviewSigRef.current = overview.signature
+          }
+        }
+      })
     } else {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
@@ -239,8 +323,8 @@ export const SeasonTeamDetailPage: React.FC = () => {
     }
   }, [isAuthLoading, user?.role, user?.id, id, teamId])
 
-  const loadData = async (options?: { force?: boolean }) => {
-    if (!id || !teamId) return
+  const loadData = async (options?: { force?: boolean }): Promise<boolean> => {
+    if (!id || !teamId) return false
     const reqId = ++detailReqIdRef.current
     const key = getTeamCacheKey(id, teamId)
     const queryKey = `public:teamDetail:${key}`
@@ -254,7 +338,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
       setSportRoles(cached.sportRoles)
       setIsLoading(false)
       if (isQueryFresh(queryKey) && !shouldRevalidateQuery(queryKey)) {
-        return
+        return true
       }
     } else if (!cached) {
       setIsLoading(true)
@@ -271,7 +355,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         getPublicPlayersBySeason(id),
         getSports()
       ])
-      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return
+      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
 
       const prevActive = publicCache.activeSeason.value
       const activeChanged =
@@ -299,7 +383,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         publicCache.seasonTeamDetails.set(key, notFoundEntry)
         setCachedQuery(queryKey, notFoundEntry)
         setTeam(null)
-        return
+        return true
       }
 
       const teamSportLower = (foundTeam.sport || '').toLowerCase()
@@ -316,7 +400,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
           : foundTeam.sport
             ? await getRolesForSport(foundTeam.sport)
             : []
-      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return
+      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
 
       const nextEntry: SeasonTeamDetailCacheEntry = {
         season: s,
@@ -337,8 +421,18 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setTeamPlayers(nextEntry.teamPlayers)
         setSportRoles(roles)
       }
+
+      loadedDetailKeyRef.current = key
+      if (
+        !options?.force &&
+        lastSyncedOverviewSigRef.current === null &&
+        initialOverviewSigRef.current !== null
+      ) {
+        lastSyncedOverviewSigRef.current = initialOverviewSigRef.current
+      }
+      return true
     } catch (err) {
-      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return
+      if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
       logError(
         'Failed to load season team detail data:',
         err instanceof Error ? err.message : err,
@@ -347,6 +441,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
       if (!cached) {
         setHasError(true)
       }
+      return false
     } finally {
       if (isMountedRef.current && reqId === detailReqIdRef.current) {
         setIsLoading(false)
@@ -369,39 +464,97 @@ export const SeasonTeamDetailPage: React.FC = () => {
   }, [allPlayers])
 
   useEffect(() => {
+    loadedDetailKeyRef.current = null
     void loadData()
   }, [id, teamId])
 
-  // Owner Panel auto-refresh: keeps purse and roster current while the tab is open
-  const ownerPanelRefreshRef = useRef<() => Promise<void>>(async () => {})
-  ownerPanelRefreshRef.current = async () => {
-    await Promise.all([fetchOwnerOverview({ silent: true }), loadData({ force: true })])
+  const handleManualOwnerRefresh = async () => {
+    const [rosterOk, overview] = await Promise.all([
+      loadData({ force: true }),
+      fetchOwnerOverview()
+    ])
+    if (
+      overview.ok &&
+      overview.saleTimesOk &&
+      overview.signature &&
+      rosterOk &&
+      isMountedRef.current &&
+      overview.reqId === overviewReqIdRef.current
+    ) {
+      lastSyncedOverviewSigRef.current = overview.signature
+    }
   }
+
+  // Owner Panel auto-refresh: keeps purse and roster current while the tab is open
+  const ownerIntervalRefreshRef = useRef<() => Promise<void>>(async () => {})
+  ownerIntervalRefreshRef.current = async () => {
+    const overview = await fetchOwnerOverview({ silent: true, skipSaleTimes: true })
+    if (!overview.ok || !overview.matched || !overview.signature) return
+    if (overview.signature === lastSyncedOverviewSigRef.current) return
+
+    const [saleTimesOk, rosterOk] = await Promise.all([
+      fetchOwnerSaleTimes(overview.matched, overview.reqId),
+      loadData({ force: true })
+    ])
+    if (
+      saleTimesOk &&
+      rosterOk &&
+      isMountedRef.current &&
+      overview.reqId === overviewReqIdRef.current
+    ) {
+      lastSyncedOverviewSigRef.current = overview.signature
+    }
+  }
+
+  const ownerFullRefreshRef = useRef<() => Promise<void>>(async () => {})
+  ownerFullRefreshRef.current = async () => {
+    const [overview, rosterOk] = await Promise.all([
+      fetchOwnerOverview({ silent: true }),
+      loadData({ force: true })
+    ])
+    if (
+      overview.ok &&
+      overview.saleTimesOk &&
+      overview.signature &&
+      rosterOk &&
+      isMountedRef.current &&
+      overview.reqId === overviewReqIdRef.current
+    ) {
+      lastSyncedOverviewSigRef.current = overview.signature
+    }
+  }
+
   const isOwnerAutoRefreshingRef = useRef(false)
 
   useEffect(() => {
     if (isAuthLoading || user?.role !== 'owner' || !teamId || !id) return
 
-    const runRefresh = () => {
+    const runRefresh = (mode: 'interval' | 'full') => {
       if (document.visibilityState !== 'visible') return
       if (isOwnerAutoRefreshingRef.current) return
       isOwnerAutoRefreshingRef.current = true
-      void ownerPanelRefreshRef
-        .current()
+      const task =
+        mode === 'full'
+          ? ownerFullRefreshRef.current()
+          : ownerIntervalRefreshRef.current()
+      void task
         .catch(() => {})
         .finally(() => {
           isOwnerAutoRefreshingRef.current = false
         })
     }
 
-    const intervalId = window.setInterval(runRefresh, OWNER_PANEL_REFRESH_MS)
-    document.addEventListener('visibilitychange', runRefresh)
-    window.addEventListener('online', runRefresh)
+    const runIntervalRefresh = () => runRefresh('interval')
+    const runFullRefresh = () => runRefresh('full')
+
+    const intervalId = window.setInterval(runIntervalRefresh, OWNER_PANEL_REFRESH_MS)
+    document.addEventListener('visibilitychange', runFullRefresh)
+    window.addEventListener('online', runFullRefresh)
 
     return () => {
       window.clearInterval(intervalId)
-      document.removeEventListener('visibilitychange', runRefresh)
-      window.removeEventListener('online', runRefresh)
+      document.removeEventListener('visibilitychange', runFullRefresh)
+      window.removeEventListener('online', runFullRefresh)
     }
   }, [isAuthLoading, user?.role, user?.id, id, teamId])
 
@@ -941,10 +1094,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          void loadData({ force: true })
-                          void fetchOwnerOverview()
-                        }}
+                        onClick={() => void handleManualOwnerRefresh()}
                         disabled={isLoadingOverview}
                         className={`${PUBLIC_BTN_SECONDARY} px-3.5 py-2 text-xs disabled:opacity-50`}
                       >
