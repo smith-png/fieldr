@@ -14,6 +14,7 @@ import {
   WarningCircle,
   X
 } from '@phosphor-icons/react'
+import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import { useToast } from '../../lib/ToastContext'
 import {
   CONFLICT_TOAST_MESSAGE,
@@ -1323,37 +1324,40 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
           System Setup
         </h1>
 
-        <div className="w-full lg:w-auto overflow-x-auto pb-1 -mb-1">
-          <div
-            role="tablist"
-            aria-label="System Setup sections"
-            className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max"
-          >
-            {SETUP_TABS.map((tab, index) => {
-              const isSelected = activeTab === tab.value
-              return (
-                <button
-                  key={tab.value}
-                  ref={(el) => {
-                    tabButtonRefs.current[index] = el
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  tabIndex={isSelected ? 0 : -1}
-                  onClick={() => setActiveTab(tab.value)}
-                  onKeyDown={(e) => handleTabKeyDown(e, index)}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-full text-sm font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
-                    isSelected
-                      ? 'bg-btn-bg text-btn-fg font-medium'
-                      : 'text-muted hover:text-text font-normal'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              )
-            })}
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto lg:justify-end min-w-0">
+          <div className="max-w-full overflow-x-auto pb-1 -mb-1">
+            <div
+              role="tablist"
+              aria-label="System Setup sections"
+              className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max"
+            >
+              {SETUP_TABS.map((tab, index) => {
+                const isSelected = activeTab === tab.value
+                return (
+                  <button
+                    key={tab.value}
+                    ref={(el) => {
+                      tabButtonRefs.current[index] = el
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => setActiveTab(tab.value)}
+                    onKeyDown={(e) => handleTabKeyDown(e, index)}
+                    className={`min-h-[38px] px-4 py-1.5 rounded-full text-sm font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                      isSelected
+                        ? 'bg-btn-bg text-btn-fg font-medium'
+                        : 'text-muted hover:text-text font-normal'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
+          <AdminConfettiButton />
         </div>
       </header>
 

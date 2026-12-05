@@ -21,6 +21,7 @@ import {
   X,
   XCircle
 } from '@phosphor-icons/react'
+import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import type {
   AuctionBid,
   AuctionSale,
@@ -986,51 +987,54 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
             </span>
           </div>
 
-          {/* Sport Tabs Segmented Control */}
-          <div className="w-fit max-w-full overflow-x-auto thin-scrollbar rounded-full bg-surface-2 border border-border">
-            <div
-              role="tablist"
-              aria-label="Select Auction Sport"
-              className="flex flex-nowrap items-center gap-1 p-1 w-max"
-            >
-              {sports.map((sport) => {
-                const isSelected =
-                  sport.name.toLowerCase() === selectedSportName.toLowerCase() ||
-                  sport.id.toLowerCase() === selectedSportName.toLowerCase()
-                const availableCount = players.filter(
-                  (p) =>
-                    (p.sport.toLowerCase() === sport.name.toLowerCase() ||
-                      p.sport.toLowerCase() === sport.id.toLowerCase()) &&
-                    (p.status === 'available' || p.status === 'unsold')
-                ).length
+          <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+            {/* Sport Tabs Segmented Control */}
+            <div className="w-fit max-w-full overflow-x-auto thin-scrollbar rounded-full bg-surface-2 border border-border">
+              <div
+                role="tablist"
+                aria-label="Select Auction Sport"
+                className="flex flex-nowrap items-center gap-1 p-1 w-max"
+              >
+                {sports.map((sport) => {
+                  const isSelected =
+                    sport.name.toLowerCase() === selectedSportName.toLowerCase() ||
+                    sport.id.toLowerCase() === selectedSportName.toLowerCase()
+                  const availableCount = players.filter(
+                    (p) =>
+                      (p.sport.toLowerCase() === sport.name.toLowerCase() ||
+                        p.sport.toLowerCase() === sport.id.toLowerCase()) &&
+                      (p.status === 'available' || p.status === 'unsold')
+                  ).length
 
-                return (
-                  <button
-                    key={sport.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setSelectedSportName(sport.name)}
-                    className={`h-9 px-3.5 rounded-full text-sm font-sans leading-none shrink-0 whitespace-nowrap transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 inline-flex items-center justify-center gap-2 cursor-pointer ${
-                      isSelected
-                        ? 'bg-btn-bg text-btn-fg font-medium'
-                        : 'text-muted hover:text-text font-normal'
-                    }`}
-                  >
-                    <span>{sport.name}</span>
-                    <span
-                      className={`inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full border text-xs font-mono tabular-nums leading-none ${
+                  return (
+                    <button
+                      key={sport.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => setSelectedSportName(sport.name)}
+                      className={`h-9 px-3.5 rounded-full text-sm font-sans leading-none shrink-0 whitespace-nowrap transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 inline-flex items-center justify-center gap-2 cursor-pointer ${
                         isSelected
-                          ? 'bg-surface/20 border-transparent text-btn-fg'
-                          : 'bg-surface border-border text-muted'
+                          ? 'bg-btn-bg text-btn-fg font-medium'
+                          : 'text-muted hover:text-text font-normal'
                       }`}
                     >
-                      {availableCount}
-                    </span>
-                  </button>
-                )
-              })}
+                      <span>{sport.name}</span>
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full border text-xs font-mono tabular-nums leading-none ${
+                          isSelected
+                            ? 'bg-surface/20 border-transparent text-btn-fg'
+                            : 'bg-surface border-border text-muted'
+                        }`}
+                      >
+                        {availableCount}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
+            <AdminConfettiButton />
           </div>
         </header>
 

@@ -27,6 +27,7 @@ import {
 import { useToast } from '../../lib/ToastContext'
 import { CONFLICT_TOAST_MESSAGE, isStaleConflictError } from '../../lib/errors'
 import { Button, Dialog } from '../../components/ui'
+import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -284,7 +285,7 @@ export const AdminSeasons: React.FC<AdminSeasonsProps> = ({
     <div className={ADMIN_PAGE_WRAPPER}>
       <header className={ADMIN_PAGE_HEADER}>
         <h1 className={ADMIN_PAGE_TITLE}>Tournament Seasons</h1>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           <input
             ref={restoreFileInputRef}
             type="file"
@@ -304,6 +305,7 @@ export const AdminSeasons: React.FC<AdminSeasonsProps> = ({
           >
             Restore from backup
           </Button>
+          <AdminConfettiButton />
         </div>
       </header>
 

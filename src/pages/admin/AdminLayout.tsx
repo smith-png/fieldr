@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   List,
@@ -6,14 +6,13 @@ import {
   Sun,
   Television
 } from '@phosphor-icons/react'
+import { AdminConfettiProvider } from '../../components/admin/AdminConfettiButton'
 import { ADMIN_NAV_TABS, AdminNav } from '../../components/admin/AdminNav'
 import { BrandMark } from '../../components/layout/BrandMark'
-import { Button } from '../../components/ui'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { ConnectionBanner } from '../../components/layout/ConnectionBanner'
 import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { useAuth } from '../../lib/AuthContext'
-import { triggerConfetti } from '../../lib/data'
 import { prefetchAdminTab } from '../../lib/queryCache'
 import { useTheme } from '../../lib/theme'
 import { STORAGE_KEYS } from '../../lib/constants'
@@ -53,64 +52,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
   // Mobile drawer state
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false)
-
-  // Floating Confetti trigger state (4s cooldown, 3s error toast)
-  const [isConfettiCoolingDown, setIsConfettiCoolingDown] = useState(false)
-  const [confettiError, setConfettiError] = useState<string | null>(null)
-  const confettiCooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const confettiErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (confettiCooldownTimerRef.current) {
-        clearTimeout(confettiCooldownTimerRef.current)
-      }
-      if (confettiErrorTimerRef.current) {
-        clearTimeout(confettiErrorTimerRef.current)
-      }
-    }
-  }, [])
-
-  const showConfettiErrorToast = (message: string) => {
-    setConfettiError(message)
-    if (confettiErrorTimerRef.current) {
-      clearTimeout(confettiErrorTimerRef.current)
-    }
-    confettiErrorTimerRef.current = setTimeout(() => {
-      setConfettiError(null)
-      confettiErrorTimerRef.current = null
-    }, 3000)
-  }
-
-  const handleTriggerConfetti = async () => {
-    if (isConfettiCoolingDown) return
-    if (!activeSeason?.id) {
-      showConfettiErrorToast('No active season')
-      return
-    }
-
-    setIsConfettiCoolingDown(true)
-    setConfettiError(null)
-    if (confettiErrorTimerRef.current) {
-      clearTimeout(confettiErrorTimerRef.current)
-      confettiErrorTimerRef.current = null
-    }
-
-    if (confettiCooldownTimerRef.current) {
-      clearTimeout(confettiCooldownTimerRef.current)
-    }
-    confettiCooldownTimerRef.current = setTimeout(() => {
-      setIsConfettiCoolingDown(false)
-      confettiCooldownTimerRef.current = null
-    }, 4000)
-
-    try {
-      await triggerConfetti(activeSeason.id)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to trigger confetti'
-      showConfettiErrorToast(msg)
-    }
-  }
 
   useEffect(() => {
     try {
@@ -201,7 +142,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </Link>
           </div>
 
-          <div className="flex items-center gap-2 pr-32">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleToggleQuickTheme}
@@ -252,61 +193,6 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
       </div>
 
-      {/* Floating Confetti Button (Fixed top-right across all Admin pages) */}
-      <div className="fixed top-4 right-4 md:top-8 md:right-8 lg:top-10 lg:right-10 z-40 flex flex-col items-end gap-2 pointer-events-none">
-        <Button
-          type="button"
-          variant="secondary"
-          size="md"
-          title="Confetti"
-          aria-label="Confetti"
-          disabled={isConfettiCoolingDown || !activeSeason?.id}
-          onClick={() => void handleTriggerConfetti()}
-          className="frost pointer-events-auto relative overflow-hidden min-h-[36px] md:min-h-[40px] px-3 md:px-3.5 py-2 text-xs font-medium hover:border-accent-bright motion-reduce:transition-none motion-reduce:active:scale-100"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="text-accent-bright shrink-0"
-          >
-            <path d="M4.5 16.7a2.1 2.1 0 0 0 2.8 2.8l6-2.4a1.7 1.7 0 0 0 .55-2.75l-4.2-4.2A1.7 1.7 0 0 0 6.9 10.7l-2.4 6Z" />
-            <path d="M6.6 13.7l3.7 3.7" />
-            <path d="M13.8 9.2 16.2 6.8" />
-            <path d="M16.4 13.2 19.4 12.2" />
-            <path d="M10.8 6.6 11.8 3.6" />
-            <circle cx="19" cy="5" r="1.25" fill="currentColor" stroke="none" />
-            <circle cx="15.4" cy="3.8" r="1.1" fill="currentColor" stroke="none" />
-            <circle cx="20.2" cy="8.8" r="1.1" fill="currentColor" stroke="none" />
-          </svg>
-          <span>Confetti</span>
-
-          {isConfettiCoolingDown && (
-            <span
-              aria-hidden="true"
-              className="absolute bottom-0 left-0 right-0 h-[2px] bg-border/50 pointer-events-none overflow-hidden"
-            >
-              <span className="block h-full w-full bg-accent-bright origin-left [animation:fieldrConfettiCooldownBar_4s_linear_forwards]" />
-            </span>
-          )}
-        </Button>
-
-        {confettiError && (
-          <div
-            role="alert"
-            className="pointer-events-auto px-3 py-1.5 rounded-xl bg-menu-bg border border-error/60 text-error text-xs font-mono shadow-lg whitespace-nowrap"
-          >
-            {confettiError}
-          </div>
-        )}
-      </div>
-
       {/* Mobile Slide-in Drawer */}
       {isMobileDrawerOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
@@ -335,8 +221,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       )}
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 md:pr-40 lg:pr-44 max-w-7xl mx-auto w-full">
-        {children}
+      <main className="relative z-10 flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 max-w-7xl mx-auto w-full">
+        <AdminConfettiProvider activeSeasonId={activeSeason?.id ?? null}>
+          {children}
+        </AdminConfettiProvider>
       </main>
     </div>
   )

@@ -28,6 +28,7 @@ import { getErrorMessage } from '../../lib/errors'
 import { getValidTeamColor, parseNonNegativeNumber } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
+import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -524,6 +525,7 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
           >
             Create Team
           </Button>
+          <AdminConfettiButton />
         </div>
       </header>
 
