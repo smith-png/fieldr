@@ -3,9 +3,9 @@ import type { TestReport } from '../lib/testReport'
 
 export const testReport: TestReport = {
   "status": "ok",
-  "generatedAt": "2026-12-05T11:28:06.138Z",
+  "generatedAt": "2026-12-05T13:43:06.147Z",
   "commit": null,
-  "durationMs": 9906,
+  "durationMs": 8607,
   "total": 100,
   "passed": 100,
   "failed": 0,
@@ -17,12 +17,12 @@ export const testReport: TestReport = {
         {
           "name": "getRelativeFanOffset returns 0 for zero or one card",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "getRelativeFanOffset returns 0 for the active card",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getRelativeFanOffset wraps around the ends of the hand",
@@ -32,7 +32,7 @@ export const testReport: TestReport = {
         {
           "name": "getRelativeFanOffset handles an even number of cards",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 48
         },
         {
           "name": "getStackStartPose puts the top card at the origin",
@@ -42,12 +42,12 @@ export const testReport: TestReport = {
         {
           "name": "getStackStartPose uses the stack edges for lower cards and clamps past the last edge",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "getFanPose centres the active card",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 0
         },
         {
           "name": "getFanPose mirrors left and right neighbours",
@@ -117,7 +117,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection keeps the same hand on a second call without reshuffling",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "hand selection drops chosen players that no longer exist",
@@ -152,7 +152,7 @@ export const testReport: TestReport = {
         {
           "name": "getAcademicYearLabel returns the label for each known year",
           "status": "passed",
-          "durationMs": 72
+          "durationMs": 3
         },
         {
           "name": "getAcademicYearLabel returns unknown and empty values unchanged",
@@ -177,7 +177,7 @@ export const testReport: TestReport = {
         {
           "name": "credits groups puts organizer roles first, then core, then contributors",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         }
       ]
     },
@@ -187,7 +187,7 @@ export const testReport: TestReport = {
         {
           "name": "registration roll number validation accepts exactly 5 digits and rejects shorter, longer, or non-digit values",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         }
       ]
     },
@@ -197,12 +197,12 @@ export const testReport: TestReport = {
         {
           "name": "friendlyRpcMessage maps the admin-required message to the permission message",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "friendlyRpcMessage matches exact messages regardless of case and surrounding spaces",
           "status": "passed",
-          "durationMs": 64
+          "durationMs": 62
         },
         {
           "name": "friendlyRpcMessage never changes messages that start with Stale:",
@@ -222,17 +222,17 @@ export const testReport: TestReport = {
         {
           "name": "friendlyRpcMessage returns unknown messages unchanged",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "friendlyRpcMessage returns an empty or blank string unchanged",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for an Error whose message starts with Stale:",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for the conflict database codes",
@@ -242,7 +242,7 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError reads the code from originalError",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for a plain string or message object starting with Stale:",
@@ -282,7 +282,7 @@ export const testReport: TestReport = {
         {
           "name": "AppError keeps the message, name, code and original error",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "AppError works without options",
@@ -302,12 +302,12 @@ export const testReport: TestReport = {
         {
           "name": "query cache returns null, not fresh and revalidate for an unknown key",
           "status": "passed",
-          "durationMs": 7
+          "durationMs": 10
         },
         {
           "name": "query cache stores and returns data with a timestamp",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 4
         },
         {
           "name": "query cache overwrites an existing entry",
@@ -317,7 +317,7 @@ export const testReport: TestReport = {
         {
           "name": "query cache can store null and empty values",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "query cache is fresh until the 60 second default ttl",
@@ -342,17 +342,17 @@ export const testReport: TestReport = {
         {
           "name": "prefetch helpers ignores the home route and empty paths",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 58
         },
         {
           "name": "prefetch helpers ignores unknown routes",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "prefetch helpers returns a cleanup function that cancels the scheduled prefetch",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         }
       ]
     },
@@ -367,7 +367,7 @@ export const testReport: TestReport = {
         {
           "name": "formatReelDateTime formats a valid date",
           "status": "passed",
-          "durationMs": 76
+          "durationMs": 77
         },
         {
           "name": "formatReelCountdown formats days and hours",
@@ -392,7 +392,7 @@ export const testReport: TestReport = {
         {
           "name": "formatReelCountdown returns null when the time has passed or is exactly now",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "formatReelCountdown returns null for null, undefined, empty and invalid input",
@@ -407,7 +407,7 @@ export const testReport: TestReport = {
         {
           "name": "matchesSport matches strings ignoring case and spaces",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 47
         },
         {
           "name": "matchesSport matches a Sport object by name or id",
@@ -417,7 +417,7 @@ export const testReport: TestReport = {
         {
           "name": "matchesSport returns false for different sports",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "matchesSport returns false for null, undefined and empty input",
@@ -427,22 +427,22 @@ export const testReport: TestReport = {
         {
           "name": "getInitials returns up to two uppercase initials",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getInitials returns an empty string for null, undefined and empty input",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "formatPoints formats numbers with the locale formatter",
           "status": "passed",
-          "durationMs": 35
+          "durationMs": 23
         },
         {
           "name": "formatPoints treats null and undefined as 0",
           "status": "passed",
-          "durationMs": 8
+          "durationMs": 1
         },
         {
           "name": "formatPoints does not throw for NaN",
@@ -462,7 +462,7 @@ export const testReport: TestReport = {
         {
           "name": "getValidTeamColor rejects css keywords",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getValidTeamColor rejects injection characters",
@@ -532,12 +532,12 @@ export const testReport: TestReport = {
         {
           "name": "formatDocumentDate formats a valid date with the year",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 9
         },
         {
           "name": "parseNonNegativeNumber keeps 0 as a real value",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "parseNonNegativeNumber uses the fallback for blank, invalid or negative input",

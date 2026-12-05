@@ -494,14 +494,14 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                           transform: `translate3d(${edge.x}px, ${edge.y}px, 0) rotate(${edge.rotate ?? 0}deg)`,
                           opacity: edge.opacity
                         }}
-                        className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
+                        className="athlete-card-back-bg athlete-card-rim athlete-card-back athlete-card-back-stack-shadow absolute inset-0 rounded-2xl"
                       />
                     ))}
 
                   {/* Top face-down branded card back */}
                   <AthleteCardBack
                     label="Tap to draw"
-                    className="relative w-full h-full shadow-xl"
+                    className="relative w-full h-full athlete-card-back-shadow"
                   />
                 </button>
               </div>
@@ -554,7 +554,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   <div
                     key={`${dealNonce}-${player.id}`}
                     className={`w-[228px] sm:w-[210px] lg:w-[216px] shrink-0 snap-center rounded-2xl ${
-                      isCenter ? 'ring-2 ring-accent-bright ring-offset-2 ring-offset-bg' : ''
+                      isCenter ? 'ring-2 ring-[color:var(--deck-back-rim-active)] ring-offset-2 ring-offset-bg' : ''
                     }`}
                   >
                     <AthleteCard
@@ -597,7 +597,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                         initial={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: edge.opacity }}
                         animate={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: 0 }}
                         transition={{ duration: 0.28, ease: 'easeOut' }}
-                        className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
+                        className="athlete-card-back-bg athlete-card-rim athlete-card-back athlete-card-back-stack-shadow absolute inset-0 rounded-2xl"
                       />
                     ))}
                 </div>
@@ -690,7 +690,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                         initial={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: edge.opacity }}
                         animate={{ x: edge.x, y: edge.y, rotate: edge.rotate ?? 0, opacity: 0 }}
                         transition={{ duration: 0.28, ease: 'easeOut' }}
-                        className="athlete-card-back-bg athlete-card-rim absolute inset-0 rounded-2xl shadow-md"
+                        className="athlete-card-back-bg athlete-card-rim athlete-card-back athlete-card-back-stack-shadow absolute inset-0 rounded-2xl"
                       />
                     ))}
                 </div>

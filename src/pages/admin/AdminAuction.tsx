@@ -1,25 +1,14 @@
 import { logError } from '../../lib/logger'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowCounterClockwise,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
-  CaretDown,
   CheckCircle,
-  ClockCounterClockwise,
   Coins,
   Gavel,
-  MagnifyingGlass,
-  Plus,
   Prohibit,
   ShieldCheck,
-  Sparkle,
   Trash,
-  User,
-  Users,
-  X,
-  XCircle
+  User
 } from '@phosphor-icons/react'
 import type {
   AuctionBid,
@@ -56,10 +45,21 @@ import {
   queueRemove
 } from '../../lib/data'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
+import { getAcademicYearLabel } from '../../lib/academicYears'
 import { getErrorMessage } from '../../lib/errors'
-import { useToast } from '../../lib/ToastContext'
 import { getValidTeamColor } from '../../lib/utils'
+import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
+import {
+  ADMIN_CARD,
+  ADMIN_INPUT,
+  ADMIN_PILL_BAR,
+  ADMIN_PILL_BAR_OUTER
+} from '../../components/admin/adminStyles'
+import { SquadAlertsTable } from '../../components/admin/auction/SquadAlertsTable'
+import { QueueTable, type QueueTab } from '../../components/admin/auction/QueueTable'
+import { BidHistoryTable } from '../../components/admin/auction/BidHistoryTable'
+import { RecentSalesTable } from '../../components/admin/auction/RecentSalesTable'
 
 interface AdminAuctionProps {
   activeSeason: Season | null
@@ -70,13 +70,7 @@ interface AdminAuctionProps {
   onRefresh: () => Promise<void>
 }
 
-type QueueTab = 'queue' | 'sold'
-
 const RECENT_SALES_LIMIT = 2
-
-function formatBalancedName(name: string): string {
-  return name.replace(/\s+(\d+)$/, '\u00A0$1')
-}
 
 export const AdminAuction: React.FC<AdminAuctionProps> = ({
   activeSeason,
@@ -101,8 +95,6 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
   )
   const [playerBids, setPlayerBids] = useState<AuctionBid[]>([])
   const [recentSales, setRecentSales] = useState<AuctionSale[]>([])
-  const [isBidHistoryOpen, setIsBidHistoryOpen] = useState<boolean>(true)
-  const [isRecentSalesOpen, setIsRecentSalesOpen] = useState<boolean>(true)
 
   // Selected sport tab (case-insensitive match with sports table)
   const [selectedSportName, setSelectedSportName] = useState<string>(() => {
@@ -926,73 +918,51 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     ? 'UNSOLD'
     : 'IDLE'
 
-  const stageStatusDotClass = isAuctionActive
-    ? 'bg-accent-bright'
+  const stageStatusText = isAuctionActive
+    ? 'LIVE AUCTION'
     : isSoldState
-    ? 'bg-points'
+    ? 'SOLD'
     : isUnsoldState
-    ? 'bg-error'
-    : 'bg-muted'
+    ? 'UNSOLD'
+    : 'IDLE'
 
   const leadingTeamColor = getValidTeamColor(leadingTeam?.color)
+
   const priceDisplayValue =
     displayedPrice !== null ? displayedPrice : stagePlayer ? stagePlayer.base_points : 0
   const priceAnimKey = `${stagePlayer?.id || 'idle'}-${effectiveMode}-${displayedPrice ?? 'base'}`
 
   return (
-    <div className="font-sans">
-      <style>{`
-        @keyframes auctionPricePop {
-          0% {
-            opacity: 0.55;
-            transform: translateY(3px);
-          }
-          100% {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        .auction-price-pop {
-          animation: auctionPricePop 180ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .auction-price-pop {
-            animation: none;
-          }
-        }
-      `}</style>
-
-      {/* Two zones on 768px+: Main zone (2/3) + Sticky Queue right rail (1/3).
-          Below 768px: single column in order Header -> Stage -> Queue -> Bid History -> Recent Sales. */}
-      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[auto_auto_1fr] gap-6 xl:gap-8 items-start">
-        {/* 1. HEADER */}
-        <header className="md:col-start-1 md:col-span-8 md:row-start-1 min-w-0 rounded-3xl bg-surface border border-border p-5 pr-[72px] sm:p-6 sm:pr-16 md:pr-6 xl:p-8 shadow-sm flex flex-wrap items-center justify-between gap-5">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <h1 className="font-syne font-extrabold text-2xl sm:text-3xl text-text tracking-tight whitespace-nowrap">
+    <div className="font-sans min-w-0">
+      {/* Two zones on 768px+: Main zone (2/3) = Header, Stage, Squad Alerts, Bid History + Recent Sales;
+          Right rail (1/3) = Queue, sticky.
+          Below 768px: single column in order Header -> Stage -> Squad Alerts -> Queue -> Bid History -> Recent Sales. */}
+      <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[auto_auto_auto_1fr] gap-6 items-start min-w-0">
+        {/* 1. HEADER / SPORT BAR */}
+        <header
+          className={`${ADMIN_CARD} space-y-0! px-5! py-3.5! sm:px-6! md:py-0! md:col-start-1 md:col-span-8 md:row-start-1 h-auto md:h-[72px] pr-[72px] sm:pr-16 md:pr-6! flex flex-wrap md:flex-nowrap items-center justify-between gap-3`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <h1 className="font-syne font-extrabold text-xl sm:text-2xl tracking-tight text-text whitespace-nowrap">
               Auction Room
             </h1>
             <span
-              className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border font-mono text-xs uppercase tracking-[0.14em] font-semibold shrink-0 ${
+              className={`inline-flex items-center h-6 px-2.5 rounded-full font-mono text-[11px] uppercase tracking-wider font-semibold shrink-0 ${
                 isAuctionActive
-                  ? 'bg-accent-bright/15 border-accent-bright/40 text-accent-bright'
-                  : 'bg-surface-2 border-border text-text'
+                  ? 'bg-accent-bright/10 text-accent-bright'
+                  : isSoldState
+                  ? 'bg-points/15 text-points'
+                  : isUnsoldState
+                  ? 'bg-error/10 text-error'
+                  : 'bg-surface-2 text-muted'
               }`}
             >
-              <span
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full shrink-0 ${stageStatusDotClass}`}
-              />
-              <span>{stageStatusLabel}</span>
+              {stageStatusLabel}
             </span>
           </div>
 
-          {/* Sport Tabs Segmented Control */}
-          <div className="w-fit max-w-full overflow-x-auto thin-scrollbar rounded-full bg-surface-2 border border-border">
-            <div
-              role="tablist"
-              aria-label="Select Auction Sport"
-              className="flex flex-nowrap items-center gap-1 p-1 w-max"
-            >
+          <div className={`${ADMIN_PILL_BAR_OUTER} min-w-0`}>
+            <div role="tablist" aria-label="Select Auction Sport" className={ADMIN_PILL_BAR}>
               {sports.map((sport) => {
                 const isSelected =
                   sport.name.toLowerCase() === selectedSportName.toLowerCase() ||
@@ -1011,20 +981,14 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => setSelectedSportName(sport.name)}
-                    className={`h-9 px-3.5 rounded-full text-sm font-sans leading-none shrink-0 whitespace-nowrap transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-sans whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                       isSelected
                         ? 'bg-btn-bg text-btn-fg font-medium'
                         : 'text-muted hover:text-text font-normal'
                     }`}
                   >
                     <span>{sport.name}</span>
-                    <span
-                      className={`inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full border text-xs font-mono tabular-nums leading-none ${
-                        isSelected
-                          ? 'bg-surface/20 border-transparent text-btn-fg'
-                          : 'bg-surface border-border text-muted'
-                      }`}
-                    >
+                    <span className="font-mono text-xs tabular-nums opacity-75">
                       {availableCount}
                     </span>
                   </button>
@@ -1034,33 +998,41 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
           </div>
         </header>
 
-        {/* 2. STAGE PANEL */}
+        {/* 2. ORIGINAL STAGE PANEL */}
         <section
           aria-label="Auction Stage"
           className="md:col-start-1 md:col-span-8 md:row-start-2 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm min-h-[540px] flex flex-col gap-7"
         >
-          {/* Stage Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
-            <div className="inline-flex items-center gap-2">
+          {/* Top Status Bar */}
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-border">
+            <div className="flex items-center gap-2.5 min-w-0">
               <span
                 aria-hidden="true"
-                className={`w-2 h-2 rounded-full shrink-0 ${stageStatusDotClass}`}
-              />
-              <span className="font-mono text-xs uppercase tracking-[0.14em] font-semibold text-muted">
-                STAGE STATUS:{' '}
-                <strong
-                  className={
-                    isAuctionActive ? 'text-accent-bright font-bold' : 'text-text font-bold'
-                  }
-                >
-                  {isAuctionActive
-                    ? 'LIVE AUCTION'
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  isAuctionActive
+                    ? 'bg-accent-bright'
                     : isSoldState
-                    ? 'SOLD'
+                    ? 'bg-points'
                     : isUnsoldState
-                    ? 'UNSOLD'
-                    : 'IDLE'}
-                </strong>
+                    ? 'bg-error'
+                    : 'bg-muted'
+                }`}
+              />
+              <span className="font-mono text-xs uppercase tracking-wider text-muted truncate">
+                STAGE STATUS:{' '}
+                <span
+                  className={`font-semibold ${
+                    isAuctionActive
+                      ? 'text-accent-bright'
+                      : isSoldState
+                      ? 'text-points'
+                      : isUnsoldState
+                      ? 'text-error'
+                      : 'text-text'
+                  }`}
+                >
+                  {stageStatusText}
+                </span>
               </span>
             </div>
 
@@ -1068,962 +1040,450 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
               <button
                 type="button"
                 disabled={isPending}
-                onClick={handleBackToIdle}
-                className="min-h-[44px] px-4 rounded-full bg-transparent border border-border text-xs font-medium text-text hover:bg-surface-2 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                onClick={() => void handleBackToIdle()}
+                className="h-8 px-3.5 rounded-full bg-transparent border border-border text-xs font-medium text-muted hover:text-text hover:bg-surface-2 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer whitespace-nowrap shrink-0"
               >
                 Back to idle
               </button>
             )}
           </div>
 
-          {/* IDLE STATE */}
           {isIdleState || !stagePlayer ? (
-            <div className="flex-1 py-12 px-6 text-center rounded-2xl bg-surface-2 border border-border flex flex-col items-center justify-center gap-3">
-              <div className="w-14 h-14 rounded-2xl bg-surface border border-border flex items-center justify-center text-muted">
-                <Gavel size={28} weight="duotone" />
+            /* Idle State */
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
+              <div className="w-16 h-16 rounded-2xl bg-surface-2 border border-border flex items-center justify-center text-muted mb-5">
+                <Gavel size={30} weight="duotone" />
               </div>
-              <h2 className="font-syne font-bold text-xl text-text">
+              <h2 className="font-syne font-extrabold text-xl sm:text-2xl text-text tracking-tight">
                 No Player Currently on Stage
               </h2>
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted mt-2 max-w-sm">
                 Bring a player to stage from the queue.
               </p>
             </div>
           ) : (
-            <div className="flex-1 flex flex-col gap-7">
-              {/* SOLD BANNER */}
+            /* Active / Sold / Unsold Stage */
+            <div className="flex-1 flex flex-col gap-6 min-w-0">
+              {/* SOLD Banner */}
               {isSoldState && (
-                <div className="p-4 sm:p-5 rounded-2xl bg-accent/15 border border-accent-bright/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-1 min-w-0">
-                    <div className="min-w-0 flex-1">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-accent-bright/40 font-mono text-xs uppercase tracking-[0.14em] text-accent-bright font-bold mb-1.5">
-                        <CheckCircle size={14} weight="fill" />
-                        <span>SOLD</span>
+                <div className="rounded-2xl bg-points/12 border border-points/30 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CheckCircle size={20} weight="fill" className="text-points shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs uppercase tracking-wider font-bold text-points mr-2">
+                        SOLD
                       </span>
-                      <div
-                        title={leadingTeam?.name || 'Sold'}
-                        className="font-syne font-extrabold text-xl sm:text-2xl text-text tracking-tight line-clamp-2 min-w-0"
-                      >
-                        {leadingTeam?.name || 'Sold'}
-                      </div>
-                    </div>
-
-                    <div className="font-mono font-extrabold text-2xl sm:text-3xl text-points tabular-nums shrink-0">
-                      {(displayedPrice ?? 0).toLocaleString()}
-                      <span className="text-xs font-semibold text-muted ml-1.5">PTS</span>
+                      <span className="text-sm font-semibold text-text">
+                        Secured by {leadingTeam?.name || 'Team'}
+                      </span>
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={handleBackToIdle}
-                    className="w-full sm:w-auto min-h-[48px] px-5 rounded-full bg-btn-bg text-btn-fg hover:opacity-90 active:scale-[0.98] font-medium text-sm inline-flex items-center justify-center gap-2 shrink-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                  >
-                    <span>Next player</span>
-                    <ArrowRight size={16} weight="bold" />
-                  </button>
+                  <span className="font-mono font-bold text-base text-points tabular-nums whitespace-nowrap">
+                    {(displayedPrice ?? 0).toLocaleString()} PTS
+                  </span>
                 </div>
               )}
 
-              {/* UNSOLD BANNER */}
+              {/* UNSOLD Banner */}
               {isUnsoldState && (
-                <div className="p-4 sm:p-5 rounded-2xl bg-error/10 border border-error/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-error/40 font-mono text-xs uppercase tracking-[0.14em] text-error font-bold mb-1.5">
-                      <XCircle size={14} weight="fill" />
-                      <span>UNSOLD</span>
-                    </span>
-                    <p className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
-                      {stagePlayer.name} passed without a winning bid.
-                    </p>
+                <div className="rounded-2xl bg-error/10 border border-error/30 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Prohibit size={20} weight="bold" className="text-error shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs uppercase tracking-wider font-bold text-error mr-2">
+                        UNSOLD
+                      </span>
+                      <span className="text-sm font-medium text-text">
+                        {stagePlayer.name} passed without a winning bid.
+                      </span>
+                    </div>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={handleBackToIdle}
-                    className="w-full sm:w-auto min-h-[48px] px-5 rounded-full bg-surface border border-border text-text hover:bg-surface-2 active:scale-[0.98] font-medium text-sm inline-flex items-center justify-center gap-2 shrink-0 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                  >
-                    <span>Next player</span>
-                    <ArrowRight size={16} weight="bold" />
-                  </button>
                 </div>
               )}
 
-              {/* PLAYER BLOCK + PRICE BLOCK */}
-              <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-                {/* Player Block */}
-                <div className="xl:col-span-7 flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5 min-w-0">
-                  <div className="w-36 sm:w-40 aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border shrink-0 flex items-center justify-center">
+              {/* Player Header + Highest Bid */}
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5 pb-6 border-b border-border min-w-0">
+                <div className="flex items-start gap-4 min-w-0 flex-1">
+                  <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl bg-bg border border-border overflow-hidden shrink-0 flex items-center justify-center">
                     {stagePlayer.photo_url || stagePlayer.photo_thumb_url ? (
                       <img
                         src={stagePlayer.photo_url || stagePlayer.photo_thumb_url}
                         alt={stagePlayer.name}
-                        width={160}
-                        height={200}
+                        width={96}
+                        height={112}
                         decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-contain"
                       />
                     ) : (
-                      <User size={48} className="text-muted" />
+                      <User size={34} className="text-muted" />
                     )}
                   </div>
 
-                  <div className="min-w-0 flex-1 text-center sm:text-left">
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-2.5">
-                      <span className="px-3 py-1 rounded-full bg-surface-2 border border-border font-mono text-xs font-bold text-accent-bright tabular-nums">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted">
+                      <span className="tabular-nums">
                         #{formatAthleteCode(stagePlayer.athlete_code || stagePlayer.player_code)}
                       </span>
-                      <span className="px-3 py-1 rounded-full bg-surface-2 border border-border font-mono text-xs uppercase tracking-[0.12em] text-muted">
-                        {stagePlayer.sport}
-                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="uppercase">{stagePlayer.sport}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{getAcademicYearLabel(stagePlayer.academic_year)}</span>
                     </div>
 
-                    <h2 className="font-syne font-extrabold text-[clamp(1.375rem,2.4vw,2rem)] leading-[1.15] text-text tracking-tight text-balance break-normal">
-                      {formatBalancedName(stagePlayer.name)}
+                    <h2 className="font-syne font-extrabold text-2xl sm:text-3xl text-text tracking-tight leading-tight break-words">
+                      {stagePlayer.name}
                     </h2>
 
-                    <div className="mt-2.5 text-sm sm:text-[15px] font-medium text-muted">
-                      {stagePlayer.playing_role}
-                    </div>
-
-                    <div className="mt-1.5 flex flex-wrap items-center justify-center sm:justify-start gap-x-2.5 gap-y-1 text-sm text-muted">
+                    <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted pt-0.5">
+                      <span>{stagePlayer.playing_role}</span>
+                      <span aria-hidden="true">·</span>
                       <span className="font-mono font-semibold text-points tabular-nums">
-                        Base: {stagePlayer.base_points.toLocaleString()} PTS
+                        Base {stagePlayer.base_points.toLocaleString()} PTS
                       </span>
-                      <span aria-hidden="true" className="text-border">
-                        ·
-                      </span>
-                      <span>{stagePlayer.academic_year} Year</span>
                     </div>
                   </div>
                 </div>
 
-                {/* Price Block */}
-                <div className="xl:col-span-5 p-5 sm:p-6 rounded-2xl bg-surface-2 border border-border flex flex-col justify-between gap-5 min-w-0">
-                  <div>
-                    <span className="block font-mono text-xs uppercase tracking-[0.14em] text-muted">
-                      {isSoldState ? 'FINAL SOLD PRICE' : 'CURRENT HIGHEST BID'}
-                    </span>
+                {/* Highest Bid / Leading Team Box */}
+                <div className="rounded-2xl bg-bg border border-border px-5 py-4 lg:min-w-[230px] flex flex-col justify-center lg:items-end lg:text-right shrink-0">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
+                    {isSoldState
+                      ? 'Final Price'
+                      : isUnsoldState
+                      ? 'Base Price'
+                      : 'Highest Bid'}
+                  </span>
 
-                    <div className="mt-2">
-                      <div
-                        key={priceAnimKey}
-                        className={`auction-price-pop font-mono font-extrabold text-[clamp(2.25rem,3.6vw,3.25rem)] leading-none tabular-nums tracking-tight ${
-                          displayedPrice !== null ? 'text-points' : 'text-text'
-                        }`}
-                      >
-                        {priceDisplayValue.toLocaleString()}
-                        <span className="text-sm sm:text-base font-semibold text-muted ml-2">
-                          PTS
-                        </span>
-                      </div>
-                      {displayedPrice === null && (
-                        <span className="block font-mono text-xs text-muted mt-2">
-                          Opening base points (no bids yet)
-                        </span>
-                      )}
-                    </div>
+                  <div
+                    key={priceAnimKey}
+                    className={`auction-price-pop font-mono font-extrabold text-3xl sm:text-4xl leading-none tabular-nums mt-1.5 ${
+                      displayedPrice !== null ? 'text-points' : 'text-text'
+                    }`}
+                  >
+                    {priceDisplayValue.toLocaleString()}
+                    <span className="text-sm font-normal text-muted ml-1.5">PTS</span>
                   </div>
 
-                  <div className="pt-5 border-t border-border">
-                    <span className="block font-mono text-xs uppercase tracking-[0.14em] text-muted mb-2">
-                      {isSoldState ? 'BUYER' : 'LEADING TEAM'}
-                    </span>
-                    {leadingTeam ? (
-                      <div
-                        style={
-                          leadingTeamColor
-                            ? ({ '--team-color': leadingTeamColor } as React.CSSProperties)
-                            : undefined
-                        }
-                        className={`inline-flex items-center justify-between gap-2.5 max-w-full px-3.5 py-2 rounded-full bg-surface border-[1.5px] border-solid ${
-                          leadingTeamColor
-                            ? 'border-[color:color-mix(in_srgb,var(--team-color)_75%,transparent)]'
-                            : 'border-border'
-                        }`}
-                      >
-                        <span
-                          title={leadingTeam.name}
-                          className="font-syne font-bold text-sm text-text truncate"
-                        >
-                          {leadingTeam.name}
-                        </span>
-                        <span className="font-mono text-xs font-bold text-muted shrink-0">
+                  <div className="mt-2.5 flex items-center lg:justify-end gap-2 text-sm min-w-0">
+                    {isUnsoldState ? (
+                      <span className="text-error font-medium">Passed without bid</span>
+                    ) : leadingTeam ? (
+                      <>
+                        {leadingTeamColor && (
+                          <span
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 rounded-full border border-border shrink-0"
+                            style={{ backgroundColor: leadingTeamColor }}
+                          />
+                        )}
+                        <span className="font-semibold text-text truncate">{leadingTeam.name}</span>
+                        <span className="font-mono text-xs text-muted shrink-0">
                           {leadingTeam.short_code}
                         </span>
-                      </div>
+                      </>
                     ) : (
-                      <span className="block text-sm text-muted">
-                        No leading team yet
-                      </span>
+                      <span className="text-muted">No bids yet</span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* LIVE BIDDING CONTROLS, TEAM TILES & ACTION ROW */}
+              {/* Bid Amount Input + Quick Increments */}
               {isAuctionActive && (
-                <div className="pt-7 border-t border-border flex flex-col gap-7">
-                  {/* Next Bid Amount + Quick Increments on One Row */}
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label
-                        htmlFor="auction-bid-amount"
-                        className="font-mono text-xs uppercase tracking-[0.14em] text-muted font-semibold"
-                      >
-                        NEXT BID AMOUNT · SUGGESTED {suggestedNextBid.toLocaleString()} PTS
-                      </label>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="auction-bid-amount"
+                      className="font-mono text-xs uppercase tracking-wider text-muted"
+                    >
+                      Next Bid Amount
+                    </label>
+                    {auctionSettings.max_squad_size ? (
+                      <span className="font-mono text-xs text-muted tabular-nums">
+                        Max squad: {auctionSettings.max_squad_size}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative w-44 sm:w-48 shrink-0">
+                      <Coins
+                        size={16}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-points pointer-events-none"
+                      />
+                      <input
+                        id="auction-bid-amount"
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={bidAmountInput}
+                        onChange={(e) => setBidAmountInput(e.target.value)}
+                        disabled={isPending}
+                        aria-label="Next bid amount in points"
+                        className={`${ADMIN_INPUT} min-h-[46px] pl-10 pr-12 font-mono text-base font-bold tabular-nums`}
+                      />
+                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted pointer-events-none">
+                        PTS
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {auctionSettings.bid_increments.map((inc) => (
+                        <button
+                          key={inc}
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleAddIncrement(inc)}
+                          className="min-h-[44px] px-4 rounded-xl bg-surface-2 hover:bg-bg border border-border font-mono font-semibold text-sm text-text tabular-nums transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                        >
+                          +{inc.toLocaleString()}
+                        </button>
+                      ))}
+
                       {Number(bidAmountInput) !== suggestedNextBid && (
                         <button
                           type="button"
+                          disabled={isPending}
                           onClick={() => setBidAmountInput(String(suggestedNextBid))}
-                          className="min-h-[44px] px-3 rounded-full font-mono text-xs text-accent-bright hover:bg-surface-2 transition-[opacity,transform] duration-150 cursor-pointer"
+                          className="min-h-[44px] px-3.5 rounded-xl bg-transparent border border-border font-mono text-xs text-accent-bright hover:bg-surface-2 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                         >
-                          Reset to {suggestedNextBid.toLocaleString()} PTS
+                          Reset ({suggestedNextBid.toLocaleString()})
                         </button>
                       )}
                     </div>
-
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-                      <div className="relative flex-1 min-w-[160px]">
-                        <Coins
-                          size={18}
-                          className="absolute left-4 top-1/2 -translate-y-1/2 text-points pointer-events-none"
-                        />
-                        <input
-                          id="auction-bid-amount"
-                          type="number"
-                          min={0}
-                          step={1}
-                          value={bidAmountInput}
-                          onChange={(e) => setBidAmountInput(e.target.value)}
-                          disabled={isPending}
-                          className="w-full h-12 min-h-[48px] pl-11 pr-14 bg-bg border border-border rounded-xl font-mono font-bold text-lg text-text tabular-nums focus:outline-none focus:border-accent-bright"
-                        />
-                        <span className="absolute right-4 top-1/2 -translate-y-1/2 font-mono text-xs text-muted pointer-events-none">
-                          PTS
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                        {auctionSettings.bid_increments.map((inc) => (
-                          <button
-                            key={inc}
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => handleAddIncrement(inc)}
-                            className="h-12 min-h-[48px] px-4 rounded-full bg-surface-2 hover:bg-bg border border-border font-mono font-bold text-sm text-text tabular-nums transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                          >
-                            +{inc.toLocaleString()}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Team Tiles Grid */}
-                  <div className="flex flex-col gap-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs uppercase tracking-[0.14em] text-muted font-semibold">
-                        TAP {stagePlayer.sport.toUpperCase()} TEAM TO BID AT{' '}
-                        {isBidAmountValid ? `${parsedBidAmount.toLocaleString()} PTS` : '—'}
-                      </span>
-                      {auctionSettings.max_squad_size && (
-                        <span className="font-mono text-xs text-muted tabular-nums">
-                          SQUAD LIMIT: {auctionSettings.max_squad_size}
-                        </span>
-                      )}
-                    </div>
-
-                    {sportTeams.length === 0 ? (
-                      <div className="p-6 rounded-2xl bg-surface-2 border border-border text-center text-sm text-muted">
-                        No franchise teams configured for {stagePlayer.sport}.
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,168px),1fr))] gap-4">
-                        {sportTeams.map((team) => {
-                          const squadCount = squadCountsByTeam[team.id] || 0
-                          const maxSquad = auctionSettings.max_squad_size
-                          const isSquadFull =
-                            maxSquad !== null &&
-                            maxSquad !== undefined &&
-                            maxSquad > 0 &&
-                            squadCount >= maxSquad
-                          const isPurseTooLow =
-                            isBidAmountValid && team.current_purse < parsedBidAmount
-                          const isLeading = leadingTeam?.id === team.id
-                          const tileTeamColor = getValidTeamColor(team.color)
-
-                          let disableReason: string | null = null
-                          if (isSquadFull) {
-                            disableReason = 'Squad full'
-                          } else if (isPurseTooLow) {
-                            disableReason = 'Purse too low'
-                          }
-
-                          const isTileDisabled =
-                            isPending || !isBidAmountValid || isSquadFull || isPurseTooLow
-
-                          return (
-                            <button
-                              key={team.id}
-                              type="button"
-                              disabled={isTileDisabled}
-                              onClick={() => handlePlaceBid(team)}
-                              style={
-                                tileTeamColor
-                                  ? ({ '--team-color': tileTeamColor } as React.CSSProperties)
-                                  : undefined
-                              }
-                              className={`min-h-[56px] p-4 rounded-2xl border-[1.5px] border-solid text-left flex flex-col justify-between gap-3 bg-surface-2 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-45 disabled:pointer-events-none cursor-pointer ${
-                                tileTeamColor
-                                  ? 'border-[color:color-mix(in_srgb,var(--team-color)_75%,transparent)]'
-                                  : 'border-border'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 w-full">
-                                <span className="px-2.5 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-text shrink-0">
-                                  {team.short_code}
-                                </span>
-
-                                {disableReason ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-surface border border-error/40 font-mono text-xs text-error shrink-0">
-                                    {disableReason}
-                                  </span>
-                                ) : isLeading ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-surface border border-accent-bright/50 font-mono text-xs text-accent-bright font-semibold shrink-0">
-                                    Leading
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              <div
-                                title={team.name}
-                                className="font-syne font-bold text-sm text-text leading-snug line-clamp-2 min-w-0"
-                              >
-                                {team.name}
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2 text-xs text-muted w-full pt-2 border-t border-border/70">
-                                <span className="font-mono font-bold text-points tabular-nums">
-                                  {team.current_purse.toLocaleString()} PTS
-                                </span>
-                                <span className="font-mono tabular-nums text-muted">
-                                  {squadCount}
-                                  {maxSquad ? `/${maxSquad}` : ''}
-                                </span>
-                              </div>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Action Row: Secure, Mark unsold, Clear bid, Back to idle */}
-                  <div className="pt-6 border-t border-border grid grid-cols-2 xl:grid-cols-4 gap-3.5">
-                    <button
-                      type="button"
-                      disabled={isPending || !leadingTeam}
-                      onClick={() => setIsSecureConfirmOpen(true)}
-                      className="min-h-[52px] px-4 rounded-full bg-btn-bg text-btn-fg hover:opacity-90 active:scale-[0.98] font-medium text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      <ShieldCheck size={18} weight="bold" />
-                      <span>Secure</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => setIsUnsoldConfirmOpen(true)}
-                      className="min-h-[52px] px-4 rounded-full bg-transparent border border-error/60 text-error hover:bg-surface-2 active:scale-[0.98] font-medium text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      <Prohibit size={18} />
-                      <span>Mark unsold</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={
-                        isPending || !projectorState.team_id
-                      }
-                      onClick={handleClearBid}
-                      className="min-h-[52px] px-4 rounded-full bg-transparent border border-border text-text hover:bg-surface-2 active:scale-[0.98] font-medium text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      <Trash size={18} />
-                      <span>Clear bid</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={handleBackToIdle}
-                      className="min-h-[52px] px-4 rounded-full bg-transparent border border-border text-muted hover:text-text hover:bg-surface-2 active:scale-[0.98] font-medium text-sm whitespace-nowrap inline-flex items-center justify-center gap-2 transition-[opacity,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      <span>Back to idle</span>
-                    </button>
                   </div>
                 </div>
               )}
+
+              {/* Full Team Bidding List (all teams visible, no inner scroll box) */}
+              {isAuctionActive && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-mono text-xs uppercase tracking-wider text-muted">
+                      Select Team to Place Bid
+                    </h3>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      {sportTeams.length} {sportTeams.length === 1 ? 'team' : 'teams'}
+                    </span>
+                  </div>
+
+                  {sportTeams.length === 0 ? (
+                    <div className="rounded-2xl bg-bg border border-border p-6 text-center text-sm text-muted">
+                      No franchise teams configured for {stagePlayer.sport}.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {sportTeams.map((team) => {
+                        const squadCount = squadCountsByTeam[team.id] || 0
+                        const maxSquad = auctionSettings.max_squad_size
+                        const isSquadFull =
+                          maxSquad !== null &&
+                          maxSquad !== undefined &&
+                          maxSquad > 0 &&
+                          squadCount >= maxSquad
+                        const isPurseTooLow =
+                          isBidAmountValid && team.current_purse < parsedBidAmount
+                        const isLeading = leadingTeam?.id === team.id
+                        const tileTeamColor = getValidTeamColor(team.color)
+
+                        let disableReason: string | null = null
+                        if (isSquadFull) {
+                          disableReason = 'Squad full'
+                        } else if (isPurseTooLow) {
+                          disableReason = 'Purse low'
+                        }
+
+                        const isTileDisabled =
+                          isPending || !isBidAmountValid || isSquadFull || isPurseTooLow
+
+                        return (
+                          <button
+                            key={team.id}
+                            type="button"
+                            disabled={isTileDisabled}
+                            onClick={() => void handlePlaceBid(team)}
+                            className={`rounded-2xl border p-4 text-left transition-all flex flex-col justify-between gap-3 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                              isLeading
+                                ? 'bg-accent-bright/8 border-accent-bright'
+                                : 'bg-bg border-border hover:border-accent-bright/60 hover:bg-surface-2/60'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {tileTeamColor && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-2.5 h-2.5 rounded-full border border-border shrink-0"
+                                    style={{ backgroundColor: tileTeamColor }}
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div
+                                    title={team.name}
+                                    className="font-semibold text-sm text-text leading-snug truncate"
+                                  >
+                                    {team.name}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-muted">
+                                    {team.short_code}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {isLeading && (
+                                <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-accent-bright bg-accent-bright/12 px-2 py-0.5 rounded-full shrink-0">
+                                  Leading
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-end justify-between gap-2 pt-2 border-t border-border/70">
+                              <div>
+                                <div className="font-mono text-sm font-bold text-points tabular-nums">
+                                  {team.current_purse.toLocaleString()} PTS
+                                </div>
+                                <div className="font-mono text-[11px] text-muted tabular-nums">
+                                  Squad {squadCount}
+                                  {maxSquad ? `/${maxSquad}` : ''}
+                                </div>
+                              </div>
+
+                              {disableReason ? (
+                                <span className="font-mono text-[11px] font-semibold text-error shrink-0">
+                                  {disableReason}
+                                </span>
+                              ) : (
+                                <span className="font-mono text-xs font-semibold text-text bg-surface-2 border border-border px-2.5 py-1 rounded-full tabular-nums shrink-0">
+                                  {isBidAmountValid ? parsedBidAmount.toLocaleString() : '—'}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Action Row */}
+              <div className="pt-5 border-t border-border mt-auto flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    leftIcon={ShieldCheck}
+                    disabled={!isAuctionActive || isPending || !leadingTeam}
+                    onClick={() => setIsSecureConfirmOpen(true)}
+                    className="min-h-[48px]"
+                  >
+                    Secure
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    leftIcon={Prohibit}
+                    disabled={!isAuctionActive || isPending}
+                    onClick={() => setIsUnsoldConfirmOpen(true)}
+                    className="min-h-[48px] border-error/50 text-error hover:bg-error/10"
+                  >
+                    Mark unsold
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    leftIcon={Trash}
+                    disabled={!isAuctionActive || isPending || !projectorState.team_id}
+                    onClick={() => void handleClearBid()}
+                    className="min-h-[48px]"
+                  >
+                    Clear bid
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant={isSoldState || isUnsoldState ? 'primary' : 'outline'}
+                    size="lg"
+                    rightIcon={ArrowRight}
+                    disabled={isPending}
+                    onClick={() => void handleBackToIdle()}
+                    className="min-h-[48px]"
+                  >
+                    Next player
+                  </Button>
+                </div>
+              </div>
             </div>
           )}
         </section>
 
-        {/* 3. QUEUE PANEL (Right Rail on 768px+, Sticky; 3rd block below 768px) */}
-        <aside
-          aria-label="Auction Queue"
-          className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-3 md:sticky md:top-4 h-[75dvh] md:h-[calc(100dvh-2rem)] min-h-[32rem] min-w-0 rounded-3xl bg-surface border border-border shadow-sm flex flex-col overflow-x-hidden overflow-y-auto thin-scrollbar"
-        >
-          <div className="p-5 xl:p-6 border-b border-border flex flex-col gap-4 shrink-0 bg-surface">
-            <div className="flex items-center justify-between gap-2 flex-wrap md:pr-14 lg:pr-12">
-              <div className="flex items-center gap-2 min-w-0">
-                <Users size={18} className="text-accent-bright shrink-0" weight="bold" />
-                <h2 className="font-syne font-bold text-base sm:text-lg text-text truncate">
-                  {selectedSportName} Queue
-                </h2>
-              </div>
+        {/* 3. SQUAD ALERTS */}
+        <SquadAlertsTable
+          className="md:col-start-1 md:col-span-8 md:row-start-3"
+          players={players}
+          teams={teams}
+        />
 
-              {queueTab === 'queue' && queuedPlayersForSport.length > 0 && (
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => setIsClearQueueConfirmOpen(true)}
-                  className="min-h-[44px] px-3.5 rounded-full bg-transparent border border-border text-xs font-medium text-muted hover:text-text hover:bg-surface-2 inline-flex items-center gap-1.5 shrink-0 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                >
-                  <Trash size={14} />
-                  <span>Clear queue</span>
-                </button>
-              )}
-            </div>
+        {/* 4. QUEUE RAIL (4th below 768px; sticky right rail on 768px+) */}
+        <QueueTable
+          className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-4 md:sticky md:top-4"
+          selectedSportName={selectedSportName}
+          queueTab={queueTab}
+          queuedPlayersCount={queuedPlayersForSport.length}
+          soldPlayersCount={queueSoldPlayers.length}
+          displayedQueuePlayers={displayedQueuePlayers}
+          matchingAddablePlayers={matchingAddablePlayers}
+          teams={teams}
+          stagePlayerId={stagePlayer?.id ?? null}
+          isIdleState={isIdleState}
+          isPending={isPending}
+          addPlayerSearch={addPlayerSearch}
+          bulkCodesInput={bulkCodesInput}
+          bulkResultMessage={bulkResultMessage}
+          soldSearch={soldSearch}
+          queueListRef={queueListRef}
+          onQueueScroll={(e) => {
+            queueScrollTopRef.current = e.currentTarget.scrollTop
+          }}
+          onSelectTab={setQueueTab}
+          onAddPlayerSearchChange={setAddPlayerSearch}
+          onBulkCodesInputChange={(val) => {
+            setBulkCodesInput(val)
+            if (bulkResultMessage) setBulkResultMessage(null)
+          }}
+          onSoldSearchChange={setSoldSearch}
+          onAddSinglePlayer={(player) => void handleQueueAddSinglePlayer(player)}
+          onBulkAdd={(e) => void handleQueueBulkAdd(e)}
+          onBringToStage={handleBringToStage}
+          onMovePlayer={(playerId, direction, e) =>
+            void handleQueueMovePlayer(playerId, direction, e)
+          }
+          onRemovePlayer={(playerId, e) => void handleQueueRemovePlayer(playerId, e)}
+          onRequestClearQueue={() => setIsClearQueueConfirmOpen(true)}
+        />
 
-            {/* Queue / Sold Rounded Tabs */}
-            <div className="grid grid-cols-2 gap-1 bg-surface-2 p-1 rounded-full border border-border">
-              <button
-                type="button"
-                onClick={() => setQueueTab('queue')}
-                className={`min-h-[44px] px-3 rounded-full text-xs sm:text-sm font-sans transition-[opacity,transform] duration-150 cursor-pointer ${
-                  queueTab === 'queue'
-                    ? 'bg-surface text-text font-medium border border-border'
-                    : 'text-muted hover:text-text font-normal'
-                }`}
-              >
-                Queue ({queuedPlayersForSport.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setQueueTab('sold')}
-                className={`min-h-[44px] px-3 rounded-full text-xs sm:text-sm font-sans transition-[opacity,transform] duration-150 cursor-pointer ${
-                  queueTab === 'sold'
-                    ? 'bg-surface text-text font-medium border border-border'
-                    : 'text-muted hover:text-text font-normal'
-                }`}
-              >
-                Sold ({queueSoldPlayers.length})
-              </button>
-            </div>
-
-            {queueTab === 'queue' ? (
-              <div className="flex flex-col gap-3">
-                {/* Search to Add Single Player */}
-                <div>
-                  <div className="relative">
-                    <MagnifyingGlass
-                      size={16}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                    />
-                    <input
-                      type="text"
-                      value={addPlayerSearch}
-                      onChange={(e) => setAddPlayerSearch(e.target.value)}
-                      placeholder="Add player by name or code..."
-                      disabled={isPending}
-                      className="w-full min-h-[44px] pl-10 pr-10 py-2 bg-bg border border-border rounded-xl text-sm text-text focus:outline-none focus:border-accent-bright"
-                    />
-                    {addPlayerSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setAddPlayerSearch('')}
-                        aria-label="Clear search"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text cursor-pointer"
-                      >
-                        <X size={14} weight="bold" />
-                      </button>
-                    )}
-                  </div>
-
-                  {addPlayerSearch.trim().length > 0 && (
-                    <div className="mt-2 rounded-2xl bg-bg border border-border shadow-md overflow-hidden divide-y divide-border max-h-56 overflow-y-auto overscroll-contain thin-scrollbar">
-                      {matchingAddablePlayers.length === 0 ? (
-                        <div className="px-4 py-3 text-xs text-muted text-center">
-                          No matching available or unsold players to add.
-                        </div>
-                      ) : (
-                        matchingAddablePlayers.map((candidate) => {
-                          const candidateCode = formatAthleteCode(
-                            candidate.player_code || candidate.athlete_code
-                          )
-                          return (
-                            <button
-                              key={candidate.id}
-                              type="button"
-                              disabled={isPending}
-                              onClick={() => handleQueueAddSinglePlayer(candidate)}
-                              className="w-full min-h-[44px] px-3.5 py-2.5 text-left hover:bg-surface-2 flex items-center justify-between gap-2.5 disabled:opacity-50 cursor-pointer"
-                            >
-                              <div className="min-w-0 flex-1 flex items-center gap-2">
-                                <span className="font-mono text-xs font-bold text-accent-bright shrink-0">
-                                  #{candidateCode}
-                                </span>
-                                <span className="font-syne font-bold text-sm text-text truncate">
-                                  {candidate.name}
-                                </span>
-                                <span className="text-xs text-muted truncate">
-                                  · {candidate.playing_role}
-                                </span>
-                              </div>
-                              <span className="inline-flex items-center gap-1 text-xs font-mono text-accent-bright shrink-0">
-                                <Plus size={12} weight="bold" />
-                                <span>Queue</span>
-                              </span>
-                            </button>
-                          )
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Bulk Add by Codes */}
-                <form onSubmit={handleQueueBulkAdd} className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={bulkCodesInput}
-                      onChange={(e) => {
-                        setBulkCodesInput(e.target.value)
-                        if (bulkResultMessage) setBulkResultMessage(null)
-                      }}
-                      placeholder="Bulk IDs (0002, 0003)"
-                      disabled={isPending}
-                      className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 bg-bg border border-border rounded-xl font-mono text-xs sm:text-sm text-text focus:outline-none focus:border-accent-bright"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isPending || !bulkCodesInput.trim()}
-                      className="min-h-[44px] px-4 rounded-full bg-surface-2 hover:bg-bg border border-border text-sm font-medium text-text shrink-0 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                    >
-                      Add
-                    </button>
-                  </div>
-                  {bulkResultMessage && (
-                    <div className="text-xs font-mono text-muted px-1">
-                      {bulkResultMessage}
-                    </div>
-                  )}
-                </form>
-              </div>
-            ) : (
-              /* Sold Tab Search */
-              <div className="relative">
-                <MagnifyingGlass
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={soldSearch}
-                  onChange={(e) => setSoldSearch(e.target.value)}
-                  placeholder="Search sold players by name or code..."
-                  className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-bg border border-border rounded-xl text-sm text-text focus:outline-none focus:border-accent-bright"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Scrollable Queue List */}
-          <div
-            ref={queueListRef}
-            onScroll={(e) => {
-              queueScrollTopRef.current = e.currentTarget.scrollTop
-            }}
-            className="flex-1 min-h-40 p-4 xl:p-5 space-y-3.5 overflow-y-auto overscroll-contain thin-scrollbar"
-          >
-            {displayedQueuePlayers.length === 0 ? (
-              <p className="py-10 px-4 text-center text-sm text-muted">
-                {queueTab === 'queue'
-                  ? 'Queue is empty. Add players above.'
-                  : 'No sold athletes in this sport yet.'}
-              </p>
-            ) : (
-              displayedQueuePlayers.map((player, index) => {
-                const code = formatAthleteCode(player.player_code || player.athlete_code)
-                const isOnStage = stagePlayer?.id === player.id && !isIdleState
-                const soldTeam = player.team_id
-                  ? teams.find((t) => t.id === player.team_id)
-                  : null
-                const soldTeamColor = getValidTeamColor(soldTeam?.color)
-
-                return (
-                  <div
-                    key={player.id}
-                    onClick={() => {
-                      if (queueTab === 'queue' && !isPending && !isOnStage) {
-                        void handleBringToStage(player)
-                      }
-                    }}
-                    className={`p-4 rounded-2xl bg-surface-2 border flex flex-col gap-3.5 ${
-                      queueTab === 'queue' && !isOnStage ? 'cursor-pointer' : ''
-                    } ${isOnStage ? 'border-accent-bright' : 'border-border'}`}
-                  >
-                    {/* Top Row: Photo + Name/Code/Meta */}
-                    <div className="flex items-center gap-3 min-w-0">
-                      {player.photo_thumb_url || player.photo_url ? (
-                        <img
-                          src={player.photo_thumb_url || player.photo_url}
-                          alt={player.name}
-                          width={44}
-                          height={44}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="w-11 h-11 rounded-xl object-cover bg-surface border border-border shrink-0"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-xl bg-surface border border-border flex items-center justify-center text-muted font-mono text-xs font-bold shrink-0">
-                          {player.name
-                            .split(' ')
-                            .map((n) => n[0])
-                            .slice(0, 2)
-                            .join('')
-                            .toUpperCase()}
-                        </div>
-                      )}
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-accent-bright shrink-0 tabular-nums">
-                            #{code}
-                          </span>
-                          <span
-                            title={player.name}
-                            className="font-syne font-bold text-sm text-text line-clamp-1 min-w-0 flex-1"
-                          >
-                            {player.name}
-                          </span>
-                          {player.status === 'unsold' && (
-                            <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs uppercase text-muted shrink-0">
-                              Unsold
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 text-xs text-muted mt-1 flex-wrap">
-                          <span>{player.playing_role}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{player.academic_year} Yr</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono font-semibold text-points tabular-nums">
-                            {player.base_points.toLocaleString()} PTS
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Row: Controls (Queue tab) or Buyer & Price (Sold tab) */}
-                    {queueTab === 'queue' ? (
-                      <div
-                        className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/70 flex-wrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            title="Move up"
-                            aria-label={`Move ${player.name} up`}
-                            disabled={isPending || index === 0}
-                            onClick={(e) => handleQueueMovePlayer(player.id, 'up', e)}
-                            className="w-9 h-9 rounded-full bg-surface border border-border text-muted hover:text-text inline-flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                          >
-                            <ArrowUp size={15} weight="bold" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Move down"
-                            aria-label={`Move ${player.name} down`}
-                            disabled={isPending || index === displayedQueuePlayers.length - 1}
-                            onClick={(e) => handleQueueMovePlayer(player.id, 'down', e)}
-                            className="w-9 h-9 rounded-full bg-surface border border-border text-muted hover:text-text inline-flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                          >
-                            <ArrowDown size={15} weight="bold" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Remove from queue"
-                            aria-label={`Remove ${player.name} from queue`}
-                            disabled={isPending}
-                            onClick={(e) => handleQueueRemovePlayer(player.id, e)}
-                            className="w-9 h-9 rounded-full bg-surface border border-border text-muted hover:text-error hover:border-error/40 inline-flex items-center justify-center disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                          >
-                            <X size={15} weight="bold" />
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={isPending || isOnStage}
-                          onClick={() => handleBringToStage(player)}
-                          className={`min-h-[44px] px-4 rounded-full text-xs font-medium shrink-0 transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:pointer-events-none cursor-pointer ${
-                            isOnStage
-                              ? 'bg-surface border border-border text-muted opacity-70'
-                              : 'bg-btn-bg text-btn-fg hover:opacity-90 disabled:opacity-40'
-                          }`}
-                        >
-                          {isOnStage ? 'On Stage' : 'Bring to stage'}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/70">
-                        {soldTeam ? (
-                          <span
-                            style={
-                              soldTeamColor
-                                ? ({ '--team-color': soldTeamColor } as React.CSSProperties)
-                                : undefined
-                            }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border-[1.5px] border-solid font-mono text-xs font-bold text-text ${
-                              soldTeamColor
-                                ? 'border-[color:color-mix(in_srgb,var(--team-color)_75%,transparent)]'
-                                : 'border-border'
-                            }`}
-                          >
-                            {soldTeam.short_code}
-                          </span>
-                        ) : (
-                          <span />
-                        )}
-                        <span className="font-mono font-bold text-sm text-points tabular-nums">
-                          {(player.purchase_price ?? player.base_points).toLocaleString()} PTS
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </aside>
-
-        {/* 4. BID HISTORY & RECENT SALES (Main Zone Row 3, Side by Side) */}
-        <div className="md:col-start-1 md:col-span-8 md:row-start-3 min-w-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-6 xl:gap-8 items-start">
-          {/* Bid History */}
-          <section
-            aria-label="Bid History"
-            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-col gap-4 min-w-0"
-          >
-            <h3 className="font-syne font-bold text-base sm:text-lg text-text">
-              <button
-                type="button"
-                onClick={() => setIsBidHistoryOpen((open) => !open)}
-                aria-expanded={isBidHistoryOpen}
-                aria-controls="bid-history-panel"
-                className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <ClockCounterClockwise
-                    size={18}
-                    className="text-accent-bright shrink-0"
-                    weight="bold"
-                  />
-                  <span className="truncate">
-                    Bid History{stagePlayer ? ` · ${stagePlayer.name}` : ''}
-                  </span>
-                </span>
-                <span className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
-                    {playerBids.length} {playerBids.length === 1 ? 'bid' : 'bids'}
-                  </span>
-                  <CaretDown
-                    size={16}
-                    weight="bold"
-                    aria-hidden="true"
-                    className={`text-muted transition-transform duration-150 motion-reduce:transition-none ${
-                      isBidHistoryOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </span>
-              </button>
-            </h3>
-
-            <div id="bid-history-panel" hidden={!isBidHistoryOpen} className="pt-4 border-t border-border">
-              {!stagePlayer ? (
-                <p className="py-8 text-center text-sm text-muted">
-                  Bring a player to stage to view live bid history.
-                </p>
-              ) : playerBids.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted">
-                  No active bids recorded for {stagePlayer.name} yet.
-                </p>
-              ) : (
-                <div className="space-y-3 max-h-80 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
-                  {playerBids.map((bid, idx) => {
-                    const bidTeam = teams.find((t) => t.id === bid.team_id)
-                    return (
-                      <div
-                        key={bid.id}
-                        className="rounded-2xl bg-surface-2 border border-border px-4 py-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          {bidTeam && (
-                            <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-text shrink-0">
-                              {bidTeam.short_code}
-                            </span>
-                          )}
-                          <span
-                            title={bidTeam?.name || 'Team'}
-                            className="font-medium text-sm text-text truncate"
-                          >
-                            {bidTeam?.name || 'Team'}
-                          </span>
-                          {idx === 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-surface border border-accent-bright/50 font-mono text-xs uppercase font-semibold text-accent-bright shrink-0">
-                              TOP
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <span className="block font-mono font-bold text-sm text-points tabular-nums">
-                            {bid.amount.toLocaleString()} PTS
-                          </span>
-                          <span className="block font-mono text-xs text-muted tabular-nums">
-                            {new Date(bid.created_at).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              second: '2-digit'
-                            })}
-                          </span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-
-          {/* Recent Sales */}
-          <section
-            aria-label="Recent Sales"
-            className="rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-col gap-4 min-w-0"
-          >
-            <h3 className="font-syne font-bold text-base sm:text-lg text-text">
-              <button
-                type="button"
-                onClick={() => setIsRecentSalesOpen((open) => !open)}
-                aria-expanded={isRecentSalesOpen}
-                aria-controls="recent-sales-panel"
-                className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Sparkle size={18} className="text-points shrink-0" weight="bold" />
-                  <span className="truncate">Recent Sales</span>
-                </span>
-                <span className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
-                    {recentSales.length === 1 ? 'Last sale' : `Last ${recentSales.length} sales`}
-                  </span>
-                  <CaretDown
-                    size={16}
-                    weight="bold"
-                    aria-hidden="true"
-                    className={`text-muted transition-transform duration-150 motion-reduce:transition-none ${
-                      isRecentSalesOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </span>
-              </button>
-            </h3>
-
-            <div id="recent-sales-panel" hidden={!isRecentSalesOpen} className="pt-4 border-t border-border">
-              {recentSales.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted">
-                  No completed sales recorded in this season yet.
-                </p>
-              ) : (
-                <div className="space-y-3.5 max-h-80 overflow-y-auto overscroll-contain thin-scrollbar pr-0.5">
-                  {recentSales.map((sale, idx) => {
-                    const soldPlayer = players.find((p) => p.id === sale.player_id)
-                    const buyerTeam = teams.find((t) => t.id === sale.team_id)
-                    const isNewest = idx === 0
-
-                    return (
-                      <div
-                        key={sale.id}
-                        className="rounded-2xl bg-surface-2 border border-border p-4 flex flex-col gap-3"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap text-sm">
-                              {soldPlayer && (
-                                <span className="px-2 py-0.5 rounded-full bg-surface border border-border font-mono text-xs font-bold text-accent-bright shrink-0 tabular-nums">
-                                  #
-                                  {formatAthleteCode(
-                                    soldPlayer.athlete_code || soldPlayer.player_code
-                                  )}
-                                </span>
-                              )}
-                              <span className="font-syne font-bold text-sm text-text">
-                                {soldPlayer?.name || 'Athlete'}
-                              </span>
-                              <span className="text-muted">to</span>
-                              {buyerTeam && (
-                                <span className="font-medium text-text">
-                                  {buyerTeam.name}{' '}
-                                  <span className="font-mono text-xs text-muted">
-                                    ({buyerTeam.short_code})
-                                  </span>
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-2 text-xs font-mono text-muted mt-1">
-                              {soldPlayer && <span>{soldPlayer.sport}</span>}
-                              {soldPlayer && <span aria-hidden="true">·</span>}
-                              <span className="tabular-nums">
-                                {new Date(sale.created_at).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}
-                              </span>
-                            </div>
-                          </div>
-
-                          <span className="font-mono font-bold text-sm text-points tabular-nums shrink-0">
-                            {sale.price.toLocaleString()} PTS
-                          </span>
-                        </div>
-
-                        {isNewest && (
-                          <button
-                            type="button"
-                            disabled={isPending}
-                            onClick={() => setIsUndoSaleConfirmOpen(true)}
-                            className="min-h-[44px] px-4 rounded-full bg-surface border border-border text-xs font-medium text-text hover:bg-bg inline-flex items-center gap-1.5 self-start transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                          >
-                            <ArrowCounterClockwise size={14} />
-                            <span>Undo last sale</span>
-                          </button>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
+        {/* 5 & 6. BID HISTORY & RECENT SALES (side by side on 768px+) */}
+        <div className="md:col-start-1 md:col-span-8 md:row-start-4 min-w-0 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+          <BidHistoryTable
+            stagePlayer={stagePlayer}
+            playerBids={playerBids}
+            teams={teams}
+          />
+          <RecentSalesTable
+            recentSales={recentSales}
+            players={players}
+            teams={teams}
+            isPending={isPending}
+            onRequestUndoLastSale={() => setIsUndoSaleConfirmOpen(true)}
+          />
         </div>
       </div>
 

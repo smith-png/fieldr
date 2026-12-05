@@ -29,19 +29,19 @@ export const AthleteCardBack: React.FC<AthleteCardBackProps> = ({
 }) => (
   <div
     aria-hidden={ariaHidden}
-    className={`athlete-card-back-bg athlete-card-rim rounded-2xl overflow-hidden flex items-center justify-center ${className}`}
+    className={`athlete-card-back-bg athlete-card-rim athlete-card-back rounded-2xl overflow-hidden flex items-center justify-center ${className}`}
   >
     <div
       aria-hidden="true"
       className="athlete-card-back-lockup relative z-10 w-full flex flex-col items-center justify-center gap-2 pointer-events-none"
     >
-      <span className="font-syne font-extrabold syne-display text-xl sm:text-2xl tracking-tight text-text leading-none">
-        Fieldr
+      <span className="athlete-card-back-f font-syne font-extrabold syne-display text-[64px] sm:text-[88px] leading-none select-none">
+        F
       </span>
     </div>
     {label && (
       <span className="pointer-events-none absolute inset-x-4 bottom-5 z-10 flex justify-center">
-        <span className="px-3 py-1 rounded-full bg-surface/85 border border-border font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.16em] text-text">
+        <span className="px-3 py-1 rounded-full border athlete-card-back-pill font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.16em]">
           {label}
         </span>
       </span>
@@ -191,7 +191,7 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
             {/* CARD FRONT */}
             <div
               className={`athlete-card-face athlete-card-rim athlete-card-rim-framed absolute inset-0 rounded-2xl overflow-hidden bg-surface transition-colors duration-200 ${
-                isCenter ? 'athlete-card-rim-active' : ''
+                isCenter && interactive ? 'athlete-card-rim-active' : ''
               }`}
             >
               {/* Primary accessible card trigger */}
@@ -406,12 +406,12 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
                   transform: `translate3d(${edge.x}px, ${edge.y}px, 0) rotate(${edge.rotate ?? 0}deg)`,
                   opacity: edge.opacity
                 }}
-                className="athlete-card-rim absolute inset-0 rounded-2xl bg-surface shadow-md"
+                className="athlete-card-rim athlete-card-back athlete-card-back-stack-shadow absolute inset-0 rounded-2xl"
               />
             ))}
-          <div className="athlete-card-rim relative w-full h-full rounded-2xl bg-surface shadow-xl p-5 flex flex-col items-center justify-center gap-5 overflow-hidden">
-            <SkeletonBlock className="w-16 h-16 rounded-2xl" />
-            <SkeletonBlock className="w-24 h-6 rounded-full" />
+          <div className="athlete-card-rim athlete-card-back athlete-card-back-shadow relative w-full h-full rounded-2xl p-5 flex flex-col items-center justify-center gap-5 overflow-hidden">
+            <SkeletonBlock className="w-16 h-16 rounded-2xl athlete-card-back-skeleton-block" />
+            <SkeletonBlock className="w-24 h-6 rounded-full athlete-card-back-skeleton-block" />
           </div>
         </div>
       </div>
