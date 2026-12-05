@@ -21,7 +21,6 @@ import {
   EmptyState,
   ErrorState,
   SkeletonBlock,
-  SkeletonCard,
   SkeletonText
 } from '../../components/ui'
 import { getAthleteByCode, getAthleteCareer } from '../../lib/data/athletes'
@@ -183,21 +182,51 @@ export const PlayerProfilePage: React.FC = () => {
         </div>
 
         {isLoading ? (
-          <div className="flex flex-col gap-8">
+          <div aria-hidden="true" className="flex flex-col gap-10">
             <div className={`${PUBLIC_CARD} flex flex-col sm:flex-row items-center sm:items-start gap-6`}>
               <SkeletonBlock className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl shrink-0" />
-              <div className="flex-1 space-y-3 w-full">
-                <SkeletonBlock className="w-28 h-5 rounded-lg" />
-                <SkeletonBlock className="w-64 h-10 rounded-2xl" />
-                <SkeletonText width="w-40" />
-                <SkeletonText width="w-56" />
+              <div className="flex-1 min-w-0 w-full flex flex-col items-center sm:items-start">
+                <SkeletonBlock className="w-28 h-3.5 rounded-md mb-1.5" />
+                <SkeletonBlock className="w-56 sm:w-64 h-9 sm:h-10 rounded-xl" />
+                <SkeletonText width="w-44" className="h-4 mt-2" />
               </div>
             </div>
-            <div className="space-y-4">
-              <SkeletonBlock className="w-48 h-7 rounded-2xl" />
-              <SkeletonCard className="rounded-2xl min-h-[96px]" />
-              <SkeletonCard className="rounded-2xl min-h-[96px]" />
-            </div>
+
+            <section className="space-y-6">
+              <div className={PUBLIC_SECTION_HEADER}>
+                <div className="flex items-baseline gap-3">
+                  <SkeletonBlock className="h-4 w-5 rounded" />
+                  <SkeletonBlock className="h-7 w-44 rounded-lg" />
+                </div>
+                <SkeletonBlock className="h-4 w-16 rounded" />
+              </div>
+
+              <ol className="relative pl-7">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-[6px] top-5 bottom-5 w-px bg-border"
+                />
+                {[0, 1].map((idx) => (
+                  <li
+                    key={idx}
+                    className="relative border-b border-border last:border-b-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-7 top-6 w-3.5 h-3.5 rounded-full ring-4 ring-bg bg-bg border-2 border-border"
+                    />
+                    <div className="rounded-2xl px-3 sm:px-4 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <SkeletonBlock className="h-6 w-44 rounded-md" />
+                        <SkeletonText width="w-28" className="h-4" />
+                        <SkeletonText width="w-36" className="h-3.5" />
+                      </div>
+                      <SkeletonBlock className="h-11 w-32 rounded-full shrink-0 self-start sm:self-center" />
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
           </div>
         ) : hasError ? (
           <ErrorState

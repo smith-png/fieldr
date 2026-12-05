@@ -6,6 +6,11 @@ import type { PublicPlayer } from '../../types'
 import { AthleteCard, AthleteCardBack, AthleteDeckSkeleton } from './AthleteCard'
 import {
   CLOSED_STACK_ALL_EDGES,
+  DECK_CARD_SIZE_CLASS,
+  DECK_CONTROLS_ROW_BASE_CLASS,
+  HERO_DECK_STAGE_CLASS,
+  HERO_DECK_WRAPPER_CLASS,
+  SECTION_DECK_STAGE_CLASS,
   getDeckSessionState,
   getFanPose,
   getNormalizedCode,
@@ -454,7 +459,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const bodyNode = (
     <>
       {status === 'loading' ? (
-        <AthleteDeckSkeleton />
+        <AthleteDeckSkeleton variant={variant} />
       ) : (
         <div role="region" aria-label="Featured athletes" onKeyDown={handleRegionKeyDown}>
           {deckPhase === 'closed' ? (
@@ -462,8 +467,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               ref={closedRowRef}
               className={
                 variant === 'hero'
-                  ? 'relative h-[388px] flex items-center justify-end pr-4 touch-pan-y'
-                  : 'relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y'
+                  ? HERO_DECK_STAGE_CLASS
+                  : SECTION_DECK_STAGE_CLASS
               }
             >
               <div className="flex items-center justify-center">
@@ -476,7 +481,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   onKeyDown={handleDeckKeyDown}
                   onClick={handleDeckClick}
                   aria-label="Tap to draw featured athletes"
-                  className="group relative block w-[236px] sm:w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7] rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg"
+                  className={`group relative block ${DECK_CARD_SIZE_CLASS} rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg`}
                 >
                   {/* Always 3 decorative stacked edges behind the top card (independent of player count) */}
                   {CLOSED_STACK_ALL_EDGES.slice()
@@ -744,7 +749,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
 
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
           <div
-            className={`mt-5 h-11 flex items-center gap-4 ${
+            className={`${DECK_CONTROLS_ROW_BASE_CLASS} ${
               variant === 'hero' ? 'justify-end' : 'justify-center'
             }`}
           >
@@ -841,7 +846,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       <div
         ref={sectionRef as React.RefObject<HTMLDivElement>}
         id="athlete-deck-hero"
-        className="w-full max-w-[340px]"
+        className={HERO_DECK_WRAPPER_CLASS}
       >
         {bodyNode}
       </div>

@@ -14,7 +14,6 @@ import {
   UsersThree,
   Warning
 } from '@phosphor-icons/react'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import type {
   Player,
   ProjectorAutoFilter,
@@ -1258,19 +1257,16 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
       <header className={ADMIN_PAGE_HEADER}>
         <h1 className={`${ADMIN_PAGE_TITLE} min-w-0`}>Projector control</h1>
 
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          <a
-            href="/projector"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open fullscreen projector in a new tab"
-            className="min-h-[42px] px-5 py-2 rounded-full bg-btn-bg text-btn-fg font-medium text-sm hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-          >
-            <Television size={18} weight="regular" />
-            <span>Open projector</span>
-          </a>
-          <AdminConfettiButton />
-        </div>
+        <a
+          href="/projector"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open fullscreen projector in a new tab"
+          className="min-h-[42px] px-5 py-2 rounded-full bg-btn-bg text-btn-fg font-medium text-sm hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 self-start sm:self-auto whitespace-nowrap shrink-0"
+        >
+          <Television size={18} weight="regular" />
+          <span>Open projector</span>
+        </a>
       </header>
 
       {/* Auction Guard Warning Banner */}

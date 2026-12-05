@@ -220,9 +220,12 @@ export const HandbookPage: React.FC = () => {
           </div>
 
           {isCheckingSession ? (
-            <div className="space-y-3">
-              <SkeletonBlock className="h-12 w-full rounded-2xl" />
-              <SkeletonBlock className="h-12 w-full rounded-2xl" />
+            <div aria-hidden="true" className="space-y-4">
+              <div>
+                <SkeletonBlock className="h-5 w-24 rounded-md mb-2" />
+                <SkeletonBlock className="h-11 w-full rounded-2xl" />
+              </div>
+              <SkeletonBlock className="h-12 w-full rounded-full" />
             </div>
           ) : !isUnlocked ? (
             <form onSubmit={handleSubmit} className="space-y-4">

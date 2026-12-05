@@ -1,7 +1,7 @@
 export const ADMIN_PAGE_WRAPPER = 'space-y-6 min-w-0 font-sans'
 
 export const ADMIN_PAGE_HEADER =
-  'flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border'
+  'flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border pr-[72px] sm:pr-16 md:pr-[72px] lg:pr-16'
 
 export const ADMIN_PAGE_TITLE =
   'font-syne font-extrabold text-3xl sm:text-4xl tracking-tight text-text'

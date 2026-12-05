@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   List,
@@ -6,10 +6,11 @@ import {
   Sun,
   Television
 } from '@phosphor-icons/react'
-import { AdminConfettiProvider } from '../../components/admin/AdminConfettiButton'
+import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import { ADMIN_NAV_TABS, AdminNav } from '../../components/admin/AdminNav'
 import { BrandMark } from '../../components/layout/BrandMark'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
+import { useConnectionStatus } from '../../hooks/useConnectionStatus'
 import { ConnectionBanner } from '../../components/layout/ConnectionBanner'
 import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { useAuth } from '../../lib/AuthContext'
@@ -37,8 +38,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 }) => {
   const { user, logout } = useAuth()
   const { onlineAdmins } = useAdminRealtime()
+  const { online, realtimeOk } = useConnectionStatus()
   const { preference, resolvedTheme, setPreference } = useTheme()
   const navigate = useNavigate()
+  const layoutRef = useRef<HTMLDivElement | null>(null)
+  const mobileHeaderRef = useRef<HTMLDivElement | null>(null)
+  const isConnectionBannerVisible = !online || !realtimeOk
 
   // Sidebar collapse state on desktop persisted in localStorage (safe try/catch, first-paint accurate)
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
@@ -61,6 +66,42 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     }
   }, [isCollapsed])
 
+  // Keep the floating Confetti button clear of the sticky mobile header and connection banner
+  useEffect(() => {
+    const layoutEl = layoutRef.current
+    if (!layoutEl) return
+
+    const updateOffsets = () => {
+      const mobileHeaderHeight = mobileHeaderRef.current?.getBoundingClientRect().height ?? 0
+      if (mobileHeaderHeight > 0) {
+        layoutEl.style.setProperty('--admin-mobile-header-h', `${Math.ceil(mobileHeaderHeight)}px`)
+      }
+
+      const bannerEl = layoutEl.querySelector<HTMLElement>(':scope > [role="status"]')
+      const bannerHeight =
+        isConnectionBannerVisible && bannerEl
+          ? Math.ceil(bannerEl.getBoundingClientRect().height)
+          : isConnectionBannerVisible
+          ? 28
+          : 0
+      const desktopTop = bannerHeight > 0 ? Math.max(24, bannerHeight + 12) : 24
+      layoutEl.style.setProperty('--admin-confetti-desktop-top', `${desktopTop}px`)
+    }
+
+    updateOffsets()
+
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateOffsets)
+    if (mobileHeaderRef.current) {
+      observer.observe(mobileHeaderRef.current)
+    }
+    const bannerEl = layoutEl.querySelector<HTMLElement>(':scope > [role="status"]')
+    if (bannerEl) {
+      observer.observe(bannerEl)
+    }
+    return () => observer.disconnect()
+  }, [isConnectionBannerVisible])
+
   // Prevent scroll when mobile drawer is open
   useBodyScrollLock(isMobileDrawerOpen)
 
@@ -74,7 +115,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   }
 
   return (
-    <div className="relative min-h-dvh bg-bg text-text font-sans flex flex-col md:flex-row antialiased selection:bg-accent-bright selection:text-on-accent">
+    <div
+      ref={layoutRef}
+      className="relative min-h-dvh bg-bg text-text font-sans flex flex-col md:flex-row antialiased selection:bg-accent-bright selection:text-on-accent"
+    >
       <ConnectionBanner />
       <style>{`
         @keyframes fieldrConfettiCooldownBar {
@@ -91,6 +135,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           border-right-color: var(--border);
           border-right-color: color-mix(in srgb, var(--accent-bright) 10%, transparent);
           box-shadow: none;
+        }
+        .admin-confetti-floating {
+          top: calc(env(safe-area-inset-top, 0px) + var(--admin-mobile-header-h, 120px) + 12px);
+          right: calc(env(safe-area-inset-right, 0px) + 16px);
+        }
+        @media (min-width: 768px) {
+          .admin-confetti-floating {
+            top: calc(env(safe-area-inset-top, 0px) + var(--admin-confetti-desktop-top, 24px));
+            right: calc(env(safe-area-inset-right, 0px) + 24px);
+          }
         }
         @media (prefers-reduced-transparency: reduce) {
           .admin-desktop-sidebar {
@@ -126,7 +180,10 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       </aside>
 
       {/* Mobile Top Header */}
-      <div className="md:hidden flex flex-col frost border-b border-border sticky top-0 z-30">
+      <div
+        ref={mobileHeaderRef}
+        className="md:hidden flex flex-col frost border-b border-border sticky top-0 z-30"
+      >
         <div className="p-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
@@ -220,11 +277,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
       )}
 
+      {/* Floating Confetti Action */}
+      <AdminConfettiButton activeSeasonId={activeSeason?.id ?? null} />
+
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 max-w-7xl mx-auto w-full">
-        <AdminConfettiProvider activeSeasonId={activeSeason?.id ?? null}>
-          {children}
-        </AdminConfettiProvider>
+      <main className="relative flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 max-w-7xl mx-auto w-full">
+        {children}
       </main>
     </div>
   )

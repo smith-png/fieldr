@@ -25,23 +25,6 @@ export const SkeletonText: React.FC<SkeletonBaseProps & { width?: string }> = ({
   />
 )
 
-const SkeletonStatTile: React.FC<SkeletonBaseProps> = ({ className = '', style }) => (
-  <div
-    aria-hidden="true"
-    style={style}
-    className={`p-5 rounded-2xl bg-surface border border-border flex flex-col justify-between gap-3 ${className}`}
-  >
-    <div className="flex items-center justify-between">
-      <SkeletonText width="w-24" className="h-3" />
-      <SkeletonBlock className="w-8 h-8 rounded-xl" />
-    </div>
-    <div className="space-y-2 pt-1">
-      <SkeletonBlock className="w-20 h-7 rounded-lg" />
-      <SkeletonText width="w-32" className="h-2.5" />
-    </div>
-  </div>
-)
-
 export const SkeletonCard: React.FC<SkeletonBaseProps> = ({ className = '', style }) => (
   <div
     aria-hidden="true"
@@ -96,28 +79,52 @@ export const SkeletonTableRow: React.FC<{ columns?: number; className?: string }
 )
 
 export const AdminDashboardSkeleton: React.FC = () => (
-  <div aria-hidden="true" className="space-y-8">
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-      <div className="space-y-2">
-        <SkeletonText width="w-28" className="h-3" />
-        <SkeletonBlock className="w-56 h-8 rounded-lg" />
-      </div>
-      <div className="flex items-center gap-2.5">
-        <SkeletonBlock className="w-28 h-9 rounded-xl" />
-        <SkeletonBlock className="w-28 h-9 rounded-xl" />
-      </div>
+  <div aria-hidden="true" className="space-y-6 min-w-0">
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border pr-[72px] sm:pr-16 md:pr-[72px] lg:pr-16">
+      <SkeletonBlock className="w-56 sm:w-64 h-9 sm:h-10 rounded-xl" />
+      <SkeletonBlock className="w-48 h-10 rounded-full shrink-0" />
     </div>
 
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <SkeletonStatTile />
-      <SkeletonStatTile />
-      <SkeletonStatTile />
-      <SkeletonStatTile />
-    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      <div className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6 min-w-0">
+        <div className="pb-5 border-b border-border">
+          <SkeletonBlock className="w-24 h-7 rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-bg border border-border rounded-2xl p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <SkeletonText width="w-28" className="h-4" />
+                <SkeletonBlock className="w-9 h-9 rounded-full shrink-0" />
+              </div>
+              <SkeletonBlock className="w-16 h-9 rounded-lg" />
+            </div>
+          ))}
+        </div>
+      </div>
 
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <SkeletonCard className="lg:col-span-2 min-h-[260px]" />
-      <SkeletonCard className="min-h-[260px]" />
+      <div className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6 min-w-0">
+        <div className="pb-5 border-b border-border">
+          <SkeletonBlock className="w-32 h-7 rounded-lg" />
+        </div>
+        <div className="grid grid-cols-1 gap-3">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-bg border border-border rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <SkeletonBlock className="w-9 h-9 rounded-full shrink-0" />
+                <SkeletonText width="w-40" className="h-4" />
+              </div>
+              <SkeletonBlock className="w-4 h-4 rounded shrink-0" />
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   </div>
 )
@@ -126,46 +133,40 @@ export const AdminTableSkeleton: React.FC<{ rows?: number; columns?: number }> =
   rows = 6,
   columns = 6
 }) => (
-  <div aria-hidden="true" className="space-y-6">
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-      <div className="space-y-2">
-        <SkeletonText width="w-28" className="h-3" />
-        <SkeletonBlock className="w-52 h-8 rounded-lg" />
-      </div>
-      <div className="flex items-center gap-2.5">
-        <SkeletonBlock className="w-32 h-9 rounded-xl" />
-      </div>
+  <div aria-hidden="true" className="space-y-6 min-w-0">
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border pr-[72px] sm:pr-16 md:pr-[72px] lg:pr-16">
+      <SkeletonBlock className="w-52 h-9 sm:h-10 rounded-xl" />
+      <SkeletonBlock className="w-36 h-10 rounded-full shrink-0" />
     </div>
 
-    <div className="bg-surface border border-border rounded-2xl overflow-hidden">
-      <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
-        <SkeletonBlock className="w-64 h-9 rounded-xl" />
+    <div className="bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-6 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SkeletonBlock className="w-64 h-[42px] rounded-xl" />
         <div className="flex items-center gap-2">
-          <SkeletonBlock className="w-24 h-9 rounded-xl" />
-          <SkeletonBlock className="w-24 h-9 rounded-xl" />
+          <SkeletonBlock className="w-24 h-[42px] rounded-xl" />
+          <SkeletonBlock className="w-24 h-[42px] rounded-xl" />
         </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <tbody>
-            {Array.from({ length: rows }).map((_, i) => (
-              <SkeletonTableRow key={i} columns={columns} />
-            ))}
-          </tbody>
-        </table>
+      <div className="bg-bg border border-border rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <tbody>
+              {Array.from({ length: rows }).map((_, i) => (
+                <SkeletonTableRow key={i} columns={columns} />
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
 )
 
 export const AdminCardsSkeleton: React.FC<{ count?: number }> = ({ count = 6 }) => (
-  <div aria-hidden="true" className="space-y-6">
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-      <div className="space-y-2">
-        <SkeletonText width="w-28" className="h-3" />
-        <SkeletonBlock className="w-52 h-8 rounded-lg" />
-      </div>
-      <SkeletonBlock className="w-32 h-9 rounded-xl" />
+  <div aria-hidden="true" className="space-y-6 min-w-0">
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border pr-[72px] sm:pr-16 md:pr-[72px] lg:pr-16">
+      <SkeletonBlock className="w-52 h-9 sm:h-10 rounded-xl" />
+      <SkeletonBlock className="w-36 h-10 rounded-full shrink-0" />
     </div>
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       {Array.from({ length: count }).map((_, i) => (
@@ -180,7 +181,7 @@ export const AdminShellSkeleton: React.FC<{ children?: React.ReactNode }> = ({ c
     aria-hidden="true"
     className="min-h-dvh bg-bg text-text font-sans flex flex-col md:flex-row antialiased"
   >
-    <aside className="hidden md:flex flex-col justify-between bg-surface border-r border-border shrink-0 w-64 lg:w-72 p-5">
+    <aside className="hidden md:flex flex-col justify-between bg-surface border-r border-border shrink-0 w-[264px] px-4 py-5">
       <div className="flex flex-col gap-5">
         <div className="pb-4 border-b border-border flex items-center justify-between">
           <SkeletonBlock className="w-28 h-8 rounded-lg" />
@@ -191,7 +192,7 @@ export const AdminShellSkeleton: React.FC<{ children?: React.ReactNode }> = ({ c
         </div>
         <SkeletonBlock className="w-full h-20 rounded-xl" />
         <div className="flex flex-col gap-1.5">
-          {Array.from({ length: 8 }).map((_, idx) => (
+          {Array.from({ length: 9 }).map((_, idx) => (
             <SkeletonBlock key={idx} className="w-full h-[42px] rounded-xl" />
           ))}
         </div>
@@ -202,18 +203,25 @@ export const AdminShellSkeleton: React.FC<{ children?: React.ReactNode }> = ({ c
       </div>
     </aside>
 
-    <div className="md:hidden bg-surface border-b border-border p-4 flex items-center justify-between">
-      <div className="flex items-center gap-3">
-        <SkeletonBlock className="w-9 h-9 rounded-xl" />
-        <SkeletonBlock className="w-20 h-7 rounded-lg" />
+    <div className="md:hidden flex flex-col bg-surface border-b border-border">
+      <div className="p-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <SkeletonBlock className="w-9 h-9 rounded-xl" />
+          <SkeletonBlock className="w-20 h-7 rounded-lg" />
+        </div>
+        <div className="flex items-center gap-2">
+          <SkeletonBlock className="w-9 h-9 rounded-xl" />
+          <SkeletonBlock className="w-9 h-9 rounded-xl" />
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        <SkeletonBlock className="w-9 h-9 rounded-xl" />
-        <SkeletonBlock className="w-9 h-9 rounded-xl" />
+      <div className="flex items-center gap-1.5 overflow-hidden px-4 pb-3">
+        {Array.from({ length: 5 }).map((_, idx) => (
+          <SkeletonBlock key={idx} className="h-9 w-24 rounded-xl shrink-0" />
+        ))}
       </div>
     </div>
 
-    <main className="flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 md:pr-40 lg:pr-44 max-w-7xl mx-auto w-full">
+    <main className="flex-1 overflow-y-auto p-5 sm:p-8 lg:p-10 max-w-7xl mx-auto w-full">
       {children || <AdminDashboardSkeleton />}
     </main>
   </div>
@@ -221,40 +229,58 @@ export const AdminShellSkeleton: React.FC<{ children?: React.ReactNode }> = ({ c
 
 export const PublicPageSkeleton: React.FC<{ variant?: 'cards' | 'profile' | 'content' }> = ({
   variant = 'cards'
-}) => (
-  <div aria-hidden="true" className="min-h-dvh bg-bg text-text flex flex-col overflow-x-clip">
-    <header className="w-full max-w-7xl mx-auto h-16 px-6 md:px-16 lg:px-24 flex items-center justify-between">
-      <div className="flex items-center gap-3">
-        <SkeletonBlock className="w-10 h-10 rounded-2xl" />
-        <SkeletonBlock className="w-20 h-5 rounded-full hidden sm:block" />
-      </div>
-    </header>
+}) => {
+  const mainWidthClass =
+    variant === 'profile'
+      ? 'max-w-6xl'
+      : variant === 'content'
+      ? 'max-w-4xl'
+      : 'max-w-7xl'
 
-    <main className="flex-1 w-full max-w-7xl mx-auto px-6 md:px-16 lg:px-24 pt-10 sm:pt-14 pb-20 space-y-8">
-      <div className="pb-5 border-b border-border">
-        <SkeletonBlock className="w-56 sm:w-72 h-10 rounded-2xl" />
-      </div>
+  return (
+    <div aria-hidden="true" className="min-h-dvh bg-bg text-text flex flex-col overflow-x-clip">
+      <header className="w-full pt-[env(safe-area-inset-top,0px)]">
+        <div className="w-full max-w-7xl mx-auto h-16 px-6 md:px-16 lg:px-24 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <SkeletonBlock className="w-9 h-9 rounded-xl" />
+            <div className="space-y-1">
+              <SkeletonBlock className="w-16 h-4 rounded-md" />
+              <SkeletonBlock className="w-14 h-2.5 rounded-md" />
+            </div>
+          </div>
+          <SkeletonBlock className="w-20 h-9 rounded-full" />
+        </div>
+      </header>
 
-      {variant === 'profile' ? (
-        <div className="space-y-6 max-w-5xl">
-          <SkeletonCard className="rounded-3xl min-h-[180px]" />
-          <SkeletonCard className="rounded-3xl min-h-[220px]" />
+      <main
+        className={`flex-1 w-full ${mainWidthClass} mx-auto px-6 md:px-16 lg:px-24 pt-10 sm:pt-14 pb-20 min-w-0`}
+      >
+        <div className="pb-5 mb-8 border-b border-border space-y-1.5">
+          <SkeletonBlock className="w-28 h-3.5 rounded-md" />
+          <SkeletonBlock className="w-56 sm:w-72 h-9 sm:h-10 rounded-xl" />
         </div>
-      ) : variant === 'content' ? (
-        <div className="space-y-6 max-w-4xl">
-          <SkeletonBlock className="w-full h-56 rounded-3xl" />
-          <SkeletonBlock className="w-full h-40 rounded-3xl" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <SkeletonCard key={idx} className="rounded-3xl min-h-[210px]" />
-          ))}
-        </div>
-      )}
-    </main>
-  </div>
-)
+
+        {variant === 'profile' ? (
+          <div className="space-y-10">
+            <SkeletonCard className="rounded-2xl min-h-[180px]" />
+            <SkeletonCard className="rounded-2xl min-h-[220px]" />
+          </div>
+        ) : variant === 'content' ? (
+          <div className="space-y-6">
+            <SkeletonBlock className="w-full h-56 rounded-2xl" />
+            <SkeletonBlock className="w-full h-40 rounded-2xl" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <SkeletonCard key={idx} className="rounded-2xl min-h-[210px]" />
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
 
 export const ProjectorPageSkeleton: React.FC = () => (
   <div

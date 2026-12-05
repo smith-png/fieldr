@@ -56,7 +56,7 @@ const AthleteDeckPlaceholder: React.FC = () => (
 
 // Reserves the exact space of the desktop hero deck (stack + control row) so nothing shifts on load
 const AthleteDeckHeroPlaceholder: React.FC = () => (
-  <div aria-hidden="true" className="w-full max-w-[420px]">
+  <div aria-hidden="true" className="w-full max-w-[340px]">
     <div className="h-[388px]" />
     <div className="mt-5 h-11" />
   </div>

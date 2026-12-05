@@ -137,10 +137,21 @@ export const ReelsPage: React.FC = () => {
         </div>
 
         {isLoading ? (
-          <div className={`${PUBLIC_CARD} space-y-5`}>
-            <SkeletonText width="w-1/2" className="h-6" />
-            <SkeletonBlock className="h-12 bg-bg border border-border rounded-2xl" />
-            <SkeletonBlock className="h-36 bg-bg border border-border rounded-2xl" />
+          <div aria-hidden="true" className="space-y-10">
+            <header className={PUBLIC_PAGE_HEADER}>
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <SkeletonBlock className="h-3.5 w-32 rounded-md mb-1.5" />
+                <SkeletonBlock className="h-9 sm:h-10 w-64 max-w-full rounded-xl" />
+                <SkeletonText width="w-80 max-w-full" className="h-4 mt-1" />
+              </div>
+              <SkeletonBlock className="h-4 w-36 rounded-md shrink-0" />
+            </header>
+
+            <div className={`${PUBLIC_CARD} space-y-5`}>
+              <SkeletonText width="w-1/2" className="h-6" />
+              <SkeletonBlock className="h-12 bg-bg border border-border rounded-2xl" />
+              <SkeletonBlock className="h-36 bg-bg border border-border rounded-2xl" />
+            </div>
           </div>
         ) : !settings || phase === 'hidden' ? (
           <EmptyState

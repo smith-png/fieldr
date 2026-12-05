@@ -16,7 +16,6 @@ import {
 } from '../../lib/queryCache'
 import { useToast } from '../../lib/ToastContext'
 import { Button, EmptyState, ErrorState, SkeletonTableRow } from '../../components/ui'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import {
   ADMIN_CARD,
   ADMIN_INPUT,
@@ -360,7 +359,6 @@ export const AdminLogs: React.FC<AdminLogsProps> = ({ activeSeason, teams }) => 
           >
             Download CSV
           </Button>
-          <AdminConfettiButton />
         </div>
       </header>
 

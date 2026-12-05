@@ -10,7 +10,6 @@ import {
 import { useAuth } from '../../lib/AuthContext'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, ErrorState, SkeletonBlock, SkeletonTableRow } from '../../components/ui'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -418,21 +417,18 @@ export const AdminAccounts: React.FC = () => {
       <header className={ADMIN_PAGE_HEADER}>
         <h1 className={ADMIN_PAGE_TITLE}>Accounts</h1>
 
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          <Button
-            type="button"
-            variant="secondary"
-            size="md"
-            leftIcon={ArrowsClockwise}
-            isLoading={isRefreshing}
-            disabled={isLoading || isRefreshing}
-            onClick={() => void loadData({ force: true })}
-            className="rounded-full"
-          >
-            Refresh
-          </Button>
-          <AdminConfettiButton />
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="md"
+          leftIcon={ArrowsClockwise}
+          isLoading={isRefreshing}
+          disabled={isLoading || isRefreshing}
+          onClick={() => void loadData({ force: true })}
+          className="rounded-full self-start sm:self-auto"
+        >
+          Refresh
+        </Button>
       </header>
 
       {/* Admin Sessions Card */}

@@ -124,48 +124,56 @@ function sortSportsList(sports: string[]): string[] {
 }
 
 const ResultsLoadingSkeleton: React.FC = () => (
-  <div aria-hidden="true" className="space-y-16 sm:space-y-20">
+  <div aria-hidden="true" className="space-y-16 sm:space-y-24">
     {/* Overview card skeleton */}
     <div className="space-y-5">
-      <div className="flex items-center justify-between pb-3.5 border-b border-border">
-        <SkeletonBlock className="w-28 h-6 rounded-lg" />
+      <div className={PUBLIC_SECTION_HEADER}>
+        <div className="flex items-baseline gap-3">
+          <SkeletonBlock className="w-5 h-4 rounded" />
+          <SkeletonBlock className="w-28 h-7 rounded-lg" />
+        </div>
       </div>
-      <div className="bg-surface border border-border rounded-2xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
-        <div className="lg:col-span-5 space-y-6 pb-6 lg:pb-0 border-b lg:border-b-0 lg:border-r border-border lg:pr-8">
-          <div className="grid grid-cols-3 gap-4">
+      <div className="bg-surface border border-border rounded-2xl p-6 sm:p-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          <div className="lg:col-span-5 pb-7 lg:pb-0 border-b lg:border-b-0 lg:border-r border-border lg:pr-8">
+            <div className="grid grid-cols-3 gap-3 sm:gap-6">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="space-y-1.5 min-w-0">
+                  <SkeletonText width="w-14" className="h-3.5" />
+                  <SkeletonBlock className="w-14 h-7 min-[400px]:h-8 sm:h-9 rounded-lg" />
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 pt-5 border-t border-border/70 space-y-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <SkeletonText width="w-24" className="h-3.5" />
+                <SkeletonText width="w-24" className="h-3.5" />
+              </div>
+              <SkeletonBlock className="w-full h-2 rounded-full" />
+            </div>
+          </div>
+          <div className="lg:col-span-7 space-y-4">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="space-y-2">
-                <SkeletonText width="w-14" className="h-3" />
-                <SkeletonBlock className="w-14 h-9 rounded-lg" />
+              <div key={i} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <SkeletonText width="w-24" className="h-4" />
+                  <SkeletonText width="w-40" className="h-3.5" />
+                </div>
+                <SkeletonBlock className="w-full h-1.5 rounded-full" />
               </div>
             ))}
           </div>
-          <div className="pt-5 border-t border-border/70 space-y-2">
-            <div className="flex items-center justify-between">
-              <SkeletonText width="w-24" className="h-3" />
-              <SkeletonText width="w-20" className="h-3" />
-            </div>
-            <SkeletonBlock className="w-full h-2 rounded-full" />
-          </div>
-        </div>
-        <div className="lg:col-span-7 space-y-4">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <SkeletonText width="w-24" className="h-3.5" />
-                <SkeletonText width="w-40" className="h-3" />
-              </div>
-              <SkeletonBlock className="w-full h-1.5 rounded-full" />
-            </div>
-          ))}
         </div>
       </div>
     </div>
 
     {/* Feed & compact filter bar skeleton */}
     <div className="space-y-6">
-      <div className="flex items-center justify-between pb-3.5 border-b border-border">
-        <SkeletonBlock className="w-32 h-6 rounded-lg" />
+      <div className={PUBLIC_SECTION_HEADER}>
+        <div className="flex items-baseline gap-3">
+          <SkeletonBlock className="w-5 h-4 rounded" />
+          <SkeletonBlock className="w-32 h-7 rounded-lg" />
+        </div>
         <SkeletonBlock className="w-14 h-4 rounded-lg" />
       </div>
 
@@ -177,8 +185,8 @@ const ResultsLoadingSkeleton: React.FC = () => (
       {/* Desktop single-row filter skeleton */}
       <div className="hidden sm:grid grid-cols-3 gap-3">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="space-y-1.5">
-            <SkeletonText width="w-12" className="h-3" />
+          <div key={i} className="space-y-1">
+            <SkeletonText width="w-12" className="h-3.5" />
             <SkeletonBlock className="h-[44px] rounded-2xl" />
           </div>
         ))}
@@ -190,21 +198,21 @@ const ResultsLoadingSkeleton: React.FC = () => (
             <div className="flex items-center justify-between gap-3 sm:gap-5">
               <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
                 <SkeletonBlock className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0" />
-                <div className="space-y-2 flex-1 min-w-0">
-                  <SkeletonText width="w-40" className="h-5" />
-                  <SkeletonText width="w-28" className="h-3.5" />
+                <div className="space-y-1 flex-1 min-w-0">
+                  <SkeletonText width="w-40" className="h-5 sm:h-6" />
+                  <SkeletonText width="w-28" className="h-4 sm:h-5" />
                   <SkeletonBlock className="w-12 h-5 rounded-md" />
                 </div>
               </div>
               <SkeletonBlock className="hidden sm:block w-28 h-7 rounded-full shrink-0" />
-              <div className="space-y-1.5 flex flex-col items-end shrink-0">
-                <SkeletonBlock className="w-20 h-5 rounded-md" />
-                <SkeletonText width="w-12" className="hidden sm:block h-3" />
+              <div className="space-y-1 flex flex-col items-end shrink-0 sm:min-w-[104px]">
+                <SkeletonBlock className="w-20 h-5 sm:h-6 rounded-md" />
+                <SkeletonText width="w-12" className="hidden sm:block h-3.5" />
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-border/70 flex items-center justify-between gap-3 sm:hidden">
               <SkeletonBlock className="w-28 h-7 rounded-full" />
-              <SkeletonText width="w-12" className="h-3" />
+              <SkeletonText width="w-12" className="h-3.5" />
             </div>
           </div>
         ))}

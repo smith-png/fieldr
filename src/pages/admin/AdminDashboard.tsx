@@ -8,7 +8,6 @@ import {
   Users
 } from '@phosphor-icons/react'
 import { Button, EmptyState } from '../../components/ui'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -61,7 +60,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             Switch Projector Scene
           </Button>
-          <AdminConfettiButton />
         </div>
       </header>
 

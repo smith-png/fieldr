@@ -177,8 +177,8 @@ export const RulesPage: React.FC = () => {
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0 pl-7 sm:pl-0">
-                  <SkeletonBlock className="h-9 w-[4.5rem] rounded-full" />
-                  <SkeletonBlock className="h-9 w-[6.5rem] rounded-full" />
+                  <SkeletonBlock className="h-11 w-[4.5rem] rounded-full" />
+                  <SkeletonBlock className="h-11 w-[6.5rem] rounded-full" />
                 </div>
               </li>
             ))}

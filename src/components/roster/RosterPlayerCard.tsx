@@ -3,6 +3,7 @@ import type { PublicPlayer, PublicTeam } from '../../types'
 import { formatAthleteCode } from '../../lib/data/client'
 import { getInitials, getValidTeamColor } from '../../lib/utils'
 import { PhotoPlaceholder } from './PhotoPlaceholder'
+import { SkeletonBlock, SkeletonText } from '../ui/Skeleton'
 
 export interface RosterPlayerCardProps {
   player: PublicPlayer
@@ -147,3 +148,28 @@ const RosterPlayerCardInner: React.FC<RosterPlayerCardProps> = ({
 }
 
 export const RosterPlayerCard = React.memo(RosterPlayerCardInner)
+
+export const RosterPlayerCardSkeleton: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="rounded-2xl border border-border bg-surface p-4 sm:p-5 flex flex-col justify-between min-w-0"
+  >
+    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-border">
+      <SkeletonBlock className="h-4 w-12 rounded-md" />
+      <SkeletonBlock className="w-2.5 h-2.5 rounded-full shrink-0" />
+    </div>
+
+    <div className="flex items-start gap-3.5 mb-3 min-w-0">
+      <SkeletonBlock className="w-13 h-13 rounded-2xl shrink-0" />
+      <div className="flex-1 min-w-0 space-y-1.5 pt-0.5">
+        <SkeletonText width="w-3/4" className="h-5" />
+        <SkeletonText width="w-1/2" className="h-4" />
+      </div>
+    </div>
+
+    <div className="mt-auto pt-2.5 sm:pt-3 border-t border-border flex items-baseline justify-between gap-2">
+      <SkeletonText width="w-28" className="h-4" />
+      <SkeletonText width="w-10" className="h-4" />
+    </div>
+  </div>
+)

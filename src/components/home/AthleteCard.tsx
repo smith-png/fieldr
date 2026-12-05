@@ -8,7 +8,13 @@ import { prefetchRoute } from '../../lib/queryCache'
 import { getInitials } from '../../lib/utils'
 import { PhotoPlaceholder } from '../roster/PhotoPlaceholder'
 import { SkeletonBlock } from '../ui/Skeleton'
-import { CLOSED_STACK_EDGES } from './athleteDeckUtils'
+import {
+  CLOSED_STACK_ALL_EDGES,
+  DECK_CARD_SIZE_CLASS,
+  DECK_CONTROLS_ROW_BASE_CLASS,
+  HERO_DECK_STAGE_CLASS,
+  SECTION_DECK_STAGE_CLASS
+} from './athleteDeckUtils'
 
 export interface AthleteCardBackProps {
   label?: string
@@ -373,29 +379,75 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
 
 AthleteCard.displayName = 'AthleteCard'
 
-export const AthleteDeckSkeleton: React.FC = () => (
+export interface AthleteDeckSkeletonProps {
+  variant?: 'section' | 'hero'
+}
+
+export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
+  variant = 'section'
+}) => (
   <div aria-busy="true" aria-label="Loading featured athletes deck">
-    <div className="relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center overflow-visible">
-      <div className="relative w-[236px] sm:w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7]">
-        {CLOSED_STACK_EDGES.slice()
-          .reverse()
-          .map((edge, i) => (
-            <div
-              key={i}
-              aria-hidden="true"
-              style={{
-                transform: `translate3d(${edge.x}px, ${edge.y}px, 0)`,
-                opacity: edge.opacity
-              }}
-              className="athlete-card-rim absolute inset-0 rounded-2xl bg-surface"
-            />
-          ))}
-        <div className="athlete-card-rim relative w-full h-full rounded-2xl bg-surface p-5 flex flex-col items-center justify-center gap-5 overflow-hidden">
-          <SkeletonBlock className="w-16 h-16 rounded-2xl" />
-          <SkeletonBlock className="w-24 h-6 rounded-full" />
+    <div
+      className={
+        variant === 'hero'
+          ? HERO_DECK_STAGE_CLASS
+          : SECTION_DECK_STAGE_CLASS
+      }
+    >
+      <div className="flex items-center justify-center">
+        <div className={`relative ${DECK_CARD_SIZE_CLASS}`}>
+          {CLOSED_STACK_ALL_EDGES.slice()
+            .reverse()
+            .map((edge, i) => (
+              <div
+                key={i}
+                aria-hidden="true"
+                style={{
+                  transform: `translate3d(${edge.x}px, ${edge.y}px, 0) rotate(${edge.rotate ?? 0}deg)`,
+                  opacity: edge.opacity
+                }}
+                className="athlete-card-rim absolute inset-0 rounded-2xl bg-surface shadow-md"
+              />
+            ))}
+          <div className="athlete-card-rim relative w-full h-full rounded-2xl bg-surface shadow-xl p-5 flex flex-col items-center justify-center gap-5 overflow-hidden">
+            <SkeletonBlock className="w-16 h-16 rounded-2xl" />
+            <SkeletonBlock className="w-24 h-6 rounded-full" />
+          </div>
         </div>
       </div>
+
+      {variant !== 'hero' && (
+        <div aria-hidden="true" className="hidden md:flex flex-col items-start gap-4 pl-6 lg:pl-12">
+          <SkeletonBlock className="h-3.5 w-36 rounded-md" />
+          <SkeletonBlock className="h-8 lg:h-9 w-64 rounded-xl" />
+          <div className="space-y-2 w-full max-w-[34ch]">
+            <SkeletonBlock className="h-4 w-full rounded-md" />
+            <SkeletonBlock className="h-4 w-4/5 rounded-md" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <SkeletonBlock className="h-7 w-16 rounded-full" />
+            <SkeletonBlock className="h-7 w-16 rounded-full" />
+            <SkeletonBlock className="h-7 w-20 rounded-full" />
+          </div>
+          <SkeletonBlock className="h-12 w-36 rounded-full" />
+        </div>
+      )}
     </div>
-    <div className="mt-5 h-11" aria-hidden="true" />
+
+    <div
+      aria-hidden="true"
+      className={`${DECK_CONTROLS_ROW_BASE_CLASS} ${
+        variant === 'hero' ? 'justify-end' : 'justify-center'
+      }`}
+    >
+      {variant === 'hero' ? (
+        <>
+          <SkeletonBlock className="h-11 w-[168px] rounded-full" />
+          <SkeletonBlock className="w-11 h-11 rounded-full shrink-0" />
+        </>
+      ) : (
+        <SkeletonBlock className="md:hidden h-11 w-48 rounded-full" />
+      )}
+    </div>
   </div>
 )

@@ -34,6 +34,14 @@ export const CLOSED_STACK_ALL_EDGES: readonly StackEdgePose[] = [
   { x: 0, y: 20, rotate: 0, opacity: 0.38 }
 ]
 
+// Shared layout classes for real closed deck, skeleton, and lazy-load placeholders
+export const HERO_DECK_WRAPPER_CLASS = 'w-full max-w-[340px]'
+export const HERO_DECK_STAGE_CLASS = 'relative h-[388px] flex items-center justify-end pr-4 touch-pan-y'
+export const SECTION_DECK_STAGE_CLASS =
+  'relative h-[388px] sm:h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center md:grid md:grid-cols-2 touch-pan-y'
+export const DECK_CARD_SIZE_CLASS = 'w-[236px] sm:w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7]'
+export const DECK_CONTROLS_ROW_BASE_CLASS = 'mt-5 h-11 flex items-center gap-4'
+
 // Module-level session memory: resets on browser refresh, never reshuffles on in-app navigation
 let chosenPlayerCodes: string[] | null = null
 let chosenSeasonId: string | null = null

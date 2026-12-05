@@ -21,7 +21,6 @@ import {
   X,
   XCircle
 } from '@phosphor-icons/react'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import type {
   AuctionBid,
   AuctionSale,
@@ -967,7 +966,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
           Below 768px: single column in order Header -> Stage -> Queue -> Bid History -> Recent Sales. */}
       <div className="grid grid-cols-1 md:grid-cols-12 md:grid-rows-[auto_auto_1fr] gap-6 xl:gap-8 items-start">
         {/* 1. HEADER */}
-        <header className="md:col-start-1 md:col-span-8 md:row-start-1 min-w-0 rounded-3xl bg-surface border border-border p-5 sm:p-6 xl:p-8 shadow-sm flex flex-wrap items-center justify-between gap-5">
+        <header className="md:col-start-1 md:col-span-8 md:row-start-1 min-w-0 rounded-3xl bg-surface border border-border p-5 pr-[72px] sm:p-6 sm:pr-16 md:pr-6 xl:p-8 shadow-sm flex flex-wrap items-center justify-between gap-5">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
             <h1 className="font-syne font-extrabold text-2xl sm:text-3xl text-text tracking-tight whitespace-nowrap">
               Auction Room
@@ -987,54 +986,51 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-            {/* Sport Tabs Segmented Control */}
-            <div className="w-fit max-w-full overflow-x-auto thin-scrollbar rounded-full bg-surface-2 border border-border">
-              <div
-                role="tablist"
-                aria-label="Select Auction Sport"
-                className="flex flex-nowrap items-center gap-1 p-1 w-max"
-              >
-                {sports.map((sport) => {
-                  const isSelected =
-                    sport.name.toLowerCase() === selectedSportName.toLowerCase() ||
-                    sport.id.toLowerCase() === selectedSportName.toLowerCase()
-                  const availableCount = players.filter(
-                    (p) =>
-                      (p.sport.toLowerCase() === sport.name.toLowerCase() ||
-                        p.sport.toLowerCase() === sport.id.toLowerCase()) &&
-                      (p.status === 'available' || p.status === 'unsold')
-                  ).length
+          {/* Sport Tabs Segmented Control */}
+          <div className="w-fit max-w-full overflow-x-auto thin-scrollbar rounded-full bg-surface-2 border border-border">
+            <div
+              role="tablist"
+              aria-label="Select Auction Sport"
+              className="flex flex-nowrap items-center gap-1 p-1 w-max"
+            >
+              {sports.map((sport) => {
+                const isSelected =
+                  sport.name.toLowerCase() === selectedSportName.toLowerCase() ||
+                  sport.id.toLowerCase() === selectedSportName.toLowerCase()
+                const availableCount = players.filter(
+                  (p) =>
+                    (p.sport.toLowerCase() === sport.name.toLowerCase() ||
+                      p.sport.toLowerCase() === sport.id.toLowerCase()) &&
+                    (p.status === 'available' || p.status === 'unsold')
+                ).length
 
-                  return (
-                    <button
-                      key={sport.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => setSelectedSportName(sport.name)}
-                      className={`h-9 px-3.5 rounded-full text-sm font-sans leading-none shrink-0 whitespace-nowrap transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 inline-flex items-center justify-center gap-2 cursor-pointer ${
+                return (
+                  <button
+                    key={sport.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedSportName(sport.name)}
+                    className={`h-9 px-3.5 rounded-full text-sm font-sans leading-none shrink-0 whitespace-nowrap transition-[opacity,transform] duration-150 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 inline-flex items-center justify-center gap-2 cursor-pointer ${
+                      isSelected
+                        ? 'bg-btn-bg text-btn-fg font-medium'
+                        : 'text-muted hover:text-text font-normal'
+                    }`}
+                  >
+                    <span>{sport.name}</span>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full border text-xs font-mono tabular-nums leading-none ${
                         isSelected
-                          ? 'bg-btn-bg text-btn-fg font-medium'
-                          : 'text-muted hover:text-text font-normal'
+                          ? 'bg-surface/20 border-transparent text-btn-fg'
+                          : 'bg-surface border-border text-muted'
                       }`}
                     >
-                      <span>{sport.name}</span>
-                      <span
-                        className={`inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full border text-xs font-mono tabular-nums leading-none ${
-                          isSelected
-                            ? 'bg-surface/20 border-transparent text-btn-fg'
-                            : 'bg-surface border-border text-muted'
-                        }`}
-                      >
-                        {availableCount}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+                      {availableCount}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
-            <AdminConfettiButton />
           </div>
         </header>
 
@@ -1482,7 +1478,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
           className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-3 md:sticky md:top-4 h-[75dvh] md:h-[calc(100dvh-2rem)] min-h-[32rem] min-w-0 rounded-3xl bg-surface border border-border shadow-sm flex flex-col overflow-x-hidden overflow-y-auto thin-scrollbar"
         >
           <div className="p-5 xl:p-6 border-b border-border flex flex-col gap-4 shrink-0 bg-surface">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center justify-between gap-2 flex-wrap md:pr-14 lg:pr-12">
               <div className="flex items-center gap-2 min-w-0">
                 <Users size={18} className="text-accent-bright shrink-0" weight="bold" />
                 <h2 className="font-syne font-bold text-base sm:text-lg text-text truncate">

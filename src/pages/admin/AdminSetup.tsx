@@ -14,7 +14,6 @@ import {
   WarningCircle,
   X
 } from '@phosphor-icons/react'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import { useToast } from '../../lib/ToastContext'
 import {
   CONFLICT_TOAST_MESSAGE,
@@ -1319,45 +1318,42 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   return (
     <div className="space-y-6">
       {/* Page Header & Single-Row Horizontal Tab Bar */}
-      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-5 border-b border-border">
+      <header className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-5 border-b border-border pr-[72px] sm:pr-16 md:pr-[72px] lg:pr-16">
         <h1 className="font-syne font-extrabold text-3xl sm:text-4xl tracking-tight text-text">
           System Setup
         </h1>
 
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto lg:justify-end min-w-0">
-          <div className="max-w-full overflow-x-auto pb-1 -mb-1">
-            <div
-              role="tablist"
-              aria-label="System Setup sections"
-              className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max"
-            >
-              {SETUP_TABS.map((tab, index) => {
-                const isSelected = activeTab === tab.value
-                return (
-                  <button
-                    key={tab.value}
-                    ref={(el) => {
-                      tabButtonRefs.current[index] = el
-                    }}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    tabIndex={isSelected ? 0 : -1}
-                    onClick={() => setActiveTab(tab.value)}
-                    onKeyDown={(e) => handleTabKeyDown(e, index)}
-                    className={`min-h-[38px] px-4 py-1.5 rounded-full text-sm font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
-                      isSelected
-                        ? 'bg-btn-bg text-btn-fg font-medium'
-                        : 'text-muted hover:text-text font-normal'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                )
-              })}
-            </div>
+        <div className="w-full lg:w-auto overflow-x-auto pb-1 -mb-1">
+          <div
+            role="tablist"
+            aria-label="System Setup sections"
+            className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max"
+          >
+            {SETUP_TABS.map((tab, index) => {
+              const isSelected = activeTab === tab.value
+              return (
+                <button
+                  key={tab.value}
+                  ref={(el) => {
+                    tabButtonRefs.current[index] = el
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
+                  onClick={() => setActiveTab(tab.value)}
+                  onKeyDown={(e) => handleTabKeyDown(e, index)}
+                  className={`min-h-[38px] px-4 py-1.5 rounded-full text-sm font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                    isSelected
+                      ? 'bg-btn-bg text-btn-fg font-medium'
+                      : 'text-muted hover:text-text font-normal'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
           </div>
-          <AdminConfettiButton />
         </div>
       </header>
 
@@ -1468,12 +1464,22 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   )}
 
                   {isLoadingCarousel ? (
-                    <div className="space-y-2">
+                    <div
+                      aria-hidden="true"
+                      className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border"
+                    >
                       {[1, 2, 3].map((i) => (
-                        <SkeletonBlock
+                        <div
                           key={i}
-                          className="h-11 bg-bg border border-border rounded-xl"
-                        />
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                        >
+                          <SkeletonBlock className="h-4 w-3/5 rounded-md" />
+                          <div className="flex items-center gap-1 shrink-0">
+                            {[0, 1, 2, 3].map((btn) => (
+                              <SkeletonBlock key={btn} className="w-8 h-8 rounded-full" />
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   ) : carouselItems.length === 0 ? (
@@ -2694,12 +2700,25 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
           </form>
 
           {isLoadingSports ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div
+              aria-hidden="true"
+              className="bg-bg border border-border rounded-2xl overflow-hidden divide-y divide-border"
+            >
               {[1, 2, 3, 4].map((i) => (
-                <SkeletonBlock
+                <div
                   key={i}
-                  className="h-14 bg-bg border border-border rounded-2xl"
-                />
+                  className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <SkeletonBlock className="h-4 w-36 rounded-md" />
+                    <SkeletonBlock className="h-5 w-16 rounded-full" />
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {[0, 1, 2, 3].map((btn) => (
+                      <SkeletonBlock key={btn} className="w-8 h-8 rounded-full" />
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           ) : !selectedSport || selectedSport.roles.length === 0 ? (

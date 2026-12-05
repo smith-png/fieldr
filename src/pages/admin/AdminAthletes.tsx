@@ -11,7 +11,6 @@ import {
   UserPlus,
   X
 } from '@phosphor-icons/react'
-import { AdminConfettiButton } from '../../components/admin/AdminConfettiButton'
 import type { AcademicYear, Athlete, AthleteCareerEntry, Season, Sport } from '../../types'
 import {
   createAthlete,
@@ -491,7 +490,6 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
               >
                 Delete
               </Button>
-              <AdminConfettiButton />
             </div>
           </header>
 
@@ -675,19 +673,16 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                leftIcon={Plus}
-                onClick={openCreateForm}
-                className="rounded-full px-5"
-              >
-                New Athlete
-              </Button>
-              <AdminConfettiButton />
-            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              leftIcon={Plus}
+              onClick={openCreateForm}
+              className="rounded-full px-5 self-start sm:self-auto"
+            >
+              New Athlete
+            </Button>
           </header>
 
           {isAdmin && activeTab === 'registrations' ? (

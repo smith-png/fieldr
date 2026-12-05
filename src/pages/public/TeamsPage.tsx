@@ -17,7 +17,7 @@ import {
   PUBLIC_SECTION_HEADER,
   PUBLIC_SECTION_TITLE
 } from '../../components/public/publicStyles'
-import { EmptyState, SkeletonCard } from '../../components/ui'
+import { EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import { getPublicTeams } from '../../lib/data/teams'
@@ -206,10 +206,48 @@ export const TeamsPage: React.FC = () => {
         </header>
 
         {isLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <SkeletonCard key={i} className="rounded-2xl h-56" />
-            ))}
+          <div aria-hidden="true" className="space-y-12">
+            <section className="space-y-5">
+              <div className={PUBLIC_SECTION_HEADER}>
+                <div className="flex items-baseline gap-3">
+                  <SkeletonBlock className="h-4 w-5 rounded" />
+                  <SkeletonBlock className="h-7 w-28 rounded-lg" />
+                </div>
+                <SkeletonBlock className="h-4 w-16 rounded" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-border bg-surface p-6 flex flex-col justify-between min-w-0"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-5">
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                          <SkeletonBlock className="w-13 h-13 rounded-2xl shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <SkeletonBlock className="h-5 sm:h-6 w-3/4 rounded-md" />
+                            <SkeletonText width="w-16" className="h-3.5" />
+                          </div>
+                        </div>
+                        <SkeletonBlock className="h-4 w-9 rounded shrink-0 mt-0.5" />
+                      </div>
+
+                      <div className="py-3 border-y border-border flex items-center justify-between gap-2">
+                        <SkeletonBlock className="h-3.5 w-12 rounded" />
+                        <SkeletonText width="w-24" className="h-3.5" />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-4 mt-1">
+                      <SkeletonText width="w-20" className="h-4" />
+                      <SkeletonText width="w-20" className="h-4" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           </div>
         ) : !activeSeason || teams.length === 0 ? (
           <EmptyState

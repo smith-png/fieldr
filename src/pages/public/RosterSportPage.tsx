@@ -18,8 +18,12 @@ import {
   PUBLIC_PILL_BAR,
   PUBLIC_PILL_BAR_OUTER
 } from '../../components/public/publicStyles'
-import { RosterPlayerCard, RosterScoutModal } from '../../components/roster'
-import { EmptyState, SkeletonCard } from '../../components/ui'
+import {
+  RosterPlayerCard,
+  RosterPlayerCardSkeleton,
+  RosterScoutModal
+} from '../../components/roster'
+import { EmptyState } from '../../components/ui'
 import { BackToTopButton } from '../../components/ui/BackToTopButton'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersPaged } from '../../lib/data/players'
@@ -645,7 +649,7 @@ export const RosterSportPage: React.FC = () => {
         {showPlaceholderBoxes ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {Array.from({ length: 8 }).map((_, i) => (
-              <SkeletonCard key={i} className="rounded-2xl h-48" />
+              <RosterPlayerCardSkeleton key={i} />
             ))}
           </div>
         ) : players.length === 0 ? (
@@ -701,7 +705,7 @@ export const RosterSportPage: React.FC = () => {
               {isLoadingMore && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <SkeletonCard key={i} className="rounded-2xl h-44" />
+                    <RosterPlayerCardSkeleton key={i} />
                   ))}
                 </div>
               )}
