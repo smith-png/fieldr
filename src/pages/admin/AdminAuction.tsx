@@ -264,20 +264,49 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     }
   }, [activeSeason?.id])
 
+  const rosterPursesReqIdRef = useRef(0)
+  const rosterPursesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const refreshRosterAndPursesOnly = useCallback(async () => {
     if (!activeSeason?.id) return
+    const reqId = ++rosterPursesReqIdRef.current
     try {
       const [freshPlayers, freshTeams, freshSales] = await Promise.all([
         getPlayers(activeSeason.id),
         getTeams(activeSeason.id),
         getRecentAuctionSales(activeSeason.id, RECENT_SALES_LIMIT)
       ])
-      if (!isMountedRef.current) return
+      if (!isMountedRef.current || reqId !== rosterPursesReqIdRef.current) return
       setPlayers(freshPlayers)
       setTeams(freshTeams)
       setRecentSales(freshSales)
     } catch {
       // Keep current state on transient error
+    }
+  }, [activeSeason?.id])
+
+  const scheduleRosterAndPursesRefresh = useCallback(() => {
+    if (rosterPursesTimerRef.current) {
+      clearTimeout(rosterPursesTimerRef.current)
+    }
+    rosterPursesTimerRef.current = setTimeout(() => {
+      rosterPursesTimerRef.current = null
+      void refreshRosterAndPursesOnly()
+    }, 150)
+  }, [refreshRosterAndPursesOnly])
+
+  useEffect(() => {
+    rosterPursesReqIdRef.current += 1
+    if (rosterPursesTimerRef.current) {
+      clearTimeout(rosterPursesTimerRef.current)
+      rosterPursesTimerRef.current = null
+    }
+    return () => {
+      rosterPursesReqIdRef.current += 1
+      if (rosterPursesTimerRef.current) {
+        clearTimeout(rosterPursesTimerRef.current)
+        rosterPursesTimerRef.current = null
+      }
     }
   }, [activeSeason?.id])
 
@@ -298,7 +327,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
   useAdminRealtimeTopics(
     ['players', 'teams', 'purse_transactions'],
     () => {
-      void refreshRosterAndPursesOnly()
+      scheduleRosterAndPursesRefresh()
     },
     Boolean(activeSeason?.id)
   )

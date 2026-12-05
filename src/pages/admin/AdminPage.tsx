@@ -380,13 +380,9 @@ export const AdminPage: React.FC = () => {
     const seasonId = activeSeasonIdRef.current
     if (!seasonId) return
     try {
-      const [nextTx, nextTeams] = await Promise.all([
-        getPurseTransactions(seasonId),
-        getTeams(seasonId)
-      ])
+      const nextTx = await getPurseTransactions(seasonId)
       if (isMountedRef.current && activeSeasonIdRef.current === seasonId) {
         setTransactions(Array.isArray(nextTx) ? nextTx : [])
-        setTeams(Array.isArray(nextTeams) ? nextTeams : [])
       }
     } catch {
       if (isMountedRef.current) notifyBackgroundSyncFailure()
