@@ -6,7 +6,7 @@ import DotMatrixBoard, { type DotMatrixMessageInput } from '../public/DotMatrixB
 
 const TICKER_HOLD_MS = 6000
 
-export interface AuctionTickerLastSale {
+interface AuctionTickerLastSale {
   playerId?: string | null
   teamId?: string | null
   price?: number | null
@@ -32,7 +32,7 @@ interface MergedTickerRow {
   soldAt: string | null
 }
 
-export function buildAuctionTickerMessages(
+function buildAuctionTickerMessages(
   resultsRows: readonly PublicResultRow[],
   players: readonly Player[],
   teams: readonly Team[],

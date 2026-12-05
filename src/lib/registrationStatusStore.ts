@@ -8,7 +8,7 @@ const MAX_TIMEOUT_MS = 2_147_483_647
 
 type RegistrationReason = PublicRegistrationConfig['reason']
 
-export interface StoredRegistrationStatus {
+interface StoredRegistrationStatus {
   open: boolean
   fetchedAt: number
   reason: RegistrationReason
@@ -381,11 +381,11 @@ export function initRegistrationStatusStore(): void {
   }
 }
 
-export function getRegistrationStatusSnapshot(): RegistrationStatusSnapshot {
+function getRegistrationStatusSnapshot(): RegistrationStatusSnapshot {
   return currentSnapshot
 }
 
-export function subscribeRegistrationStatus(listener: Listener): () => void {
+function subscribeRegistrationStatus(listener: Listener): () => void {
   initRegistrationStatusStore()
   listeners.add(listener)
   return () => {

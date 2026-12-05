@@ -325,11 +325,11 @@ function detachVisibilityListener(): void {
   visibilityAttached = false
 }
 
-export function getPublicResultsSnapshot(): PublicResultsSnapshot {
+function getPublicResultsSnapshot(): PublicResultsSnapshot {
   return snapshot
 }
 
-export function subscribePublicResults(listener: ResultsListener): () => void {
+function subscribePublicResults(listener: ResultsListener): () => void {
   listeners.add(listener)
   listener(snapshot)
 

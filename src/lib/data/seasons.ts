@@ -233,7 +233,7 @@ const supabaseSeasonsService: SeasonsService = {
   }
 }
 
-export const seasonsService: SeasonsService = supabaseSeasonsService
+const seasonsService: SeasonsService = supabaseSeasonsService
 
 export const getSeasons = () => seasonsService.getSeasons()
 export const getSeason = (id: string) => seasonsService.getSeason(id)

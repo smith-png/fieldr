@@ -21,7 +21,7 @@ export const DEFAULT_REEL_CONFIRMATION =
   'Submitted. Your reel link has been received.'
 export const DEFAULT_REEL_CLOSED_MESSAGE = 'Reel submissions are not open right now.'
 export const DEFAULT_REEL_CONSENT = 'I confirm this reel is my own original work.'
-export const DEFAULT_REEL_HOSTS: readonly string[] = [
+const DEFAULT_REEL_HOSTS: readonly string[] = [
   'instagram.com',
   'youtube.com',
   'youtu.be',
@@ -84,7 +84,7 @@ function intInRange(value: unknown, min: number, max: number, fallback: number):
   return Math.min(max, Math.max(min, Math.round(n)))
 }
 
-export function parseReelSettings(raw: unknown): ReelSettings {
+function parseReelSettings(raw: unknown): ReelSettings {
   if (!isRecord(raw)) return { ...DEFAULT_REEL_SETTINGS }
   const prizes: ReelPrize[] = records(raw.prizes)
     .map((r) => ({ place: str(r.place).trim(), reward: str(r.reward).trim() }))
@@ -146,7 +146,7 @@ export function getCachedReelSettings(): ReelSettings | null {
   return cachedSettings
 }
 
-export function invalidateReelSettingsCache(): void {
+function invalidateReelSettingsCache(): void {
   cachedSettings = null
   cachedSettingsAt = 0
   pendingSettings = null

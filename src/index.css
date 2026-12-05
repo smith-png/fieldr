@@ -39,7 +39,6 @@ button, input, select, textarea {
   --deck-back-rim: #20252A;
   --deck-back-rim-active: color-mix(in srgb, var(--deck-back-rim) 76%, #000000);
   --deck-back-inner-line: rgba(220, 230, 240, 0.22);
-  --deck-back-mark: #FFFFFF;
   --deck-back-f-color: rgb(0 0 0 / 0.07);
   --deck-back-pill-bg: rgba(244, 246, 248, 0.92);
   --deck-back-pill-border: rgba(220, 230, 240, 0.45);
@@ -83,7 +82,6 @@ button, input, select, textarea {
   --deck-back-rim: #8A94A3;
   --deck-back-rim-active: color-mix(in srgb, var(--deck-back-rim) 80%, #FFFFFF);
   --deck-back-inner-line: rgba(220, 230, 240, 0.24);
-  --deck-back-mark: #FFFFFF;
   --deck-back-f-color: rgb(255 255 255 / 0.07);
   --deck-back-pill-bg: rgba(244, 246, 248, 0.92);
   --deck-back-pill-border: rgba(220, 230, 240, 0.45);
@@ -1136,10 +1134,6 @@ button, input, select, textarea {
       transparent 1px,
       transparent 12px
     );
-}
-
-.athlete-card-back-mark {
-  color: var(--deck-back-mark);
 }
 
 .athlete-card-back-f {

@@ -14,7 +14,7 @@ import {
   waitForShareFonts
 } from './shareCanvasUtils'
 
-export interface ShareSquadPlayer {
+interface ShareSquadPlayer {
   name: string
   role: string
   photoUrl?: string | null

@@ -17,7 +17,7 @@ export function normalizeConfettiFallSpeed(raw: unknown): number {
   return Math.round(num)
 }
 
-export function getConfettiFallSpeedMultiplier(value: unknown): number {
+function getConfettiFallSpeedMultiplier(value: unknown): number {
   const v = normalizeConfettiFallSpeed(value)
   if (v <= 5) {
     return 0.4 + (v - 1) * 0.15

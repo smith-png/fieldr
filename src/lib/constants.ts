@@ -1,10 +1,4 @@
-export const PLAYER_STATUS = {
-  AVAILABLE: 'available',
-  SOLD: 'sold',
-  UNSOLD: 'unsold'
-} as const
-
-export type PlayerStatus = (typeof PLAYER_STATUS)[keyof typeof PLAYER_STATUS]
+export type PlayerStatus = 'available' | 'sold' | 'unsold'
 
 export const PROJECTOR_MODES = {
   IDLE: 'idle',
@@ -40,16 +34,13 @@ export const PROJECTOR_AUTO_INTERVAL = {
   CHIPS: [5, 8, 10, 15] as const
 } as const
 
-export const PURSE_TX_TYPES = {
-  INITIAL: 'initial',
-  ADD: 'add',
-  DEDUCT: 'deduct',
-  SET: 'set',
-  PURCHASE: 'purchase',
-  REFUND: 'refund'
-} as const
-
-export type PurseTransactionType = (typeof PURSE_TX_TYPES)[keyof typeof PURSE_TX_TYPES]
+export type PurseTransactionType =
+  | 'initial'
+  | 'add'
+  | 'deduct'
+  | 'set'
+  | 'purchase'
+  | 'refund'
 
 export const PUBLIC_PLAYER_SELECT_COLUMNS =
   'id, player_code, athlete_code, name, photo_thumb_url, photo_url, academic_year, sport, playing_role, season_id, athlete_id' as const
@@ -57,29 +48,20 @@ export const PUBLIC_PLAYER_SELECT_COLUMNS =
 export const PUBLIC_SQUAD_SELECT_COLUMNS =
   'player_id, season_id, sport, player_code, name, photo_thumb_url, photo_url, academic_year, playing_role, purchase_price, team_id, team_name, team_short_code, team_color, team_logo_url' as const
 
-export const USER_ROLES = {
-  ADMIN: 'admin',
-  PROJECTOR: 'projector',
-  OWNER: 'owner'
-} as const
+export type UserRole = 'admin' | 'projector' | 'owner'
 
-export type UserRole = (typeof USER_ROLES)[keyof typeof USER_ROLES]
-
-export const ADMIN_TABS = {
-  DASHBOARD: 'dashboard',
-  ATHLETES: 'athletes',
-  PLAYERS: 'players',
-  TEAMS: 'teams',
-  AUCTION: 'auction',
-  PURSES: 'purses',
-  LOGS: 'logs',
-  ACCOUNTS: 'accounts',
-  SEASONS: 'seasons',
-  PROJECTOR: 'projector',
-  SETUP: 'setup'
-} as const
-
-export type AdminTab = (typeof ADMIN_TABS)[keyof typeof ADMIN_TABS]
+export type AdminTab =
+  | 'dashboard'
+  | 'athletes'
+  | 'players'
+  | 'teams'
+  | 'auction'
+  | 'purses'
+  | 'logs'
+  | 'accounts'
+  | 'seasons'
+  | 'projector'
+  | 'setup'
 
 export const STORAGE_KEYS = {
   THEME: 'fieldr-theme',

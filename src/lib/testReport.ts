@@ -1,6 +1,6 @@
 export type TestCaseStatus = 'passed' | 'failed' | 'skipped'
 
-export interface TestCaseResult {
+interface TestCaseResult {
   name: string
   status: TestCaseStatus
   durationMs: number

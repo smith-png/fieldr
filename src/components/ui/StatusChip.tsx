@@ -1,7 +1,7 @@
 import React from 'react'
 import { CheckCircle, Clock, Gavel, HourglassMedium, XCircle } from '@phosphor-icons/react'
 
-export type StatusChipKind = 'sold' | 'unsold' | 'bidding' | 'available' | 'pending'
+type StatusChipKind = 'sold' | 'unsold' | 'bidding' | 'available' | 'pending'
 
 const DEFAULT_LABELS: Record<StatusChipKind, string> = {
   sold: 'Sold',

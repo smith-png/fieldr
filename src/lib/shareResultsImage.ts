@@ -14,7 +14,7 @@ import {
   waitForShareFonts
 } from './shareCanvasUtils'
 
-export interface ShareResultsTopBuy {
+interface ShareResultsTopBuy {
   name: string
   role: string
   sport: string
@@ -24,7 +24,7 @@ export interface ShareResultsTopBuy {
   photoUrl?: string | null
 }
 
-export interface ShareResultsTeamSpend {
+interface ShareResultsTeamSpend {
   teamName: string
   teamColor: string | null
   totalSpend: number

@@ -3,7 +3,7 @@ import { motion, usePresence, useReducedMotion } from 'motion/react'
 import type { PublicResultRow } from '../../lib/resultsPoller'
 import { formatPoints } from '../../lib/utils'
 
-export const MESSAGE_HOLD_MS = 4000
+const MESSAGE_HOLD_MS = 4000
 const DISSOLVE_OUT_MS = 340
 const STATIC_BURST_MS = 70
 const DISSOLVE_IN_MS = 340
@@ -69,11 +69,11 @@ const PHONE_BLOCK_MAX_H_RATIO = 0.8
 const PHONE_LINE_GAP_RATIO = 0.28
 const COUNTER_CHECK_CHARS = new Set(['0', '6', '8', '9', 'O', 'D', 'B', 'G', 'S'])
 
-export type DotMatrixTone = 'amber' | 'green' | 'red'
-export type DotMatrixVariant = 'page' | 'projector'
-export type DotMatrixPalette = 'page' | 'projector'
-export type DotMatrixShape = '16:9' | 'wide' | 'strip'
-export type DotMatrixLongTextMode = 'pages' | 'roll'
+type DotMatrixTone = 'amber' | 'green' | 'red'
+type DotMatrixVariant = 'page' | 'projector'
+type DotMatrixPalette = 'page' | 'projector'
+type DotMatrixShape = '16:9' | 'wide' | 'strip'
+type DotMatrixLongTextMode = 'pages' | 'roll'
 
 export interface DotMatrixMessageInput {
   label?: string
@@ -84,7 +84,7 @@ export interface DotMatrixMessageInput {
   tone?: DotMatrixTone
 }
 
-export interface DotMatrixBoardProps {
+interface DotMatrixBoardProps {
   seasonName?: string | null
   rows?: PublicResultRow[]
   isLoading?: boolean
@@ -2505,7 +2505,7 @@ function buildMessages(
   }
 }
 
-export function computeGridMetrics(
+function computeGridMetrics(
   width: number,
   height: number,
   variant: DotMatrixVariant = 'page',

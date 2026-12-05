@@ -270,7 +270,7 @@ export interface RulesDocument {
   created_at: string
 }
 
-export type RegistrationStatus = 'pending' | 'approved' | 'rejected'
+type RegistrationStatus = 'pending' | 'approved' | 'rejected'
 
 export interface RegistrationSportEntry {
   sport: string

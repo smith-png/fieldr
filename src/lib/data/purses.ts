@@ -106,7 +106,7 @@ const supabasePursesService: PursesService = {
   }
 }
 
-export const pursesService: PursesService = supabasePursesService
+const pursesService: PursesService = supabasePursesService
 
 export const getPurseTransactions = (seasonId: string, teamId?: string) =>
   pursesService.getPurseTransactions(seasonId, teamId)

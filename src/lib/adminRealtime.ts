@@ -10,7 +10,7 @@ export type AdminSyncEntity =
   | 'sports'
   | 'rules'
 
-export type AdminRealtimeTableTopic =
+type AdminRealtimeTableTopic =
   | 'projector_state'
   | 'players'
   | 'teams'

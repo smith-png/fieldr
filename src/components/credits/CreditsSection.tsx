@@ -6,7 +6,7 @@ import type { CreditPerson } from '../../types'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
 import { groupCredits } from '../../lib/creditsGroups'
 
-export function getPersonInitials(name: string): string {
+function getPersonInitials(name: string): string {
   const parts = (name || '')
     .trim()
     .split(/\s+/)

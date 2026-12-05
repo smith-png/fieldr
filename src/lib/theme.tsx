@@ -11,7 +11,7 @@ const PROJECTOR_STORAGE_KEY = STORAGE_KEYS.PROJECTOR_THEME
 let memoryPreference: ThemePreference = 'system'
 let memoryProjectorTheme: ResolvedTheme = 'dark'
 
-export function getStoredPreference(): ThemePreference {
+function getStoredPreference(): ThemePreference {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const val = localStorage.getItem(STORAGE_KEY)
@@ -25,7 +25,7 @@ export function getStoredPreference(): ThemePreference {
   return memoryPreference
 }
 
-export function setStoredPreference(pref: ThemePreference): void {
+function setStoredPreference(pref: ThemePreference): void {
   memoryPreference = pref
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -36,7 +36,7 @@ export function setStoredPreference(pref: ThemePreference): void {
   }
 }
 
-export function getStoredProjectorTheme(): ResolvedTheme {
+function getStoredProjectorTheme(): ResolvedTheme {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const val = localStorage.getItem(PROJECTOR_STORAGE_KEY)
@@ -50,7 +50,7 @@ export function getStoredProjectorTheme(): ResolvedTheme {
   return memoryProjectorTheme
 }
 
-export function setStoredProjectorTheme(theme: ResolvedTheme): void {
+function setStoredProjectorTheme(theme: ResolvedTheme): void {
   memoryProjectorTheme = theme
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -61,7 +61,7 @@ export function setStoredProjectorTheme(theme: ResolvedTheme): void {
   }
 }
 
-export function getSystemTheme(): ResolvedTheme {
+function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined') return 'dark'
   try {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -72,13 +72,13 @@ export function getSystemTheme(): ResolvedTheme {
   }
 }
 
-export function resolveTheme(pref: ThemePreference): ResolvedTheme {
+function resolveTheme(pref: ThemePreference): ResolvedTheme {
   if (pref === 'light') return 'light'
   if (pref === 'dark') return 'dark'
   return getSystemTheme()
 }
 
-export function applyThemeToDom(resolved: ResolvedTheme, disableTransitions = true): void {
+function applyThemeToDom(resolved: ResolvedTheme, disableTransitions = true): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
 

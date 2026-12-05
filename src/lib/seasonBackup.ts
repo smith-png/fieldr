@@ -4,12 +4,12 @@ import { markLocalMutation, supabase } from './data/client'
 import { invalidateSeasonCaches } from './data/seasons'
 import { isRecord, toFiniteNumber, toNullableFiniteNumber } from './utils'
 
-export const SEASON_BACKUP_SCHEMA_VERSION = 1 as const
+const SEASON_BACKUP_SCHEMA_VERSION = 1 as const
 const PAGE_SIZE = 500
 const ID_BATCH_SIZE = 100
 const MAX_BACKUP_FILE_BYTES = 25 * 1024 * 1024 // 25 MB safety limit
 
-export interface SeasonBackupSeasonRow {
+interface SeasonBackupSeasonRow {
   id: string
   name: string
   is_active: boolean
@@ -19,7 +19,7 @@ export interface SeasonBackupSeasonRow {
   created_at: string | null
 }
 
-export interface SeasonBackupAuctionSettingsRow {
+interface SeasonBackupAuctionSettingsRow {
   season_id: string
   bid_increments: number[]
   max_squad_size: number | null
@@ -30,7 +30,7 @@ export interface SeasonBackupAuctionSettingsRow {
   catchup_window_seconds: number
 }
 
-export interface SeasonBackupTeamRow {
+interface SeasonBackupTeamRow {
   id: string
   season_id: string
   sport: string
@@ -45,7 +45,7 @@ export interface SeasonBackupTeamRow {
   created_at: string | null
 }
 
-export interface SeasonBackupAthleteRow {
+interface SeasonBackupAthleteRow {
   id: string
   athlete_code: number
   name: string
@@ -57,7 +57,7 @@ export interface SeasonBackupAthleteRow {
   created_at: string | null
 }
 
-export interface SeasonBackupPlayerRow {
+interface SeasonBackupPlayerRow {
   id: string
   season_id: string
   athlete_id: string
@@ -71,7 +71,7 @@ export interface SeasonBackupPlayerRow {
   created_at: string | null
 }
 
-export interface SeasonBackupPurseTransactionRow {
+interface SeasonBackupPurseTransactionRow {
   id: string
   season_id: string
   team_id: string
@@ -82,14 +82,14 @@ export interface SeasonBackupPurseTransactionRow {
   created_at: string | null
 }
 
-export interface SeasonBackupQueueRow {
+interface SeasonBackupQueueRow {
   season_id: string
   sport: string
   player_id: string
   sort_order: number
 }
 
-export interface SeasonBackupBidRow {
+interface SeasonBackupBidRow {
   id: string
   player_id: string
   team_id: string
@@ -98,7 +98,7 @@ export interface SeasonBackupBidRow {
   created_at: string | null
 }
 
-export interface SeasonBackupSaleRow {
+interface SeasonBackupSaleRow {
   id: string
   season_id: string | null
   player_id: string
@@ -665,7 +665,7 @@ export async function parseAndValidateBackupFile(file: File): Promise<ValidatedS
   return validateSeasonBackup(parsed)
 }
 
-export function validateSeasonBackup(raw: unknown): ValidatedSeasonBackup {
+function validateSeasonBackup(raw: unknown): ValidatedSeasonBackup {
   if (!isRecord(raw)) {
     throw new AppError('Backup file must contain a JSON object.')
   }

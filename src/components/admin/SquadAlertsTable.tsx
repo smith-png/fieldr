@@ -3,7 +3,7 @@ import type { Player, Team } from '../../types'
 import { getAcademicYearLabel } from '../../lib/academicYears'
 import { ADMIN_CARD, ADMIN_TABLE_SHELL } from './adminStyles'
 
-export interface SquadAlertsTableProps {
+interface SquadAlertsTableProps {
   players: Player[]
   teams: Team[]
   className?: string

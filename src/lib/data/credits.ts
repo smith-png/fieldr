@@ -16,7 +16,7 @@ function generateUniqueId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-export function extractCreditsBucketPath(photoUrl?: string | null): string | null {
+function extractCreditsBucketPath(photoUrl?: string | null): string | null {
   if (!photoUrl || typeof photoUrl !== 'string') return null
   const publicPrefix = `/storage/v1/object/public/${CREDITS_BUCKET}/`
   const idx = photoUrl.indexOf(publicPrefix)

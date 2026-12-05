@@ -25,7 +25,7 @@ export const SkeletonText: React.FC<SkeletonBaseProps & { width?: string }> = ({
   />
 )
 
-export const SkeletonCard: React.FC<SkeletonBaseProps> = ({ className = '', style }) => (
+const SkeletonCard: React.FC<SkeletonBaseProps> = ({ className = '', style }) => (
   <div
     aria-hidden="true"
     style={style}

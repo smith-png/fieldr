@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { SportSlug } from '../../lib/sports'
 
 /** True once the element has scrolled into view (stays true afterwards). */
-export function useInViewOnce<T extends Element>(threshold = 0.25) {
+function useInViewOnce<T extends Element>(threshold = 0.25) {
   const ref = useRef<T | null>(null)
   const [seen, setSeen] = useState(false)
 

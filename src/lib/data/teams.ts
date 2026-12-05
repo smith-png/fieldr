@@ -464,7 +464,7 @@ const supabaseTeamsService: TeamsService = {
   }
 }
 
-export const teamsService: TeamsService = supabaseTeamsService
+const teamsService: TeamsService = supabaseTeamsService
 
 export const getSports = () => teamsService.getSports()
 export const getRolesForSport = (sportNameOrId: string) =>

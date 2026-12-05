@@ -471,7 +471,7 @@ const supabaseAthletesService: AthletesService = {
   }
 }
 
-export const athletesService: AthletesService = supabaseAthletesService
+const athletesService: AthletesService = supabaseAthletesService
 
 export const getAllAthletes = () => athletesService.getAllAthletes()
 export const getAthletesPaged = (params: AthletesPagedParams) =>

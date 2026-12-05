@@ -122,7 +122,7 @@ export interface PublicPlayersPagedResult {
   hasMore: boolean
 }
 
-export interface BulkRegisterEntryInput {
+interface BulkRegisterEntryInput {
   athlete_id: string
   athlete_name: string
   athlete_code?: number

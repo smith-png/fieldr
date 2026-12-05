@@ -12,7 +12,7 @@ export interface SummarySceneProps {
   secondsPerMessage?: number
 }
 
-export function buildSummaryMessages(
+function buildSummaryMessages(
   seasonName: string | null | undefined,
   rows: PublicResultRow[]
 ): DotMatrixMessageInput[] {

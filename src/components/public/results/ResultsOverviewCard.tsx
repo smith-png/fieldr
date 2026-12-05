@@ -8,7 +8,7 @@ export interface SportProgressSummary {
   total: number
 }
 
-export interface ResultsOverviewSummary {
+interface ResultsOverviewSummary {
   sold: number
   unsold: number
   remaining: number

@@ -34,18 +34,18 @@ export interface AdminNavItem {
   icon: Icon
 }
 
-export interface AdminNavGroup {
+interface AdminNavGroup {
   label: string
   items: AdminNavItem[]
 }
 
-export const ADMIN_DASHBOARD_ITEM: AdminNavItem = {
+const ADMIN_DASHBOARD_ITEM: AdminNavItem = {
   id: 'dashboard',
   label: 'Dashboard',
   icon: ChartPieSlice
 }
 
-export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
+const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   {
     label: 'LIVE',
     items: [

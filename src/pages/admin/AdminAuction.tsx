@@ -56,7 +56,7 @@ import {
   ADMIN_PILL_BAR,
   ADMIN_PILL_BAR_OUTER
 } from '../../components/admin/adminStyles'
-import { SquadAlertsTable } from '../../components/admin/auction/SquadAlertsTable'
+import { SquadAlertsTable } from '../../components/admin/SquadAlertsTable'
 import { QueueTable, type QueueTab } from '../../components/admin/auction/QueueTable'
 import { BidHistoryTable } from '../../components/admin/auction/BidHistoryTable'
 import { RecentSalesTable } from '../../components/admin/auction/RecentSalesTable'

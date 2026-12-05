@@ -809,7 +809,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
   }
 }
 
-export const playersService: PlayersServiceWithRefund = supabasePlayersService
+const playersService: PlayersServiceWithRefund = supabasePlayersService
 
 export const getPlayers = (seasonId: string) => playersService.getPlayers(seasonId)
 export const getPublicPlayersBySeason = (seasonId: string) =>

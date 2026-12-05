@@ -468,7 +468,7 @@ const supabaseAuctionService: AuctionService = {
   }
 }
 
-export const auctionService: AuctionService = supabaseAuctionService
+const auctionService: AuctionService = supabaseAuctionService
 
 export const getAuctionSettings = (seasonId: string) =>
   auctionService.getAuctionSettings(seasonId)
@@ -654,7 +654,7 @@ function toStringArray(val: unknown): string[] {
   return val.map((item) => String(item ?? '').trim()).filter(Boolean)
 }
 
-export function buildQueueBulkAddSummary(raw: unknown): QueueBulkAddResult {
+function buildQueueBulkAddSummary(raw: unknown): QueueBulkAddResult {
   if (typeof raw === 'string' && raw.trim()) {
     const matchCount = raw.match(/(\d+)\s+added/i)
     return {

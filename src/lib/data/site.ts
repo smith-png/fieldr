@@ -13,7 +13,7 @@ import type { SiteService } from './types'
 
 let activeCarouselCache: { data: CarouselItem[]; expiresAt: number } | null = null
 
-export function invalidateCarouselCache(): void {
+function invalidateCarouselCache(): void {
   activeCarouselCache = null
   invalidateCachedPublicHome()
 }
@@ -275,9 +275,9 @@ export async function getConfettiFallSpeedSetting(): Promise<number | null> {
 }
 
 const PUBLIC_TICKER_CACHE_KEY = 'fieldr_public_ticker_v1'
-export const PUBLIC_HOME_CACHE_KEY = 'fieldr_public_home_v1'
+const PUBLIC_HOME_CACHE_KEY = 'fieldr_public_home_v1'
 const PUBLIC_PRIMARY_ICON_CACHE_KEY = 'fieldr_public_primary_icon_v1'
-export const HOME_CACHE_TTL_MS = 5 * 60 * 1000
+const HOME_CACHE_TTL_MS = 5 * 60 * 1000
 
 export const DEFAULT_PRIMARY_ICON: PrimaryIconVariant = 'classic'
 
@@ -360,7 +360,7 @@ export function subscribePrimaryIcon(listener: () => void): () => void {
   }
 }
 
-export async function getPrimaryIconSetting(force = false): Promise<PrimaryIconVariant> {
+async function getPrimaryIconSetting(force = false): Promise<PrimaryIconVariant> {
   if (
     !force &&
     publicCache.siteSettings.loaded &&
@@ -419,7 +419,7 @@ export async function getPrimaryIconSetting(force = false): Promise<PrimaryIconV
   }
 }
 
-export interface PublicTickerCachePayload {
+interface PublicTickerCachePayload {
   items: string[]
   ticker_speed?: number
   timestamp?: number
@@ -687,7 +687,7 @@ export function writeCachedPublicHome(
   }
 }
 
-export function invalidateCachedPublicHome(): void {
+function invalidateCachedPublicHome(): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return
     const existing = readCachedPublicHome()
@@ -709,7 +709,7 @@ export function isHomeCacheFresh(cache: PublicHomeCachePayload | null): boolean 
   return Date.now() - cache.timestamp < HOME_CACHE_TTL_MS
 }
 
-export const siteService: SiteService = supabaseSiteService
+const siteService: SiteService = supabaseSiteService
 
 export const getCarouselItems = (activeOnly?: boolean) =>
   siteService.getCarouselItems(activeOnly)

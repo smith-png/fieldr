@@ -13,9 +13,9 @@ import { markLocalMutation, supabase } from './client'
 import { broadcastAdminSync } from '../adminRealtime'
 import { invalidateRegistrationStatus } from '../registrationStatusStore'
 
-export const REGISTRATION_PENDING_BUCKET = 'registration-pending'
+const REGISTRATION_PENDING_BUCKET = 'registration-pending'
 
-export const REGISTRATION_ROLL_NUMBER_REGEX = /^[0-9]{5}$/
+const REGISTRATION_ROLL_NUMBER_REGEX = /^[0-9]{5}$/
 export const REGISTRATION_ROLL_NUMBER_ERROR = 'Roll number must be exactly 5 digits.'
 
 export function isValidRegistrationRollNo(value: string): boolean {

@@ -1,6 +1,6 @@
 import React, { type ComponentType, type LazyExoticComponent } from 'react'
 
-export const CHUNK_RELOAD_FLAG = 'fieldr_chunk_reload_attempted'
+const CHUNK_RELOAD_FLAG = 'fieldr_chunk_reload_attempted'
 
 const CHUNK_ERROR_PATTERNS = [
   'failed to fetch dynamically imported module',
@@ -14,7 +14,7 @@ const CHUNK_ERROR_PATTERNS = [
 let preloadListenerInstalled = false
 let chunkReloadTriggeredInSession = false
 
-export function isChunkLoadError(error: unknown): boolean {
+function isChunkLoadError(error: unknown): boolean {
   if (!error) return false
 
   let name = ''
@@ -51,7 +51,7 @@ function markChunkReloadAttempted(): boolean {
   }
 }
 
-export function clearChunkReloadFlag(): void {
+function clearChunkReloadFlag(): void {
   if (typeof window === 'undefined') return
   try {
     window.sessionStorage.removeItem(CHUNK_RELOAD_FLAG)
@@ -60,7 +60,7 @@ export function clearChunkReloadFlag(): void {
   }
 }
 
-export function triggerChunkReloadOnce(): boolean {
+function triggerChunkReloadOnce(): boolean {
   if (typeof window === 'undefined') return false
   if (hasAttemptedChunkReload()) {
     return false

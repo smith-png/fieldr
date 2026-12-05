@@ -1,7 +1,7 @@
 /**
- * Full-viewport 2D canvas starfield scene for /holo.
+ * Full-viewport 2D canvas starfield scene for the projector Holo scene.
  *
- * - Single fixed canvas layer behind the card, mounted for the entire time /holo is open.
+ * - Single fixed canvas layer behind the card, mounted while HoloScene is open.
  * - Pure black space with non-uniform stars (Gaussian blobs + diagonal Milky-Way band,
  *   tight star clusters, and sparse filler) generated once per mount via a seeded PRNG
  *   and stored as normalized viewport fractions so layout stays stable on resize.
@@ -19,7 +19,7 @@ import {
   type HoloGlitterSettings,
 } from './glitterSettings';
 
-export type StarfieldCardMode = 'webgpu' | 'fallback';
+type StarfieldCardMode = 'webgpu' | 'fallback';
 
 export interface StarfieldController {
   mount: (container: HTMLElement) => void;

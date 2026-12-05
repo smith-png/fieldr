@@ -118,7 +118,7 @@ const supabaseAuthService: AuthService = {
   }
 }
 
-export const authService: AuthService = supabaseAuthService
+const authService: AuthService = supabaseAuthService
 
 export const getCurrentUser = () => authService.getCurrentUser()
 export const signIn = (e: string, p: string) => authService.signIn(e, p)

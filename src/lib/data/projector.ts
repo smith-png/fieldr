@@ -173,7 +173,7 @@ const supabaseProjectorService: ProjectorService = {
   }
 }
 
-export const projectorService: ProjectorService = supabaseProjectorService
+const projectorService: ProjectorService = supabaseProjectorService
 
 export const getProjectorState = (seasonId: string) =>
   projectorService.getProjectorState(seasonId)

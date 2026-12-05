@@ -4,9 +4,9 @@ import { supabase } from './client'
 export const LOCAL_PROJECTOR_IMAGE_MAX_BYTES = 100 * 1024 * 1024
 export const LOCAL_PROJECTOR_IMAGE_MAX_PIXELS = 60_000_000
 export const LOCAL_PROJECTOR_IMAGE_LARGE_FILE_BYTES = 25 * 1024 * 1024
-export const CLOUD_PROJECTOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+const CLOUD_PROJECTOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
-export const LOCAL_PROJECTOR_IMAGE_ALLOWED_TYPES = [
+const LOCAL_PROJECTOR_IMAGE_ALLOWED_TYPES = [
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -33,7 +33,7 @@ export interface ProjectorImageDisplay {
   isPortrait?: boolean
 }
 
-export interface ProjectorImageLocalPayload {
+interface ProjectorImageLocalPayload {
   id: string
   blob: Blob
   caption: string | null
@@ -92,7 +92,7 @@ function createBroadcastId(): string {
   return `img_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
 }
 
-export function isBroadcastChannelSupported(): boolean {
+function isBroadcastChannelSupported(): boolean {
   return typeof BroadcastChannel !== 'undefined'
 }
 
@@ -217,14 +217,14 @@ async function sendBroadcastEvent(
   }
 }
 
-export async function sendProjectorImage(
+async function sendProjectorImage(
   seasonId: string,
   payload: ProjectorImagePayload
 ): Promise<void> {
   await sendBroadcastEvent(seasonId, 'image_show', payload)
 }
 
-export async function clearProjectorImage(
+async function clearProjectorImage(
   seasonId: string,
   id?: string
 ): Promise<void> {
@@ -341,7 +341,7 @@ export async function probeLocalProjector(
   })
 }
 
-export async function sendProjectorImageLocal(
+async function sendProjectorImageLocal(
   seasonId: string,
   payload: ProjectorImageLocalPayload
 ): Promise<void> {
@@ -382,7 +382,7 @@ export async function sendProjectorImageLocal(
   }
 }
 
-export async function clearProjectorImageLocal(
+async function clearProjectorImageLocal(
   seasonId: string,
   id?: string
 ): Promise<void> {

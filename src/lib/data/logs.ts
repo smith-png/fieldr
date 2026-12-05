@@ -57,7 +57,7 @@ const supabaseLogsService: LogsService = {
   }
 }
 
-export const logsService: LogsService = supabaseLogsService
+const logsService: LogsService = supabaseLogsService
 
 export const getAdminActivityLog = (
   seasonId: string,

@@ -144,7 +144,7 @@ const supabaseStorageService: StorageService = {
   }
 }
 
-export const storageService: StorageService = supabaseStorageService
+const storageService: StorageService = supabaseStorageService
 
 // Backward-compatible uploadPlayerPhotos signature: accepts file or (seasonId, playerCode, file)
 export async function uploadPlayerPhotos(

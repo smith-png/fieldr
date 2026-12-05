@@ -4,8 +4,8 @@ const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024 // 5 MB
 // Player photo sizing. Thumbnails are shown in small slots (cards and lists), so keep them light.
 export const THUMB_MAX_WIDTH = 240
 export const THUMB_QUALITY = 0.8
-export const ORIGINAL_MAX_LONG_SIDE = 1600
-export const ORIGINAL_QUALITY = 0.86
+const ORIGINAL_MAX_LONG_SIDE = 1600
+const ORIGINAL_QUALITY = 0.86
 const ORIGINAL_RECOMPRESS_BYTES = 500 * 1024
 
 export function validateImageFile(file: File): void {
@@ -119,15 +119,6 @@ export async function resizeAndCompressImage(
     }
     reader.onerror = () => reject(new Error('Failed to read image file.'))
     reader.readAsDataURL(file)
-  })
-}
-
-export async function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(new Error('Failed to convert blob to data URL.'))
-    reader.readAsDataURL(blob)
   })
 }
 
@@ -261,7 +252,7 @@ export async function processRegistrationPhoto(file: File): Promise<ProcessedReg
     throw new Error('Could not compress photo under 400 KB. Please choose a simpler or clearer photo.')
   }
 
-  // Reuse the exact same 400px thumbnail pipeline as manual admin uploads
+  // Reuse the exact same 240px thumbnail pipeline as manual admin uploads
   const croppedFile = new File([fittedBlob], 'registration-photo.jpg', {
     type: 'image/jpeg'
   })
