@@ -38,8 +38,16 @@ import {
 import { RosterPlayerCard } from '../../components/roster/RosterPlayerCard'
 import { formatAthleteCode, supabase } from '../../lib/data/client'
 import { getActiveSeason, getSeason } from '../../lib/data/seasons'
-import { getPublicPlayersBySeason } from '../../lib/data/players'
-import { getPublicTeams, getRolesForSport, getSports } from '../../lib/data/teams'
+import {
+  getPublicPlayersBySeason,
+  getPublicPlayersBySeasonStrict
+} from '../../lib/data/players'
+import {
+  getPublicTeams,
+  getPublicTeamsStrict,
+  getRolesForSport,
+  getSports
+} from '../../lib/data/teams'
 import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
 import {
   hasDataChanged,
@@ -162,8 +170,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const overviewReqIdRef = useRef(0)
   const detailReqIdRef = useRef(0)
   const lastSyncedOverviewSigRef = useRef<string | null>(null)
-  const initialOverviewSigRef = useRef<string | null>(null)
-  const loadedDetailKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -292,29 +298,12 @@ export const SeasonTeamDetailPage: React.FC = () => {
   useEffect(() => {
     overviewReqIdRef.current += 1
     lastSyncedOverviewSigRef.current = null
-    initialOverviewSigRef.current = null
     if (isAuthLoading) return
     if (user?.role === 'owner' && teamId) {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
       setOverviewUpdatedAt(null)
-      void fetchOwnerOverview().then((overview) => {
-        if (
-          overview.ok &&
-          overview.saleTimesOk &&
-          overview.signature &&
-          isMountedRef.current &&
-          overview.reqId === overviewReqIdRef.current
-        ) {
-          initialOverviewSigRef.current = overview.signature
-          if (
-            lastSyncedOverviewSigRef.current === null &&
-            loadedDetailKeyRef.current === getTeamCacheKey(id, teamId)
-          ) {
-            lastSyncedOverviewSigRef.current = overview.signature
-          }
-        }
-      })
+      void fetchOwnerOverview()
     } else {
       setOwnerOverview(null)
       setOwnerOverviewError(null)
@@ -325,12 +314,14 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
   const loadData = async (options?: { force?: boolean }): Promise<boolean> => {
     if (!id || !teamId) return false
+    const isForced = options?.force === true
     const reqId = ++detailReqIdRef.current
     const key = getTeamCacheKey(id, teamId)
     const queryKey = `public:teamDetail:${key}`
     const cached = getCachedTeamDetail(id, teamId)
+    const hadLoadedSeason = Boolean((season && season.id === id) || cached?.season)
 
-    if (cached && !options?.force) {
+    if (cached && !isForced) {
       setSeason(cached.season)
       setTeam(cached.team)
       setTeamPlayers(cached.teamPlayers)
@@ -340,39 +331,43 @@ export const SeasonTeamDetailPage: React.FC = () => {
       if (isQueryFresh(queryKey) && !shouldRevalidateQuery(queryKey)) {
         return true
       }
-    } else if (!cached) {
+    } else if (!cached && !team) {
       setIsLoading(true)
     }
-    setHasError(false)
+    if (!isForced || (!cached && !team)) {
+      setHasError(false)
+    }
 
     try {
       const [active, s, publicTeams, seasonPlayers, allSports] = await Promise.all([
-        publicCache.activeSeason.loaded && !options?.force
+        publicCache.activeSeason.loaded && !isForced
           ? Promise.resolve(publicCache.activeSeason.value)
           : getActiveSeason(),
         getSeason(id),
-        getPublicTeams(id),
-        getPublicPlayersBySeason(id),
+        isForced ? getPublicTeamsStrict(id) : getPublicTeams(id),
+        isForced ? getPublicPlayersBySeasonStrict(id) : getPublicPlayersBySeason(id),
         getSports()
       ])
       if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
 
-      const prevActive = publicCache.activeSeason.value
-      const activeChanged =
-        !publicCache.activeSeason.loaded || hasDataChanged(prevActive, active)
-      publicCache.activeSeason = { loaded: true, value: active }
-      if (activeChanged) {
-        setActiveSeason(active)
-      }
-
-      publicCache.teamsBySeason.set(id, publicTeams)
-      publicCache.playersBySeason.set(id, seasonPlayers)
-      if (Array.isArray(allSports)) {
-        publicCache.sports = { loaded: true, value: allSports }
+      if (isForced && !s && hadLoadedSeason) {
+        throw new Error('Failed to load season during forced refresh')
       }
 
       const foundTeam = publicTeams.find((t) => t.id === teamId) || null
       if (!foundTeam) {
+        const prevActive = publicCache.activeSeason.value
+        const activeChanged =
+          !publicCache.activeSeason.loaded || hasDataChanged(prevActive, active)
+        publicCache.activeSeason = { loaded: true, value: active }
+        if (activeChanged) {
+          setActiveSeason(active)
+        }
+        publicCache.teamsBySeason.set(id, publicTeams)
+        publicCache.playersBySeason.set(id, seasonPlayers)
+        if (Array.isArray(allSports)) {
+          publicCache.sports = { loaded: true, value: allSports }
+        }
         const notFoundEntry: SeasonTeamDetailCacheEntry = {
           season: s,
           team: null,
@@ -402,6 +397,20 @@ export const SeasonTeamDetailPage: React.FC = () => {
             : []
       if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
 
+      const prevActive = publicCache.activeSeason.value
+      const activeChanged =
+        !publicCache.activeSeason.loaded || hasDataChanged(prevActive, active)
+      publicCache.activeSeason = { loaded: true, value: active }
+      if (activeChanged) {
+        setActiveSeason(active)
+      }
+
+      publicCache.teamsBySeason.set(id, publicTeams)
+      publicCache.playersBySeason.set(id, seasonPlayers)
+      if (Array.isArray(allSports)) {
+        publicCache.sports = { loaded: true, value: allSports }
+      }
+
       const nextEntry: SeasonTeamDetailCacheEntry = {
         season: s,
         team: foundTeam,
@@ -421,15 +430,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
         setTeamPlayers(nextEntry.teamPlayers)
         setSportRoles(roles)
       }
-
-      loadedDetailKeyRef.current = key
-      if (
-        !options?.force &&
-        lastSyncedOverviewSigRef.current === null &&
-        initialOverviewSigRef.current !== null
-      ) {
-        lastSyncedOverviewSigRef.current = initialOverviewSigRef.current
-      }
       return true
     } catch (err) {
       if (!isMountedRef.current || reqId !== detailReqIdRef.current) return false
@@ -438,7 +438,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         err instanceof Error ? err.message : err,
         err
       )
-      if (!cached) {
+      if (!cached && !team) {
         setHasError(true)
       }
       return false
@@ -464,15 +464,13 @@ export const SeasonTeamDetailPage: React.FC = () => {
   }, [allPlayers])
 
   useEffect(() => {
-    loadedDetailKeyRef.current = null
     void loadData()
   }, [id, teamId])
 
   const handleManualOwnerRefresh = async () => {
-    const [rosterOk, overview] = await Promise.all([
-      loadData({ force: true }),
-      fetchOwnerOverview()
-    ])
+    const overview = await fetchOwnerOverview()
+    if (!isMountedRef.current || overview.reqId !== overviewReqIdRef.current) return
+    const rosterOk = await loadData({ force: true })
     if (
       overview.ok &&
       overview.saleTimesOk &&
@@ -508,10 +506,9 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
   const ownerFullRefreshRef = useRef<() => Promise<void>>(async () => {})
   ownerFullRefreshRef.current = async () => {
-    const [overview, rosterOk] = await Promise.all([
-      fetchOwnerOverview({ silent: true }),
-      loadData({ force: true })
-    ])
+    const overview = await fetchOwnerOverview({ silent: true })
+    if (!isMountedRef.current || overview.reqId !== overviewReqIdRef.current) return
+    const rosterOk = await loadData({ force: true })
     if (
       overview.ok &&
       overview.saleTimesOk &&

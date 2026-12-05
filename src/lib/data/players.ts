@@ -814,6 +814,67 @@ export const playersService: PlayersServiceWithRefund = supabasePlayersService
 export const getPlayers = (seasonId: string) => playersService.getPlayers(seasonId)
 export const getPublicPlayersBySeason = (seasonId: string) =>
   playersService.getPublicPlayersBySeason(seasonId)
+
+export async function getPublicPlayersBySeasonStrict(
+  seasonId: string
+): Promise<PublicPlayer[]> {
+  if (!supabase) throw new AppError('Supabase not configured')
+  if (!seasonId) return []
+
+  const [pubRes, squadsRes] = await Promise.all([
+    supabase
+      .from('public_players')
+      .select(PUBLIC_PLAYER_SELECT_COLUMNS)
+      .eq('season_id', seasonId),
+    supabase
+      .from('public_squads')
+      .select(PUBLIC_SQUAD_SELECT_COLUMNS)
+      .eq('season_id', seasonId)
+  ])
+
+  if (pubRes.error) {
+    logError('Supabase getPublicPlayersBySeasonStrict error:', pubRes.error.message, pubRes.error)
+    throw new AppError(pubRes.error.message, { original: pubRes.error })
+  }
+  if (squadsRes.error) {
+    logError(
+      'Supabase getPublicPlayersBySeasonStrict (public_squads) error:',
+      squadsRes.error.message,
+      squadsRes.error
+    )
+    throw new AppError(squadsRes.error.message, { original: squadsRes.error })
+  }
+
+  const squadMap = new Map<string, PublicSquadRow>()
+  for (const sq of (squadsRes.data as PublicSquadRow[]) || []) {
+    if (sq.player_id) {
+      squadMap.set(sq.player_id, sq)
+    }
+  }
+
+  const pubList = (pubRes.data as PublicPlayer[]) || []
+  return pubList
+    .map((pub) => {
+      const squad = squadMap.get(pub.id)
+      return {
+        id: pub.id,
+        season_id: pub.season_id,
+        athlete_id: pub.athlete_id,
+        athlete_code: pub.athlete_code,
+        player_code: formatAthleteCode(pub.athlete_code ?? pub.player_code),
+        name: pub.name || 'Unnamed Athlete',
+        sport: pub.sport || 'Cricket',
+        playing_role: pub.playing_role || 'Player',
+        academic_year: (pub.academic_year || '1st') as PublicPlayer['academic_year'],
+        status: squad ? ('sold' as const) : ('available' as const),
+        team_id: squad ? squad.team_id : null,
+        purchase_price: squad?.purchase_price ?? null,
+        photo_url: pub.photo_url,
+        photo_thumb_url: pub.photo_thumb_url || pub.photo_url
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+}
 export const getPlayersPaged = (params: PlayersPagedParams) =>
   playersService.getPlayersPaged(params)
 export const lookupSeasonPlayerByCode = (

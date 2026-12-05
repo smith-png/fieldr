@@ -481,6 +481,30 @@ export const getSportRoleUsageCounts = (sportIdOrName: string) =>
   teamsService.getSportRoleUsageCounts(sportIdOrName)
 export const getTeams = (seasonId: string) => teamsService.getTeams(seasonId)
 export const getPublicTeams = (seasonId: string) => teamsService.getPublicTeams(seasonId)
+
+export async function getPublicTeamsStrict(seasonId: string): Promise<PublicTeam[]> {
+  if (!supabase) throw new AppError('Supabase not configured')
+  let targetSeasonId = seasonId
+  if (!targetSeasonId) {
+    const activeSeason = await getActiveSeason()
+    targetSeasonId = activeSeason?.id || ''
+  }
+  if (!targetSeasonId) return []
+
+  const { data, error } = await supabase
+    .from('public_teams')
+    .select(
+      'id, season_id, sport, name, short_code, color, logo_url, owner_display_name, owner_photo_url, created_at'
+    )
+    .eq('season_id', targetSeasonId)
+    .order('name', { ascending: true })
+
+  if (error) {
+    logError('Supabase getPublicTeamsStrict error:', error.message, error)
+    throw new AppError(error.message, { original: error })
+  }
+  return (data as PublicTeam[]) || []
+}
 export const createTeam = (
   teamData: Omit<Team, 'id' | 'current_purse' | 'created_at'>
 ) => teamsService.createTeam(teamData)
