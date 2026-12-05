@@ -10,6 +10,7 @@ export const PROJECTOR_MODES = {
   IDLE: 'idle',
   SUMMARY: 'summary',
   CREDITS: 'credits',
+  HOLO: 'holo',
   TEAMS: 'teams',
   PLAYER: 'player',
   ROSTER: 'roster',

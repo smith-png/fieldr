@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowCounterClockwise,
-  ArrowSquareOut,
   CaretDown,
   Check,
   WarningCircle
@@ -420,7 +419,8 @@ export const AdminHoloGlitterCard: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <h2 className={ADMIN_CARD_TITLE}>Holo stars</h2>
           <p className="text-xs text-muted">
-            Configure the /holo starfield sky, ambient glow, and radial release shine.
+            Configure the projector Holo scene starfield sky, ambient glow, and radial release
+            shine.
           </p>
         </div>
 
@@ -632,18 +632,10 @@ export const AdminHoloGlitterCard: React.FC = () => {
           >
             Reset all
           </Button>
-          <p className="text-xs text-muted">Reload /holo after changing settings</p>
+          <p className="text-xs text-muted">
+            Changes apply the next time the projector Holo scene is shown.
+          </p>
         </div>
-
-        <a
-          href="/holo"
-          target="_blank"
-          rel="noopener"
-          className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-full border border-border bg-bg text-sm font-medium text-text hover:bg-surface-2 hover:border-text/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright self-start sm:self-auto shrink-0"
-        >
-          <span>Open /holo</span>
-          <ArrowSquareOut size={16} weight="regular" aria-hidden="true" />
-        </a>
       </div>
     </section>
   )

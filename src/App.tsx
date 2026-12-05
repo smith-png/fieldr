@@ -94,7 +94,6 @@ const ReelSubmitPage = lazyWithRetry(() =>
 const CreditsPage = lazyWithRetry(() =>
   import('./pages/public/CreditsPage').then((m) => ({ default: m.CreditsPage }))
 )
-const HoloPage = lazyWithRetry(() => import('./features/holo'))
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -300,14 +299,6 @@ export default function App() {
                       allowedRoles={['admin', 'projector']}
                       preloadComponent={projectorRouteComponent}
                     />
-                  }
-                />
-                <Route
-                  path="/holo"
-                  element={
-                    <Suspense fallback={<div className="fixed inset-0 h-dvh w-dvw bg-[#090a0c]" />}>
-                      <HoloPage />
-                    </Suspense>
                   }
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />

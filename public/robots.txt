@@ -5,4 +5,3 @@ Disallow: /owner
 Disallow: /owner-login
 Disallow: /projector
 Disallow: /login
-Disallow: /holo

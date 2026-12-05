@@ -8,6 +8,7 @@ import {
   Plus,
   ShieldCheck,
   SkipForward,
+  Sparkle,
   Stop,
   Television,
   User,
@@ -1220,6 +1221,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
   const isIdleLive = projectorState.mode === PROJECTOR_MODES.IDLE
   const isSummaryLive = projectorState.mode === PROJECTOR_MODES.SUMMARY
   const isCreditsLive = projectorState.mode === PROJECTOR_MODES.CREDITS
+  const isHoloLive = projectorState.mode === PROJECTOR_MODES.HOLO
 
   const isCard2Live =
     projectorState.mode === PROJECTOR_MODES.TEAMS ||
@@ -1686,8 +1688,8 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
         </div>
       </section>
 
-      {/* Two-Column Modules: Summary Screen + Credits */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
+      {/* Scene Modules: Summary Screen + Credits + Holo Card */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
         {/* Module 1B: Summary Screen (Dot Board) */}
         <section
           className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
@@ -1898,6 +1900,74 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
                 Show credits
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        {/* Module 1D: Holo Card */}
+        <section
+          className={`bg-surface border rounded-3xl p-5 sm:p-6 flex flex-col gap-4 transition-colors min-w-0 ${
+            isHoloLive ? 'border-accent-bright' : 'border-border'
+          }`}
+        >
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
+                  isHoloLive
+                    ? 'bg-accent text-on-accent border-accent'
+                    : 'bg-surface-2 text-muted border-border'
+                }`}
+              >
+                <Sparkle size={20} weight="regular" />
+              </div>
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <h2
+                  title="Timings and stars are set in Setup, Display, Effects."
+                  className={`${ADMIN_CARD_TITLE} min-w-0`}
+                >
+                  Holo card
+                </h2>
+                {isHoloLive && (
+                  <span
+                    title="Live on stage"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent-bright/15 border border-accent-bright/35 text-accent-bright text-xs font-medium whitespace-nowrap shrink-0"
+                  >
+                    <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent-bright shrink-0" />
+                    <span>Live</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isHoloLive && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  leftIcon={Stop}
+                  disabled={isUpdating || !activeSeason}
+                  onClick={() => void performSwitchScene(PROJECTOR_MODES.IDLE)}
+                  className="rounded-full px-4 flex-1 whitespace-nowrap"
+                >
+                  Return to idle
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant={isHoloLive ? 'secondary' : 'primary'}
+                size="md"
+                disabled={isUpdating || isHoloLive || !activeSeason}
+                onClick={() =>
+                  executeOrConfirm('Holo card', () =>
+                    performSwitchScene(PROJECTOR_MODES.HOLO)
+                  )
+                }
+                className="rounded-full px-4 flex-1 whitespace-nowrap"
+              >
+                Show holo card
               </Button>
             </div>
           </div>

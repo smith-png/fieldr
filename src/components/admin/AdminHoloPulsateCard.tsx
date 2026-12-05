@@ -86,7 +86,6 @@ function validateDurationInput(raw: string, key: HoloPulsateDurationKey): {
 
 function settingsEqual(a: HoloPulsateSettings, b: HoloPulsateSettings): boolean {
   return (
-    a.enabled === b.enabled &&
     a.chargeDurationMs === b.chargeDurationMs &&
     a.holdDurationMs === b.holdDurationMs &&
     a.releaseDurationMs === b.releaseDurationMs &&
@@ -97,9 +96,9 @@ function settingsEqual(a: HoloPulsateSettings, b: HoloPulsateSettings): boolean 
 export const AdminHoloPulsateCard: React.FC = () => {
   const { showToast } = useToast()
   const [savedSettings, setSavedSettings] = useState<HoloPulsateSettings>(() => ({
-    ...DEFAULT_HOLO_PULSATE
+    ...DEFAULT_HOLO_PULSATE,
+    enabled: true
   }))
-  const [enabled, setEnabled] = useState<boolean>(DEFAULT_HOLO_PULSATE.enabled)
   const [drafts, setDrafts] = useState<DraftValues>(() => toDraft(DEFAULT_HOLO_PULSATE))
   const [isSaving, setIsSaving] = useState(false)
   const [savedIndicator, setSavedIndicator] = useState(false)
@@ -114,7 +113,6 @@ export const AdminHoloPulsateCard: React.FC = () => {
         if (!mountedRef.current) return
         const loaded = clampHoloPulsate(site?.[HOLO_PULSATE_SETTING_KEY])
         setSavedSettings(loaded)
-        setEnabled(loaded.enabled)
         setDrafts(toDraft(loaded))
       } catch {
         // Keep defaults if settings cannot be fetched on mount.
@@ -143,7 +141,7 @@ export const AdminHoloPulsateCard: React.FC = () => {
     const nextSettings: HoloPulsateSettings | null = hasErrors
       ? null
       : {
-          enabled,
+          enabled: true,
           chargeDurationMs: parsed.chargeDurationMs as number,
           holdDurationMs: parsed.holdDurationMs as number,
           releaseDurationMs: parsed.releaseDurationMs as number,
@@ -151,7 +149,7 @@ export const AdminHoloPulsateCard: React.FC = () => {
         }
 
     return { errors, hasErrors, nextSettings }
-  }, [drafts, enabled])
+  }, [drafts])
 
   const isDirty = useMemo(() => {
     if (!validation.nextSettings) return true
@@ -173,12 +171,6 @@ export const AdminHoloPulsateCard: React.FC = () => {
     return (totalMs / 1000).toFixed(1)
   }, [validation.nextSettings])
 
-  const handleToggle = () => {
-    setEnabled((prev) => !prev)
-    setSavedIndicator(false)
-    setSaveError(null)
-  }
-
   const handleDurationChange = (key: HoloPulsateDurationKey, value: string) => {
     setDrafts((prev) => ({ ...prev, [key]: value }))
     setSavedIndicator(false)
@@ -186,7 +178,6 @@ export const AdminHoloPulsateCard: React.FC = () => {
   }
 
   const handleReset = () => {
-    setEnabled(DEFAULT_HOLO_PULSATE.enabled)
     setDrafts(toDraft(DEFAULT_HOLO_PULSATE))
     setSavedIndicator(false)
     setSaveError(null)
@@ -194,7 +185,10 @@ export const AdminHoloPulsateCard: React.FC = () => {
 
   const handleSave = async () => {
     if (isSaving || validation.hasErrors || !validation.nextSettings) return
-    const payload = clampHoloPulsate(validation.nextSettings)
+    const payload = clampHoloPulsate({
+      ...validation.nextSettings,
+      enabled: true
+    })
     setIsSaving(true)
     setSaveError(null)
     setSavedIndicator(false)
@@ -202,7 +196,6 @@ export const AdminHoloPulsateCard: React.FC = () => {
       await updateSiteSetting(HOLO_PULSATE_SETTING_KEY, payload)
       if (!mountedRef.current) return
       setSavedSettings(payload)
-      setEnabled(payload.enabled)
       setDrafts(toDraft(payload))
       setSavedIndicator(true)
       showToast('Holo pulsate settings saved', 'success')
@@ -224,33 +217,9 @@ export const AdminHoloPulsateCard: React.FC = () => {
         <div className="space-y-1 min-w-0">
           <h2 className={ADMIN_CARD_TITLE}>Holo pulsate</h2>
           <p className="text-xs text-muted">
-            Loop the /holo charge-up, max hold, and release animation automatically without touch
-            input.
+            Set the timing of the projector Holo scene charge-up, hold, and release loop.
           </p>
         </div>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Pulsate"
-          disabled={isSaving}
-          onClick={handleToggle}
-          className="inline-flex items-center gap-2.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-bg border border-border hover:border-text/30 transition-colors shrink-0 self-start sm:self-center cursor-pointer disabled:opacity-50"
-        >
-          <span
-            className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-              enabled ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
-            }`}
-          >
-            <span
-              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-muted'
-              }`}
-            />
-          </span>
-          <span className="text-xs font-medium text-text">{enabled ? 'On' : 'Off'}</span>
-        </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -301,7 +270,8 @@ export const AdminHoloPulsateCard: React.FC = () => {
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
         <span>
-          Manual card input is ignored while pulsate is on. Respects reduced-motion preferences.
+          Changes apply the next time the projector Holo scene is shown. Respects reduced-motion
+          preferences.
         </span>
         {totalCycleSeconds && (
           <span className="font-mono tabular-nums text-text/80">

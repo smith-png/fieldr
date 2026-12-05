@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowsIn,
@@ -46,6 +46,7 @@ import { getSeasons } from '../../lib/data/seasons'
 import { getConfettiFallSpeedSetting, getSiteSettings } from '../../lib/data/site'
 import { getTeams, subscribeToTeams } from '../../lib/data/teams'
 import { PROJECTOR_MODES } from '../../lib/constants'
+import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { getAcademicYearLabel } from '../../lib/academicYears'
 import {
   getAutoSlideshowPlayers,
@@ -62,6 +63,8 @@ import type {
   Season,
   Team
 } from '../../types'
+
+const HoloScene = lazyWithRetry(() => import('../../features/holo'))
 
 const PRELOAD_BATCH_CONCURRENCY = 4
 const BROADCAST_IMAGE_REVOKE_DELAY_MS = 450
@@ -2733,6 +2736,23 @@ export const ProjectorPage: React.FC = () => {
                 seasonName={activeSeason?.name}
                 skipRoll={Boolean(projectorState.credits_skip_at)}
               />
+            </motion.div>
+          )}
+
+          {/* ================= SCENE 9: HOLO CARD ================= */}
+          {projectorState.mode === PROJECTOR_MODES.HOLO && (
+            <motion.div
+              key="scene-holo"
+              variants={sceneVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed inset-0 w-screen h-screen overflow-hidden"
+            >
+              <Suspense fallback={null}>
+                <HoloScene />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>

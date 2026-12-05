@@ -37,7 +37,7 @@ Fieldr runs an entire college sports player auction from preparation through auc
 | Toast notifications | Sonner | `sonner` `^2.0.8` |
 | Backend, auth, realtime & storage | Supabase JS SDK | `@supabase/supabase-js` `^2.119.0` |
 | Markdown rendering | `react-markdown` + `remark-gfm` + `remark-breaks` | `react-markdown` `^10.1.0`, `remark-gfm` `^4.0.1`, `remark-breaks` `^4.0.0` (used on About, Help, Rules, Privacy, Reels, and Admin content preview) |
-| WebGPU visual page | vGPU | `vgpu` `^0.6.0` (WebGPU/WGSL renderer lazy-loaded only on `/holo`) |
+| WebGPU projector scene | vGPU | `vgpu` `^0.6.0` (WebGPU/WGSL renderer lazy-loaded only when the projector Holo scene is shown) |
 | Hosting & telemetry | Vercel | `@vercel/analytics` `^2.0.1`, `@vercel/speed-insights` `^2.1.0`, static SPA config in `vercel.json` |
 | Testing | Vitest | `vitest` `^5.1.2` (8 unit test files, 100 passing tests) |
 | Linting | ESLint | `eslint` `^10.16.0`, `@eslint/js` `^10.0.1`, `typescript-eslint` `^8.74.0`, `eslint-plugin-react-hooks` `^7.1.1` |
@@ -60,7 +60,7 @@ Fieldr runs an entire college sports player auction from preparation through auc
 | `src/components/layout/` | Shared navigation and shell components (`HeaderBar`, `NavigationMenu`, `LazyNavigationMenu`, `SiteFooter`, `BrandMark`, `FooterMark`, `RouteGuard`, `RouteTitle`, `ScrollToTop`, `SkipLink`, `ConnectionBanner`, `ConnectionDot`, `ErrorBoundary`). |
 | `src/components/home/` | Home page hero wordmark, arc, balls, sport cards, ticker strip, quick links, animated counter, and lazy-loaded athlete card deck. |
 | `src/components/ui/` | Reusable buttons, dialogs, skeletons, empty/error states, pagination, back-to-top button, status chips, and toast notifications. |
-| `src/features/holo/` | Standalone interactive WebGPU visual scene mounted at `/holo` with glitter and pulsate settings. |
+| `src/features/holo/` | Display-only WebGPU visual scene (`HoloScene`) lazy-loaded in `ProjectorPage` for the `holo` mode, with glitter and pulsate settings. |
 | `src/hooks/` | Custom React hooks (`useAdminRealtime`, `useAutoSlideshow`, `useBodyScrollLock`, `useConnectionStatus`, `useDocumentTitle`). |
 | `src/lib/` | Auth context, toast context, theme provider, error helpers, image compression, results polling, season backup/restore, share-image generators (`shareSquadImage`, `shareResultsImage`, `shareCreditsImage`), credits config/grouping, privacy defaults, device data clearing, query cache, logger, and constants. |
 | `src/lib/data/` | Modular Supabase data layer (`client`, `auth`, `auction`, `credits`, `logs`, `players`, `projector`, `projectorImage`, `purses`, `reels`, `registrations`, `rules`, `seasons`, `site`, `storage`, `teams`, `types`). |
@@ -101,7 +101,6 @@ All routes except `/` (`HomePage`) are code-split and lazy-loaded (`lazyWithRetr
 | `/admin` | `AdminPage` | Lazy | `admin` only | Main organiser console (Dashboard, Auction, Projector, Athletes, Teams, Seasons, Logs, Accounts, Setup). |
 | `/admin/logs` | `AdminPage` (Logs tab) | Lazy | `admin` only | Direct link to the Admin Logs tab (Activity Log + Automated Tests card). |
 | `/projector` | `ProjectorPage` | Lazy (preloaded by `RouteGuard`) | `admin`, `projector` | Full-screen hall display driven in real time by `projector_state`. |
-| `/holo` | `HoloPage` | Lazy | Public | Standalone WebGPU visual display configured via Admin Setup Effects (`holo_glitter` and `holo_pulsate`). |
 
 **Navigation menu loading**: All 13 public pages that mount the navigation drawer (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `RostersPage`, `RosterSportPage`, `PlayerProfilePage`, `RulesPage`, `CreditsPage`, `ContentPage`) use `LazyNavigationMenu`, which lazy-loads `NavigationMenu` and prefetches it during browser idle time (`requestIdleCallback` / 1.2s fallback). `HandbookPage`, `LoginPage`, `OwnerLoginPage`, and `ProjectorPage` do not mount `NavigationMenu`.
 
@@ -124,7 +123,7 @@ Authentication uses Supabase Auth (email/password). Each user's role is stored i
 
 **Owner login identifier handling (`OwnerLoginPage.tsx`)**: Owners enter either a plain login ID or an email address. Plain login IDs are converted client-side into a synthetic domain email format before signing in with Supabase Auth (exact domain pattern is in `src/pages/public/OwnerLoginPage.tsx`).
 
-**Search engine rules (`public/robots.txt`)**: Crawlers are disallowed from `/admin`, `/owner`, `/owner-login`, `/projector`, `/login`, and `/holo`.
+**Search engine rules (`public/robots.txt`)**: Crawlers are disallowed from `/admin`, `/owner`, `/owner-login`, `/projector`, and `/login`.
 
 ---
 
@@ -177,7 +176,7 @@ Note on snapshot scope: `supabase/LIVE_SCHEMA_SNAPSHOT.md` lists all tables, vie
 | `handbook_settings` | Singleton (`id = 1`) storing the shared access code required to unlock `/handbook`. | `id`, `access_code` |
 | `credits_people` | People displayed on `/credits` and the projector Credits scene (`core` capped at 12 by `MAX_CORE_PEOPLE` / `credits_limit_core`, plus `contributor`). | `id`, `kind`, `name`, `role`, `description`, `photo_url`, `sort_order`, `created_at` |
 | `carousel_items` | Scrolling ticker messages shown on the public homepage. | `id`, `text`, `sort_order`, `active`, `season_id`, `created_at` |
-| `site_settings` | Key-value JSON settings for display, content pages, projector idle style, and `/holo` effects. | `key`, `value`, `updated_at` |
+| `site_settings` | Key-value JSON settings for display, content pages, projector idle style, and projector Holo scene effects. | `key`, `value`, `updated_at` |
 
 ### 7.2 Public Views (4 views)
 
@@ -237,13 +236,13 @@ The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with fo
 | --- | --- | --- |
 | **Dashboard** | `AdminDashboard.tsx` | View active-season counts (athletes, sold/unsold/available, franchises, total purse) and manage the rest of the season from the quick links. |
 | **Auction** | `AdminAuction.tsx` | Live auction room: select sport tab, manage the per-sport player queue (search-add, bulk-add by athlete codes, reorder up/down, remove, clear), bring a player to stage, adjust bid amount using `bid_increments` shortcut buttons or manual entry, place bids for eligible sport teams, clear current bid, secure sale, mark unsold, return stage to idle, inspect bid history and recent sales, and undo the last sale. |
-| **Projector** | `AdminProjectorControl.tsx` | Control the hall projector (`/projector`): choose Idle Broadcast style (**Classic strip** or **Dot Board**), toggle the **Auction ticker** on live auction screens, set Summary screen rotation speed (4-20s), send/clear a live text announcement (up to 200 chars), send/clear an ephemeral broadcast photo (never stored in database; local same-browser `BroadcastChannel` up to 100 MB / 60 MP or cloud Realtime broadcast compressed under 180 KB for files `<= 5 MB`), run single or auto-rotating Teams & Purses slideshows, run single or auto-rotating Player Spotlights (filtered by All/Available/Sold/Unsold, 3-120s interval), switch to Summary or Credits scenes (including **Skip rolling** via `skip_credits_roll`), with an Auction Stage Guard warning whenever an auction is live. |
+| **Projector** | `AdminProjectorControl.tsx` | Control the hall projector (`/projector`): choose Idle Broadcast style (**Classic strip** or **Dot Board**), toggle the **Auction ticker** on live auction screens, set Summary screen rotation speed (4-20s), send/clear a live text announcement (up to 200 chars), send/clear an ephemeral broadcast photo (never stored in database; local same-browser `BroadcastChannel` up to 100 MB / 60 MP or cloud Realtime broadcast compressed under 180 KB for files `<= 5 MB`), run single or auto-rotating Teams & Purses slideshows, run single or auto-rotating Player Spotlights (filtered by All/Available/Sold/Unsold, 3-120s interval), switch to Summary, Credits (including **Skip rolling** via `skip_credits_roll`), or Holo card scenes, with an Auction Stage Guard warning whenever an auction is live. |
 | **Athletes** | `AdminAthletes.tsx`, `AdminPlayers.tsx`, `AdminRegistrationsTab.tsx`, `BulkRegisterPanel.tsx` | Combines the master athlete directory, season player pool, and pending self-registration queue. Add/edit athletes, upload photos, bulk-register athletes into the active season, review/edit/approve/reject self-registrations, clear approved history or purge rejected/incomplete registrations, and manage season player base points and assignments. (Note: manual team assignment calls `assign_player_to_team`, which is missing from `LIVE_SCHEMA_SNAPSHOT.md`; see Section 19.) |
 | **Teams** | `AdminTeams.tsx`, `AdminPurses.tsx` | Combines franchise management and purse management. Create/edit/delete teams, upload team logos (400px) and owner photos (600px), set/reset/remove owner login credentials via `manage-owner`, adjust individual purses (`Add`, `Deduct`, `Set`), view per-team purse transaction history, and run **Reset All Purses** for the season. |
 | **Seasons** | `AdminSeasons.tsx` | Create a new season, switch the active season, rename or delete a season, export a full JSON season backup, and restore a backup JSON into a brand-new inactive season without overwriting existing data. |
 | **Logs** | `AdminLogs.tsx`, `TestResultsCard.tsx` | Browse the active season's live activity feed returned by `admin_activity_log` (bids placed/cleared, sales, sale reversals, and purse transactions), and inspect the **Automated tests** card displaying the latest Vitest build report from `src/generated/testResults.ts` (noting that SQL auction tests are run manually in Supabase). |
 | **Accounts** | `AdminAccounts.tsx` | View all accounts (`admin_list_accounts`), inspect active admin sessions (`admin_list_admin_sessions`), sign out other devices for the current admin, and delete `owner` accounts via `admin_delete_account` (admin accounts cannot be deleted here). |
-| **Setup** | `AdminSetup.tsx` + setup cards | Six top-level tabs: **Display** (sub-groups: *Homepage* ticker items/speed/primary icon, *Auction room* bid increments & max squad size, *Effects* confetti fall speed, secured animation preview, `/holo` glitter & pulsate controls, *Media* Photo Optimizer), **Registration** (`RegistrationSetupCard`), **Content** (Help, About, Rules Text, and Privacy Policy Markdown editor + `CreditsSetupCard`), **Reels** (`ReelsSetupCard` + `ReelSubmissionsCard`), **Documents** (`RulesSetupCard` + `HandbookSetupCard`), and **Sports** (add, rename, reorder, delete playing roles per sport). |
+| **Setup** | `AdminSetup.tsx` + setup cards | Six top-level tabs: **Display** (sub-groups: *Homepage* ticker items/speed/primary icon, *Auction room* bid increments & max squad size, *Effects* confetti fall speed, secured animation preview, projector Holo scene glitter & pulsate controls, *Media* Photo Optimizer), **Registration** (`RegistrationSetupCard`), **Content** (Help, About, Rules Text, and Privacy Policy Markdown editor + `CreditsSetupCard`), **Reels** (`ReelsSetupCard` + `ReelSubmissionsCard`), **Documents** (`RulesSetupCard` + `HandbookSetupCard`), and **Sports** (add, rename, reorder, delete playing roles per sport). |
 
 ---
 
@@ -342,6 +341,7 @@ The full-screen hall display lives at `/projector` (`src/pages/public/ProjectorP
 | `player_auto` | Admin Projector Control | Auto-rotating slideshow of players for a sport filtered by `all`, `available`, `sold`, or `unsold` (3-120s interval). |
 | `summary` | Admin Projector Control | Dot-matrix auction summary screen (`SummaryScene.tsx`) rotating stats every 4-20 seconds (default 7s). |
 | `credits` | Admin Projector Control | Full-screen credits showcase (`CreditsScene.tsx`) displaying `credits_people` (`core` and `contributor` groups). |
+| `holo` | Admin Projector Control | Full-screen looping WebGPU holographic card and starfield (`HoloScene`, lazy-loaded on demand), configured via Admin Setup -> Display -> Effects (`holo_glitter`, `holo_pulsate`). |
 
 ### 11.2 Overlays and Live Effects
 
@@ -419,8 +419,8 @@ At startup, `src/App.tsx` checks `isSupabaseConfigured` (from `src/lib/data/clie
 | `ticker_speed` | Admin Setup -> Display -> Homepage | Homepage ticker scroll speed multiplier. |
 | `primary_icon` | Admin Setup -> Display -> Homepage | Brand emblem animation style (`classic`, `floodlights`, or `flames`). |
 | `confetti_fall_speed` | Admin Setup -> Display -> Effects | Projector confetti fall speed (default `5`). |
-| `holo_glitter` | Admin Setup -> Display -> Effects | Starfield glitter parameters for `/holo`. |
-| `holo_pulsate` | Admin Setup -> Display -> Effects | Pulsation parameters for `/holo`. |
+| `holo_glitter` | Admin Setup -> Display -> Effects | Starfield glitter parameters for the projector Holo scene. |
+| `holo_pulsate` | Admin Setup -> Display -> Effects | Loop timing parameters for the projector Holo scene. |
 | `projector_idle_style` | Admin Projector Control | JSON object `{ style: 'classic' | 'board', summarySeconds: 4..20 (default 7), ticker: boolean (default false) }`. |
 | `help_page` | Admin Setup -> Content | Title and Markdown body for `/help`. |
 | `about_page` | Admin Setup -> Content | Title and Markdown body for `/about`. |
