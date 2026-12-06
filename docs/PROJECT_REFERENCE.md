@@ -66,7 +66,7 @@ Fieldr runs an entire college sports player auction from preparation through auc
 | `src/lib/data/` | Modular Supabase data layer (`client`, `auth`, `auction`, `credits`, `logs`, `players`, `projector`, `projectorImage`, `purses`, `reels`, `registrations`, `rules`, `seasons`, `site`, `storage`, `teams`, `types`). |
 | `src/generated/` | Auto-generated build-time files (`testResults.ts` written by `scripts/generate-test-report.mjs`). |
 | `scripts/generate-test-report.mjs` | Runs Vitest in JSON mode during `npm run build` and writes `src/generated/testResults.ts`. |
-| `public/` | Static assets (`favicon.svg`, `robots.txt`, flame loop/still images, `about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`, `icons/icon-192.png`). There is no `public/images/rosters/` directory. |
+| `public/` | Static assets (`favicon.ico`, `robots.txt`, flame loop/still images, `about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`, `icons/icon-16.png`, `icon-32.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`). There is no `public/images/rosters/` directory. |
 | `supabase/` | Historical `LIVE_SCHEMA_SNAPSHOT.md` and migration notes (`migration_credits_cap_12.sql`, `migration_credits_skip.sql`). These files do not fully match the live database and should not be re-run. Edge Function source code is not stored in this repository. |
 | `.github/workflows/` | GitHub Actions workflows (`apply-update.yml` and `keepalive.yml`). |
 
