@@ -5,6 +5,7 @@ import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 export interface DialogProps {
   isOpen: boolean
   onClose: () => void
+  eyebrow?: string
   title?: string
   description?: string
   children: React.ReactNode
@@ -27,6 +28,7 @@ const maxWidthMap = {
 export const Dialog: React.FC<DialogProps> = ({
   isOpen,
   onClose,
+  eyebrow,
   title,
   description,
   children,
@@ -78,9 +80,14 @@ export const Dialog: React.FC<DialogProps> = ({
         ref={dialogRef}
         className={`${frosted ? 'frost-strong' : 'bg-surface'} border border-border rounded-2xl p-6 shadow-2xl w-full ${maxWidthMap[effectiveWidth]} max-h-[90dvh] overflow-y-auto my-auto ${className}`}
       >
-        {(title || showCloseButton) && (
+        {(eyebrow || title || showCloseButton) && (
           <div className="flex items-start justify-between gap-4 mb-5">
-            <div>
+            <div className="min-w-0">
+              {eyebrow && (
+                <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-muted mb-1 truncate">
+                  {eyebrow}
+                </span>
+              )}
               {title && (
                 <h3
                   id="dialog-title"

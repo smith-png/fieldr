@@ -22,7 +22,9 @@ export function matchesSport(
 export function getInitials(name: string | null | undefined): string {
   if (!name) return ''
   return name
-    .split(' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
     .map((part) => part[0])
     .slice(0, 2)
     .join('')

@@ -8,6 +8,7 @@ import {
   ShareNetwork,
   ShieldCheck,
   SignOut,
+  User,
   Users
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -28,6 +29,7 @@ import {
   PUBLIC_SECTION_TITLE
 } from '../../components/public/publicStyles'
 import {
+  Dialog,
   EmptyState,
   ErrorState,
   SkeletonBlock,
@@ -49,6 +51,7 @@ import {
   getRolesForSport,
   getSports
 } from '../../lib/data/teams'
+import { getCoOwnersByTeam } from '../../lib/data/coOwners'
 import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
 import {
   hasDataChanged,
@@ -63,7 +66,7 @@ import {
 } from '../../lib/queryCache'
 import { useAuth } from '../../lib/AuthContext'
 import { useToast } from '../../lib/ToastContext'
-import type { PublicPlayer, PublicTeam, Season } from '../../types'
+import type { PublicPlayer, PublicTeam, Season, TeamCoOwner } from '../../types'
 import { ACADEMIC_YEARS } from '../../lib/academicYears'
 
 function getTeamCacheKey(seasonId?: string, teamId?: string): string {
@@ -153,6 +156,11 @@ export const SeasonTeamDetailPage: React.FC = () => {
   )
   const [failedOwnerPhotoUrl, setFailedOwnerPhotoUrl] = useState<string | null>(null)
   const [isOwnerPhotoOpen, setIsOwnerPhotoOpen] = useState<boolean>(false)
+  const [coOwners, setCoOwners] = useState<TeamCoOwner[]>([])
+  const [isCoOwnersOpen, setIsCoOwnersOpen] = useState<boolean>(false)
+  const [failedCoOwnerPhotoUrls, setFailedCoOwnerPhotoUrls] = useState<Set<string>>(
+    () => new Set()
+  )
 
   const [isLoading, setIsLoading] = useState<boolean>(!initialCached)
   const [hasError, setHasError] = useState<boolean>(false)
@@ -170,6 +178,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
   const isMountedRef = useRef(true)
   const overviewReqIdRef = useRef(0)
   const detailReqIdRef = useRef(0)
+  const coOwnersReqIdRef = useRef(0)
   const lastSyncedOverviewSigRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -468,6 +477,23 @@ export const SeasonTeamDetailPage: React.FC = () => {
     void loadData()
   }, [id, teamId])
 
+  useEffect(() => {
+    const reqId = ++coOwnersReqIdRef.current
+    setCoOwners([])
+    setIsCoOwnersOpen(false)
+    setFailedCoOwnerPhotoUrls(new Set())
+    if (!teamId) return
+
+    void getCoOwnersByTeam(teamId)
+      .then((rows) => {
+        if (!isMountedRef.current || reqId !== coOwnersReqIdRef.current) return
+        setCoOwners(rows)
+      })
+      .catch(() => {
+        // Silent on failure by design
+      })
+  }, [teamId])
+
   const handleManualOwnerRefresh = async () => {
     const overview = await fetchOwnerOverview()
     if (!isMountedRef.current || overview.reqId !== overviewReqIdRef.current) return
@@ -558,9 +584,10 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
   const ownerName = team?.owner_display_name?.trim() || ''
   const ownerPhotoUrl = team?.owner_photo_url?.trim() || ''
+  const ownerInitials = getInitials(ownerName)
   const showOwnerPhoto =
     Boolean(ownerPhotoUrl) && failedOwnerPhotoUrl !== ownerPhotoUrl
-  const showOwnerSection = Boolean(ownerName) || showOwnerPhoto
+  const showOwnerSection = Boolean(ownerName) || showOwnerPhoto || coOwners.length > 0
 
   const handleSharePublicSquad = async () => {
     if (!team || isSharingPublic) return
@@ -817,49 +844,73 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
                   {showOwnerSection && (
                     <div className="flex flex-col md:flex-row items-center gap-5 md:gap-6 pt-6 md:pt-0 border-t md:border-t-0 md:border-l border-border md:pl-8 w-full md:w-auto justify-center md:justify-start shrink-0">
-                      {showOwnerPhoto ? (
-                        <button
-                          type="button"
-                          onClick={() => setIsOwnerPhotoOpen(true)}
-                          aria-label={`View full size photo of ${ownerName || 'Franchise Owner'}`}
-                          className="w-44 md:w-56 aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border flex items-center justify-center shrink-0 select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                        >
-                          <img
-                            src={ownerPhotoUrl}
-                            alt={ownerName || 'Franchise Owner'}
-                            width={224}
-                            height={280}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={() => {
-                              setIsOwnerPhotoOpen(false)
-                              setFailedOwnerPhotoUrl(ownerPhotoUrl)
-                            }}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ) : (
-                        <div className="w-44 md:w-56 aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border flex items-center justify-center shrink-0 select-none">
-                          <span
-                            aria-hidden="true"
-                            className="font-syne font-bold text-4xl md:text-5xl text-muted tracking-tight uppercase"
+                      <div className="w-44 md:w-56 shrink-0 flex flex-col gap-3">
+                        {showOwnerPhoto ? (
+                          <button
+                            type="button"
+                            onClick={() => setIsOwnerPhotoOpen(true)}
+                            aria-label={`View full size photo of ${ownerName || 'Franchise Owner'}`}
+                            className="w-full aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border flex items-center justify-center select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
                           >
-                            {getInitials(ownerName)}
-                          </span>
-                        </div>
-                      )}
+                            <img
+                              src={ownerPhotoUrl}
+                              alt={ownerName || 'Franchise Owner'}
+                              width={224}
+                              height={280}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              onError={() => {
+                                setIsOwnerPhotoOpen(false)
+                                setFailedOwnerPhotoUrl(ownerPhotoUrl)
+                              }}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        ) : (
+                          <div className="w-full aspect-[4/5] rounded-2xl overflow-hidden bg-surface-2 border border-border flex items-center justify-center select-none">
+                            {ownerInitials ? (
+                              <span
+                                aria-hidden="true"
+                                className="font-syne font-bold text-4xl md:text-5xl text-muted tracking-tight uppercase"
+                              >
+                                {ownerInitials}
+                              </span>
+                            ) : (
+                              <User
+                                size={44}
+                                weight="regular"
+                                aria-hidden="true"
+                                className="text-muted"
+                              />
+                            )}
+                          </div>
+                        )}
 
-                      <div className="text-center md:text-left">
-                        <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                          Owner
-                        </span>
-                        {ownerName && (
-                          <span className="font-syne font-bold text-xl md:text-2xl text-text tracking-tight block mt-1">
-                            {ownerName}
-                          </span>
+                        {coOwners.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setIsCoOwnersOpen(true)}
+                            className={`${PUBLIC_BTN_SECONDARY} w-full min-h-[44px] px-3.5 py-2.5 text-xs whitespace-nowrap`}
+                          >
+                            <Users size={15} weight="regular" className="shrink-0" />
+                            <span>View co-owners ({coOwners.length})</span>
+                          </button>
                         )}
                       </div>
+
+                      {(ownerName || showOwnerPhoto) && (
+                        <div className="text-center md:text-left">
+                          <span className="block font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
+                            Owner
+                          </span>
+                          {ownerName && (
+                            <span className="font-syne font-bold text-xl md:text-2xl text-text tracking-tight block mt-1">
+                              {ownerName}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -886,6 +937,79 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 />
               </div>
             )}
+
+            <Dialog
+              isOpen={isCoOwnersOpen && coOwners.length > 0}
+              onClose={() => setIsCoOwnersOpen(false)}
+              eyebrow={team?.name}
+              title="Co-owners"
+              maxWidth="3xl"
+              frosted
+            >
+              <div
+                className={
+                  coOwners.length === 1
+                    ? 'grid grid-cols-1 max-w-[190px] mx-auto gap-4 sm:gap-5'
+                    : coOwners.length === 2
+                      ? 'grid grid-cols-2 max-w-[400px] mx-auto gap-4 sm:gap-5'
+                      : coOwners.length === 3
+                        ? 'grid grid-cols-2 md:grid-cols-3 max-w-[580px] mx-auto gap-4 sm:gap-5'
+                        : 'grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-5'
+                }
+              >
+                {coOwners.map((coOwner) => {
+                  const photoUrl = coOwner.photo_url?.trim() || ''
+                  const showPhoto = Boolean(photoUrl) && !failedCoOwnerPhotoUrls.has(photoUrl)
+                  const initials = getInitials(coOwner.name)
+
+                  return (
+                    <div
+                      key={coOwner.id}
+                      className="flex flex-col items-center gap-2.5 min-w-0"
+                    >
+                      <div className="w-full aspect-[4/5] rounded-2xl border border-border bg-surface-2 overflow-hidden flex items-center justify-center select-none">
+                        {showPhoto ? (
+                          <img
+                            src={photoUrl}
+                            alt={coOwner.name}
+                            width={224}
+                            height={280}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() => {
+                              setFailedCoOwnerPhotoUrls((prev) => {
+                                const next = new Set(prev)
+                                next.add(photoUrl)
+                                return next
+                              })
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : initials ? (
+                          <span
+                            aria-hidden="true"
+                            className="font-syne font-bold text-3xl sm:text-4xl text-muted tracking-tight uppercase"
+                          >
+                            {initials}
+                          </span>
+                        ) : (
+                          <User
+                            size={36}
+                            weight="regular"
+                            aria-hidden="true"
+                            className="text-muted"
+                          />
+                        )}
+                      </div>
+                      <span className="font-syne font-semibold text-sm sm:text-base text-text text-center leading-snug break-words line-clamp-2 w-full">
+                        {coOwner.name}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </Dialog>
 
             {/* Owner Panel (Visible ONLY to signed-in owner of this specific franchise) */}
             {user?.role === 'owner' && isLoadingOverview && !ownerOverview ? (

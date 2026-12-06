@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import {
   CheckCircle,
   DownloadSimple,
@@ -12,15 +12,19 @@ import {
   UploadSimple,
   User,
   Wallet,
-  WarningCircle
+  WarningCircle,
+  X
 } from '@phosphor-icons/react'
 import type { Season, Sport, Team } from '../../types'
 import {
+  MAX_TEAM_CO_OWNERS,
   bulkCreateTeams,
   createTeam,
   deleteStorageAsset,
   deleteTeam,
+  getCoOwnersByTeam,
   manageOwnerLogin,
+  saveTeamCoOwners,
   updateTeam,
   uploadAsset
 } from '../../lib/data'
@@ -47,6 +51,14 @@ import {
 } from '../../components/admin/adminStyles'
 
 const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball']
+
+interface CoOwnerDraft {
+  localKey: string
+  id?: string
+  name: string
+  photo_url: string
+  isUploading: boolean
+}
 
 interface AdminTeamsProps {
   activeSeason: Season | null
@@ -79,6 +91,19 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
   const [isUploading, setIsUploading] = useState(false)
   const [isUploadingOwnerPhoto, setIsUploadingOwnerPhoto] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  // Co-owners form state
+  const [coOwners, setCoOwners] = useState<CoOwnerDraft[]>([])
+  const [isLoadingCoOwners, setIsLoadingCoOwners] = useState(false)
+  const [coOwnersError, setCoOwnersError] = useState<string | null>(null)
+  const coOwnersRef = useRef<CoOwnerDraft[]>([])
+  coOwnersRef.current = coOwners
+  const initialSavedCoOwnerPhotosRef = useRef<Set<string>>(new Set())
+  const sessionUploadedCoOwnerPhotosRef = useRef<Set<string>>(new Set())
+  const coOwnersModalReqIdRef = useRef(0)
+  const coOwnerKeyCounterRef = useRef(0)
+
+  const isAnyCoOwnerUploading = coOwners.some((row) => row.isUploading)
 
   // CSV Import state
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false)
@@ -308,7 +333,16 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
     }
   }
 
+  const resetCoOwnerDraftState = () => {
+    setCoOwners([])
+    setIsLoadingCoOwners(false)
+    setCoOwnersError(null)
+    initialSavedCoOwnerPhotosRef.current = new Set()
+    sessionUploadedCoOwnerPhotosRef.current = new Set()
+  }
+
   const openCreateModal = () => {
+    coOwnersModalReqIdRef.current += 1
     setEditingTeam(null)
     setName('')
     setShortCode('')
@@ -318,10 +352,12 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
     setOwnerPhotoUrl('')
     setStartingPurse('1000')
     setLogoUrl('')
+    resetCoOwnerDraftState()
     setIsModalOpen(true)
   }
 
   const openEditModal = (team: Team) => {
+    const reqId = ++coOwnersModalReqIdRef.current
     setEditingTeam(team)
     setName(team.name)
     setShortCode(team.short_code)
@@ -331,10 +367,37 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
     setOwnerPhotoUrl(team.owner_photo_url || '')
     setStartingPurse(String(team.starting_purse))
     setLogoUrl(team.logo_url || '')
+    resetCoOwnerDraftState()
+    setIsLoadingCoOwners(true)
     setIsModalOpen(true)
+
+    void getCoOwnersByTeam(team.id)
+      .then((rows) => {
+        if (reqId !== coOwnersModalReqIdRef.current) return
+        const savedPhotos = new Set<string>()
+        const drafts: CoOwnerDraft[] = rows.map((row) => {
+          const cleanPhoto = row.photo_url?.trim() || ''
+          if (cleanPhoto) savedPhotos.add(cleanPhoto)
+          return {
+            localKey: row.id,
+            id: row.id,
+            name: row.name,
+            photo_url: cleanPhoto,
+            isUploading: false
+          }
+        })
+        initialSavedCoOwnerPhotosRef.current = savedPhotos
+        setCoOwners(drafts)
+      })
+      .finally(() => {
+        if (reqId === coOwnersModalReqIdRef.current) {
+          setIsLoadingCoOwners(false)
+        }
+      })
   }
 
   const handleCloseModal = async () => {
+    coOwnersModalReqIdRef.current += 1
     const initialLogo = editingTeam?.logo_url || ''
     const initialOwnerPhoto = editingTeam?.owner_photo_url || ''
 
@@ -344,6 +407,14 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
     if (ownerPhotoUrl && ownerPhotoUrl !== initialOwnerPhoto) {
       await deleteStorageAsset(ownerPhotoUrl)
     }
+
+    const unsavedCoOwnerPhotos = Array.from(sessionUploadedCoOwnerPhotosRef.current)
+    sessionUploadedCoOwnerPhotosRef.current = new Set()
+    for (const url of unsavedCoOwnerPhotos) {
+      await deleteStorageAsset(url)
+    }
+
+    resetCoOwnerDraftState()
     setIsModalOpen(false)
   }
 
@@ -408,6 +479,113 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
     setOwnerPhotoUrl('')
   }
 
+  const handleAddCoOwnerRow = () => {
+    if (coOwners.length >= MAX_TEAM_CO_OWNERS) return
+    coOwnerKeyCounterRef.current += 1
+    setCoOwnersError(null)
+    setCoOwners((prev) => [
+      ...prev,
+      {
+        localKey: `new-${coOwnerKeyCounterRef.current}`,
+        name: '',
+        photo_url: '',
+        isUploading: false
+      }
+    ])
+  }
+
+  const handleCoOwnerNameChange = (localKey: string, value: string) => {
+    setCoOwnersError(null)
+    setCoOwners((prev) =>
+      prev.map((row) => (row.localKey === localKey ? { ...row, name: value } : row))
+    )
+  }
+
+  const handleCoOwnerPhotoUpload = async (
+    localKey: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    const reqId = coOwnersModalReqIdRef.current
+    const currentRow = coOwnersRef.current.find((row) => row.localKey === localKey)
+    if (!currentRow) return
+    const previousPhoto = currentRow.photo_url
+
+    setCoOwnersError(null)
+    setCoOwners((prev) =>
+      prev.map((row) => (row.localKey === localKey ? { ...row, isUploading: true } : row))
+    )
+
+    try {
+      const url = await uploadAsset(file, 'team-owners', 600)
+      const stillInModal =
+        reqId === coOwnersModalReqIdRef.current &&
+        coOwnersRef.current.some((row) => row.localKey === localKey)
+
+      if (!stillInModal) {
+        await deleteStorageAsset(url)
+        return
+      }
+
+      sessionUploadedCoOwnerPhotosRef.current.add(url)
+
+      if (
+        previousPhoto &&
+        previousPhoto !== url &&
+        sessionUploadedCoOwnerPhotosRef.current.has(previousPhoto)
+      ) {
+        sessionUploadedCoOwnerPhotosRef.current.delete(previousPhoto)
+        await deleteStorageAsset(previousPhoto)
+      }
+
+      setCoOwners((prev) =>
+        prev.map((row) =>
+          row.localKey === localKey
+            ? { ...row, photo_url: url, isUploading: false }
+            : row
+        )
+      )
+      success('Co-owner photo compressed and uploaded successfully')
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Upload failed'
+      error(msg)
+      if (reqId === coOwnersModalReqIdRef.current) {
+        setCoOwners((prev) =>
+          prev.map((row) =>
+            row.localKey === localKey ? { ...row, isUploading: false } : row
+          )
+        )
+      }
+    }
+  }
+
+  const handleRemoveCoOwnerPhoto = async (localKey: string) => {
+    const currentRow = coOwnersRef.current.find((row) => row.localKey === localKey)
+    const currentPhoto = currentRow?.photo_url || ''
+    if (currentPhoto && sessionUploadedCoOwnerPhotosRef.current.has(currentPhoto)) {
+      sessionUploadedCoOwnerPhotosRef.current.delete(currentPhoto)
+      await deleteStorageAsset(currentPhoto)
+    }
+    setCoOwnersError(null)
+    setCoOwners((prev) =>
+      prev.map((row) => (row.localKey === localKey ? { ...row, photo_url: '' } : row))
+    )
+  }
+
+  const handleRemoveCoOwnerRow = async (localKey: string) => {
+    const currentRow = coOwnersRef.current.find((row) => row.localKey === localKey)
+    const currentPhoto = currentRow?.photo_url || ''
+    if (currentPhoto && sessionUploadedCoOwnerPhotosRef.current.has(currentPhoto)) {
+      sessionUploadedCoOwnerPhotosRef.current.delete(currentPhoto)
+      await deleteStorageAsset(currentPhoto)
+    }
+    setCoOwnersError(null)
+    setCoOwners((prev) => prev.filter((row) => row.localKey !== localKey))
+  }
+
   const handleSaveTeam = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!activeSeason) {
@@ -420,12 +598,47 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
       return
     }
 
+    if (isLoadingCoOwners || isAnyCoOwnerUploading) {
+      return
+    }
+
+    const validCoOwners: Array<{ id?: string; name: string; photo_url: string | null }> = []
+    for (const row of coOwners) {
+      const trimmedName = row.name.trim()
+      const cleanPhoto = row.photo_url.trim()
+      if (!trimmedName && !cleanPhoto) {
+        continue
+      }
+      if (!trimmedName && cleanPhoto) {
+        const msg = 'Enter a name for every co-owner with a photo, or remove the photo.'
+        setCoOwnersError(msg)
+        error(msg)
+        return
+      }
+      if (trimmedName.length > 80) {
+        const msg = 'Co-owner name must be at most 80 characters.'
+        setCoOwnersError(msg)
+        error(msg)
+        return
+      }
+      validCoOwners.push({
+        id: row.id,
+        name: trimmedName,
+        photo_url: cleanPhoto || null
+      })
+    }
+    setCoOwnersError(null)
+
     const nextLogoUrl = logoUrl.trim() || null
     const nextOwnerPhotoUrl = ownerPhotoUrl.trim() || null
     const nextOwnerName = ownerDisplayName.trim() || null
 
     try {
       setIsSubmitting(true)
+      const wasEditing = Boolean(editingTeam)
+      let savedTeamId: string
+      let savedSeasonId: string
+
       if (editingTeam) {
         const previousSavedLogo = editingTeam.logo_url || null
         const previousSavedOwnerPhoto = editingTeam.owner_photo_url || null
@@ -447,9 +660,10 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
           await deleteStorageAsset(previousSavedOwnerPhoto)
         }
 
-        success(`Team "${name}" updated`)
+        savedTeamId = editingTeam.id
+        savedSeasonId = editingTeam.season_id || activeSeason.id
       } else {
-        await createTeam({
+        const createdTeam = await createTeam({
           season_id: activeSeason.id,
           name: name.trim(),
           short_code: shortCode.trim().toUpperCase(),
@@ -460,13 +674,49 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
           starting_purse: parseNonNegativeNumber(startingPurse, 1000),
           logo_url: nextLogoUrl
         })
-        success(`Team "${name}" created successfully`)
+        savedTeamId = createdTeam.id
+        savedSeasonId = createdTeam.season_id || activeSeason.id
+        setEditingTeam(createdTeam)
       }
 
+      if (wasEditing || validCoOwners.length > 0) {
+        try {
+          await saveTeamCoOwners(savedTeamId, savedSeasonId, validCoOwners)
+        } catch (coOwnerErr: unknown) {
+          const msg = getErrorMessage(coOwnerErr, 'Team saved, but failed to save co-owners.')
+          setCoOwnersError(msg)
+          error(msg)
+          await onRefresh()
+          return
+        }
+      }
+
+      const keptCoOwnerPhotos = new Set(
+        validCoOwners
+          .map((row) => row.photo_url)
+          .filter((url): url is string => Boolean(url))
+      )
+
+      const staleSavedPhotos = Array.from(initialSavedCoOwnerPhotosRef.current).filter(
+        (url) => !keptCoOwnerPhotos.has(url)
+      )
+      for (const oldUrl of staleSavedPhotos) {
+        await deleteStorageAsset(oldUrl)
+      }
+
+      const unusedSessionPhotos = Array.from(sessionUploadedCoOwnerPhotosRef.current).filter(
+        (url) => !keptCoOwnerPhotos.has(url)
+      )
+      for (const unusedUrl of unusedSessionPhotos) {
+        await deleteStorageAsset(unusedUrl)
+      }
+
+      resetCoOwnerDraftState()
+      success(wasEditing ? `Team "${name}" updated` : `Team "${name}" created successfully`)
       setIsModalOpen(false)
       await onRefresh()
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error saving team'
+      const msg = getErrorMessage(err, 'Error saving team')
       error(msg)
     } finally {
       setIsSubmitting(false)
@@ -480,12 +730,19 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
       setIsSubmitting(true)
       const logoToDelete = deleteConfirmTeam.logo_url
       const ownerPhotoToDelete = deleteConfirmTeam.owner_photo_url
+      const coOwnersToDelete = await getCoOwnersByTeam(deleteConfirmTeam.id)
+
       await deleteTeam(deleteConfirmTeam.id)
       if (logoToDelete) {
         await deleteStorageAsset(logoToDelete)
       }
       if (ownerPhotoToDelete) {
         await deleteStorageAsset(ownerPhotoToDelete)
+      }
+      for (const coOwner of coOwnersToDelete) {
+        if (coOwner.photo_url) {
+          await deleteStorageAsset(coOwner.photo_url)
+        }
       }
       success(`Team "${deleteConfirmTeam.name}" deleted and assigned players released`)
       setDeleteConfirmTeam(null)
@@ -840,6 +1097,131 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
             </div>
           </div>
 
+          {/* Co-owners section */}
+          <div className="space-y-3 pt-2 border-t border-border">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label className={ADMIN_LABEL}>Co-owners</label>
+                <span className="text-xs font-mono tabular-nums text-muted">
+                  {coOwners.length} of {MAX_TEAM_CO_OWNERS}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={Plus}
+                onClick={handleAddCoOwnerRow}
+                disabled={
+                  coOwners.length >= MAX_TEAM_CO_OWNERS ||
+                  isLoadingCoOwners ||
+                  isSubmitting
+                }
+                className="rounded-full"
+              >
+                Add co-owner
+              </Button>
+            </div>
+
+            {isLoadingCoOwners ? (
+              <div className="text-xs font-mono text-muted py-2">Loading co-owners...</div>
+            ) : coOwners.length === 0 ? (
+              <p className="text-xs text-muted">
+                Optional. Add up to {MAX_TEAM_CO_OWNERS} co-owners to show on the team page.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {coOwners.map((row, index) => (
+                  <div
+                    key={row.localKey}
+                    className={`${ADMIN_WELL} p-3 flex flex-col sm:flex-row sm:items-center gap-3`}
+                  >
+                    <div className="flex items-center gap-2 shrink-0">
+                      {row.photo_url ? (
+                        <div className="w-10 h-10 rounded-full overflow-hidden border border-border bg-surface shrink-0">
+                          <img
+                            src={row.photo_url}
+                            alt={row.name.trim() || `Co-owner ${index + 1} photo`}
+                            width={40}
+                            height={40}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-full border border-border bg-surface flex items-center justify-center text-muted shrink-0">
+                          <User size={16} weight="regular" />
+                        </div>
+                      )}
+
+                      <label className="min-h-[36px] px-3 py-1.5 rounded-full bg-surface border border-border hover:border-accent-bright cursor-pointer inline-flex items-center justify-center gap-1.5 text-xs text-text transition-colors whitespace-nowrap">
+                        <UploadSimple size={14} weight="regular" />
+                        <span>
+                          {row.isUploading
+                            ? 'Compressing...'
+                            : row.photo_url
+                              ? 'Replace'
+                              : 'Photo'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => void handleCoOwnerPhotoUpload(row.localKey, e)}
+                          disabled={row.isUploading || isSubmitting}
+                          className="hidden"
+                        />
+                      </label>
+
+                      {row.photo_url && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveCoOwnerPhoto(row.localKey)}
+                          disabled={row.isUploading || isSubmitting}
+                          aria-label={`Remove photo for co-owner ${index + 1}`}
+                          title="Remove photo"
+                          className="relative hit-44 w-8 h-8 rounded-full border border-border bg-surface hover:bg-error/10 text-muted hover:text-error flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        >
+                          <X size={13} weight="bold" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-1 min-w-0">
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={row.name}
+                        onChange={(e) => handleCoOwnerNameChange(row.localKey, e.target.value)}
+                        placeholder={`Co-owner ${index + 1} name`}
+                        aria-label={`Co-owner ${index + 1} name`}
+                        disabled={isSubmitting}
+                        className={`${ADMIN_INPUT} flex-1 min-w-0`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveCoOwnerRow(row.localKey)}
+                        disabled={row.isUploading || isSubmitting}
+                        aria-label={`Remove co-owner ${index + 1}`}
+                        title="Remove co-owner"
+                        className={ADMIN_ICON_BTN_DANGER}
+                      >
+                        <Trash size={15} weight="regular" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {coOwnersError && (
+              <p role="alert" className="text-xs text-error">
+                {coOwnersError}
+              </p>
+            )}
+          </div>
+
           {/* Logo Upload with Preview */}
           <div className="space-y-1.5">
             <label className={ADMIN_LABEL}>Team Crest</label>
@@ -894,7 +1276,13 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
               type="submit"
               variant="primary"
               size="sm"
-              disabled={isSubmitting || isUploading || isUploadingOwnerPhoto}
+              disabled={
+                isSubmitting ||
+                isUploading ||
+                isUploadingOwnerPhoto ||
+                isLoadingCoOwners ||
+                isAnyCoOwnerUploading
+              }
               isLoading={isSubmitting}
               className="rounded-full px-4"
             >

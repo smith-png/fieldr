@@ -81,6 +81,16 @@ export interface PublicTeam {
   created_at?: string
 }
 
+export interface TeamCoOwner {
+  id: string
+  team_id: string
+  season_id: string
+  name: string
+  photo_url?: string | null
+  sort_order: number
+  created_at?: string
+}
+
 export type AcademicYear = '1st' | '2nd' | '3rd' | 'Final'
 
 export interface Player {
