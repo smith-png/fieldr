@@ -80,7 +80,7 @@ export const RecentSalesTable: React.FC<RecentSalesTableProps> = ({
                       key={sale.id}
                       className="hover:bg-surface-2/50 transition-colors"
                     >
-                      <td className="py-3.5 pl-3 pr-1.5 text-[11px] sm:text-xs font-mono text-muted tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 pl-3 pr-1.5 text-[11px] sm:text-xs font-mono text-muted tabular-nums whitespace-nowrap align-top">
                         {new Date(sale.created_at).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -88,18 +88,19 @@ export const RecentSalesTable: React.FC<RecentSalesTableProps> = ({
                         })}
                       </td>
                       <td
-                        className="py-3.5 px-1.5 font-medium text-text truncate"
+                        className="py-3.5 px-1.5 font-medium text-text break-words leading-snug align-top"
+                        style={{ textWrap: 'balance' }}
                         title={soldPlayer?.name || 'Athlete'}
                       >
                         {soldPlayer?.name || 'Athlete'}
                       </td>
                       <td
-                        className="py-3.5 px-1.5 text-[11px] sm:text-xs font-mono text-muted truncate"
+                        className="py-3.5 px-1.5 text-[11px] sm:text-xs font-mono text-muted break-words leading-snug align-top"
                         title={buyerTeam?.name || undefined}
                       >
                         {buyerTeam?.short_code || buyerTeam?.name || '—'}
                       </td>
-                      <td className="py-3.5 pl-1.5 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap">
+                      <td className="py-3.5 pl-1.5 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap align-top">
                         {sale.price.toLocaleString()} PTS
                       </td>
                     </tr>

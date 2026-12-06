@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ShareNetwork } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -14,32 +14,82 @@ import {
 } from '../../components/public/publicStyles'
 import { EmptyState, SkeletonText } from '../../components/ui'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
+import { getActiveSeason } from '../../lib/data/seasons'
+import { publicCache } from '../../lib/publicCache'
 import { prefetchRoute } from '../../lib/queryCache'
+import type { CreditsShareSection } from '../../lib/shareCreditsImage'
 import { useToast } from '../../lib/ToastContext'
 import type { CreditPerson } from '../../types'
 
+const SECTION_SHARE_PILL =
+  'inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-full bg-surface-2 border border-border text-xs font-medium text-muted hover:text-text hover:bg-surface hover:border-accent-bright/50 active:scale-[0.985] transition-[background-color,border-color,color,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright'
+
+const SECTION_LABELS: Record<CreditsShareSection, string> = {
+  all: 'Credits image',
+  core: 'Core team image',
+  organizers: 'Tournament Organizers image',
+  contributors: 'Contributors image'
+}
+
+const SECTION_ARIA_LABELS: Record<Exclude<CreditsShareSection, 'all'>, string> = {
+  core: 'Share Core team credits',
+  organizers: 'Share Tournament Organizers credits',
+  contributors: 'Share Contributors credits'
+}
+
 export const CreditsPage: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [isExporting, setIsExporting] = useState(false)
+  const [exportingSection, setExportingSection] = useState<CreditsShareSection | null>(null)
+  const [seasonName, setSeasonName] = useState<string | null>(
+    publicCache.activeSeason.value?.name ?? null
+  )
   const { success, error: showError } = useToast()
 
+  useEffect(() => {
+    if (publicCache.activeSeason.loaded) return
+    let mounted = true
+    getActiveSeason()
+      .then((season) => {
+        publicCache.activeSeason = { loaded: true, value: season }
+        if (mounted && season?.name) {
+          setSeasonName(season.name)
+        }
+      })
+      .catch(() => {
+        // Season name is optional in the exported header
+      })
+    return () => {
+      mounted = false
+    }
+  }, [])
+
   const handleExport = useCallback(
-    async (people: CreditPerson[]) => {
-      if (isExporting) return
+    async (people: CreditPerson[], section: CreditsShareSection = 'all') => {
+      if (exportingSection !== null) return
       try {
-        setIsExporting(true)
+        setExportingSection(section)
         const { shareCreditsImage } = await import('../../lib/shareCreditsImage')
-        const outcome = await shareCreditsImage({ people, maxCore: MAX_CORE_PEOPLE })
+        const outcome = await shareCreditsImage({
+          people,
+          maxCore: MAX_CORE_PEOPLE,
+          section,
+          seasonName
+        })
         if (outcome.outcome === 'downloaded') {
-          success('Credits image downloaded')
+          const base = SECTION_LABELS[section]
+          const suffix =
+            outcome.partCount && outcome.partCount > 1
+              ? ` (${outcome.partCount} parts)`
+              : ''
+          success(`${base} downloaded${suffix}`)
         }
       } catch (err: unknown) {
         showError(err instanceof Error ? err.message : 'Unable to generate credits image')
       } finally {
-        setIsExporting(false)
+        setExportingSection(null)
       }
     },
-    [isExporting, success, showError]
+    [exportingSection, seasonName, success, showError]
   )
 
   return (
@@ -85,12 +135,24 @@ export const CreditsPage: React.FC = () => {
           renderAction={(people) => (
             <button
               type="button"
-              onClick={() => void handleExport(people)}
-              disabled={isExporting}
+              onClick={() => void handleExport(people, 'all')}
+              disabled={exportingSection !== null}
               className={`${PUBLIC_BTN_PRIMARY} px-5 py-2.5 text-xs sm:text-sm whitespace-nowrap shrink-0`}
             >
               <ShareNetwork size={15} weight="regular" aria-hidden="true" />
-              <span>{isExporting ? 'Generating...' : 'Export as image'}</span>
+              <span>{exportingSection === 'all' ? 'Generating...' : 'Export as image'}</span>
+            </button>
+          )}
+          renderSectionAction={(section, people) => (
+            <button
+              type="button"
+              onClick={() => void handleExport(people, section)}
+              disabled={exportingSection !== null}
+              aria-label={SECTION_ARIA_LABELS[section]}
+              className={SECTION_SHARE_PILL}
+            >
+              <ShareNetwork size={13} weight="regular" aria-hidden="true" />
+              <span>{exportingSection === section ? 'Generating...' : 'Share'}</span>
             </button>
           )}
         />

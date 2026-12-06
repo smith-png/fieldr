@@ -177,34 +177,35 @@ export const SquadAlertsTable: React.FC<SquadAlertsTableProps> = ({
                         isFlashing ? 'squad-alert-row-flash' : ''
                       }`}
                     >
-                      <td className="relative py-3.5 px-4 whitespace-nowrap">
+                      <td className="relative py-3.5 px-4 align-top">
                         <span
                           aria-hidden="true"
                           className="absolute inset-y-0 left-0 w-[3px] bg-error"
                         />
-                        <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-[140px] max-w-[260px]">
                           <span
                             title={alert.team.name}
-                            className="font-medium text-error truncate max-w-[160px]"
+                            className="font-medium text-error break-words leading-snug"
+                            style={{ textWrap: 'balance' }}
                           >
                             {alert.team.name}
                           </span>
                           <span className="text-xs text-muted shrink-0">{alert.team.sport}</span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-error font-semibold whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-error font-semibold whitespace-nowrap align-top">
                         {getAcademicYearLabel(alert.academicYear)}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-error font-semibold whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-error font-semibold whitespace-nowrap align-top">
                         {alert.count}
                       </td>
                       <td
-                        className="py-3.5 px-4 text-xs text-muted max-w-[200px] truncate"
+                        className="py-3.5 px-4 text-xs text-muted min-w-[160px] max-w-[320px] break-words leading-snug align-top"
                         title={playersText}
                       >
                         {playersText}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-points whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-points whitespace-nowrap align-top">
                         {alert.team.current_purse.toLocaleString()} PTS
                       </td>
                     </tr>

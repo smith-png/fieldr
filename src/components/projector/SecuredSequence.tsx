@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { User } from '@phosphor-icons/react'
+import { FitText } from '../ui/FitText'
 
 const BASELINE_DURATION_SECONDS = 5.6
 
@@ -190,7 +191,7 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* 3. Player Photo & Name with Depth Effect */}
-          <div className="lg:col-span-5 flex flex-col items-center lg:items-start text-center lg:text-left">
+          <div className="lg:col-span-5 flex flex-col items-center lg:items-start text-center lg:text-left min-w-0">
             <div className="relative mb-6">
               {/* Depth Offset Frame */}
               <motion.div
@@ -251,7 +252,7 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
                 delay: 0.45 * scale,
                 ease: [0.16, 1, 0.3, 1]
               }}
-              className="flex flex-col items-center lg:items-start gap-2.5"
+              className="flex flex-col items-center lg:items-start gap-2.5 w-full min-w-0"
             >
               <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2">
                 <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 font-mono text-xs sm:text-sm font-semibold text-accent-bright tabular-nums">
@@ -260,16 +261,19 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
                 <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-text">
                   {sport}
                 </span>
-                <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted break-words">
                   {playingRole}
                 </span>
               </div>
-              <h2
-                className="font-syne font-extrabold text-4xl sm:text-5xl text-text tracking-tight leading-tight"
-                style={{ textWrap: 'balance' }}
+              <FitText
+                as="h2"
+                maxLines={2}
+                minFontPx={22}
+                stepPx={2}
+                className="w-full font-syne font-semibold text-4xl sm:text-5xl text-text tracking-tight leading-tight"
               >
                 {playerName}
-              </h2>
+              </FitText>
               {academicYearLabel && (
                 <div className="text-sm sm:text-base font-medium text-muted">{academicYearLabel}</div>
               )}
@@ -277,7 +281,7 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
           </div>
 
           {/* 4. Large "SECURED" Word Settle + Team Logo & Name + 5. Price Count-Up */}
-          <div className="lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left gap-6">
+          <div className="lg:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left gap-6 min-w-0">
             {/* Large SECURED Stamp */}
             <motion.div
               initial={
@@ -339,13 +343,19 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
                     <span>{teamShortCode || 'TM'}</span>
                   )}
                 </div>
-                <div className="min-w-0">
+                <div className="flex-1 min-w-0 w-full">
                   <span className="text-xs sm:text-sm font-medium text-muted block">
                     Team
                   </span>
-                  <h3 className="font-syne font-extrabold text-3xl sm:text-4xl md:text-5xl text-text tracking-tight truncate">
+                  <FitText
+                    as="h3"
+                    maxLines={2}
+                    minFontPx={20}
+                    stepPx={2}
+                    className="w-full font-syne font-semibold text-3xl sm:text-4xl md:text-5xl text-text tracking-tight leading-tight"
+                  >
                     {teamName}
-                  </h3>
+                  </FitText>
                 </div>
               </motion.div>
             )}

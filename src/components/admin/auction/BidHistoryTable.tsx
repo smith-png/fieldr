@@ -66,7 +66,7 @@ export const BidHistoryTable: React.FC<BidHistoryTableProps> = ({
                       key={bid.id}
                       className="hover:bg-surface-2/50 transition-colors"
                     >
-                      <td className="py-3.5 pl-3 pr-2 text-[11px] sm:text-xs font-mono text-muted tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 pl-3 pr-2 text-[11px] sm:text-xs font-mono text-muted tabular-nums whitespace-nowrap align-top">
                         {new Date(bid.created_at).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -74,9 +74,13 @@ export const BidHistoryTable: React.FC<BidHistoryTableProps> = ({
                           hour12: false
                         })}
                       </td>
-                      <td className="py-3.5 px-2 min-w-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span title={teamTooltip} className="font-medium text-text truncate">
+                      <td className="py-3.5 px-2 min-w-0 align-top">
+                        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0">
+                          <span
+                            title={teamTooltip}
+                            className="font-medium text-text break-words leading-snug"
+                            style={{ textWrap: 'balance' }}
+                          >
                             {teamLabel}
                           </span>
                           {idx === 0 && (
@@ -86,7 +90,7 @@ export const BidHistoryTable: React.FC<BidHistoryTableProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 pl-2 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap">
+                      <td className="py-3.5 pl-2 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap align-top">
                         {bid.amount.toLocaleString()} PTS
                       </td>
                     </tr>

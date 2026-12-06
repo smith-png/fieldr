@@ -89,6 +89,11 @@ interface CreditsSectionProps {
   showHeading?: boolean
   /** Rendered in the header row (for example an export button) once people have loaded. */
   renderAction?: (people: CreditPerson[]) => React.ReactNode
+  /** Rendered next to each non-empty section heading (core, organizers, contributors). */
+  renderSectionAction?: (
+    section: 'core' | 'organizers' | 'contributors',
+    people: CreditPerson[]
+  ) => React.ReactNode
   /** Shown while loading. Defaults to nothing. */
   loadingFallback?: React.ReactNode
   /** Shown when loading finished and nobody is listed. Defaults to nothing. */
@@ -99,6 +104,7 @@ interface CreditsSectionProps {
 export const CreditsSection: React.FC<CreditsSectionProps> = ({
   showHeading = true,
   renderAction,
+  renderSectionAction,
   loadingFallback = null,
   emptyFallback = null,
   className = 'mt-8'
@@ -144,7 +150,8 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   if (!loaded) return <>{loadingFallback}</>
   if (corePeople.length === 0 && organizers.length === 0 && contributors.length === 0) return <>{emptyFallback}</>
 
-  const action = renderAction ? renderAction([...corePeople, ...organizers, ...contributors]) : null
+  const visiblePeople = [...corePeople, ...organizers, ...contributors]
+  const action = renderAction ? renderAction(visiblePeople) : null
 
   return (
     <section
@@ -170,7 +177,10 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
 
       {corePeople.length > 0 && (
         <div className="space-y-5">
-          <h3 className="font-syne font-bold text-lg text-text tracking-tight">Core team</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-syne font-bold text-lg text-text tracking-tight">Core team</h3>
+            {renderSectionAction?.('core', visiblePeople)}
+          </div>
           <div className="flex flex-wrap justify-center gap-5">
             {corePeople.map((person) => (
               <div
@@ -209,13 +219,16 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
         <div
           className={`space-y-4 ${corePeople.length > 0 ? 'pt-2 border-t border-border' : ''}`}
         >
-          <h3
-            className={`font-syne font-bold text-lg text-text tracking-tight ${
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 ${
               corePeople.length > 0 ? 'pt-4' : ''
             }`}
           >
-            Tournament Organizers
-          </h3>
+            <h3 className="font-syne font-bold text-lg text-text tracking-tight">
+              Tournament Organizers
+            </h3>
+            {renderSectionAction?.('organizers', visiblePeople)}
+          </div>
           {renderTiles(organizers)}
         </div>
       )}
@@ -226,13 +239,16 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
             corePeople.length > 0 || organizers.length > 0 ? 'pt-2 border-t border-border' : ''
           }`}
         >
-          <h3
-            className={`font-syne font-bold text-lg text-text tracking-tight ${
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 ${
               corePeople.length > 0 || organizers.length > 0 ? 'pt-4' : ''
             }`}
           >
-            Contributors
-          </h3>
+            <h3 className="font-syne font-bold text-lg text-text tracking-tight">
+              Contributors
+            </h3>
+            {renderSectionAction?.('contributors', visiblePeople)}
+          </div>
           {renderTiles(contributors)}
         </div>
       )}

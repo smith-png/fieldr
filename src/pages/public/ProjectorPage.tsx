@@ -26,6 +26,7 @@ import {
 import { CreditsScene } from '../../components/projector/CreditsScene'
 import { SecuredSequence } from '../../components/projector/SecuredSequence'
 import { SummaryScene } from '../../components/projector/SummaryScene'
+import { FitText } from '../../components/ui/FitText'
 import { formatAthleteCode } from '../../lib/data/client'
 import {
   getAuctionSettings,
@@ -578,8 +579,8 @@ const PlayerSpotlightSceneContent: React.FC<{
       </motion.div>
 
       {/* Player Credentials & Stats */}
-      <div className="flex flex-col gap-6 text-left max-w-2xl min-w-0">
-        <div>
+      <div className="flex flex-col gap-6 text-left max-w-2xl min-w-0 w-full flex-1">
+        <div className="min-w-0 w-full">
           {/* Code & Sport Pills */}
           <div className="flex items-center gap-2.5 flex-wrap mb-4">
             <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-surface-2 border border-border font-mono text-sm md:text-base font-semibold text-accent-bright tabular-nums">
@@ -591,15 +592,21 @@ const PlayerSpotlightSceneContent: React.FC<{
           </div>
 
           {/* Huge Name Display */}
-          <h2
-            className="font-syne font-extrabold text-5xl sm:text-7xl md:text-8xl text-text tracking-tight leading-[0.96] break-words"
-            style={{ textWrap: 'balance' }}
+          <FitText
+            as="h2"
+            maxLines={2}
+            minFontPx={30}
+            stepPx={2}
+            className="w-full font-syne font-semibold text-5xl sm:text-7xl md:text-8xl text-text tracking-tight leading-[1.02]"
           >
             {player.name}
-          </h2>
+          </FitText>
 
           {/* Large Role Label directly under player name */}
-          <div className="font-syne font-bold text-2xl sm:text-4xl md:text-5xl text-text tracking-tight mt-3 sm:mt-4">
+          <div
+            className="font-syne font-medium text-2xl sm:text-4xl md:text-5xl text-text tracking-tight leading-snug break-words mt-3 sm:mt-4"
+            style={{ textWrap: 'balance' }}
+          >
             {player.playing_role}
           </div>
         </div>
@@ -723,7 +730,7 @@ const TeamsAndPursesSceneContent: React.FC<{
           borderColor: `color-mix(in srgb, ${teamAccent} 40%, transparent)`
         }}
       >
-        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+        <div className="flex items-center gap-4 sm:gap-6 min-w-0 flex-1">
           <div
             className={`rounded-[28%] flex items-center justify-center font-syne font-extrabold text-white overflow-hidden shrink-0 ${
               isCompactHeader
@@ -747,17 +754,21 @@ const TeamsAndPursesSceneContent: React.FC<{
             )}
           </div>
 
-          <div className="min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h2
-                className={`font-syne font-bold text-text tracking-tight truncate ${
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-3 min-w-0">
+              <FitText
+                as="h2"
+                maxLines={2}
+                minFontPx={20}
+                stepPx={2}
+                className={`flex-1 min-w-0 font-syne font-semibold text-text tracking-tight leading-tight ${
                   isCompactHeader
                     ? 'text-2xl sm:text-3xl lg:text-4xl'
                     : 'text-3xl sm:text-4xl lg:text-5xl'
                 }`}
               >
                 {team.name}
-              </h2>
+              </FitText>
               <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 border border-border font-mono text-xs sm:text-sm font-semibold text-muted tracking-wider shrink-0">
                 {team.short_code}
               </span>
@@ -778,7 +789,10 @@ const TeamsAndPursesSceneContent: React.FC<{
                 <span>{team.sport}</span>
               </span>
               {team.owner_display_name && (
-                <span className="text-sm sm:text-base font-medium text-muted truncate">
+                <span
+                  className="text-sm sm:text-base font-medium text-muted break-words leading-snug"
+                  style={{ textWrap: 'balance' }}
+                >
                   {team.owner_display_name}
                 </span>
               )}
@@ -824,7 +838,7 @@ const TeamsAndPursesSceneContent: React.FC<{
             No players yet.
           </div>
         ) : (
-          <div className={`grid ${gridClass} overflow-hidden my-auto w-full`}>
+          <div className={`grid ${gridClass} overflow-y-auto overflow-x-hidden thin-scrollbar my-auto w-full`}>
             {rosterPlayers.map((player) => (
               <div
                 key={player.id}
@@ -849,15 +863,21 @@ const TeamsAndPursesSceneContent: React.FC<{
                   )}
                 </div>
                 <div className="min-w-0 flex-1 flex flex-col items-start gap-1">
-                  <h4 className={`font-syne font-bold text-text truncate w-full leading-tight ${nameSize}`}>
+                  <FitText
+                    as="h4"
+                    maxLines={2}
+                    minFontPx={count > 14 ? 10 : 12}
+                    stepPx={1}
+                    className={`font-syne font-semibold text-text w-full leading-snug ${nameSize}`}
+                  >
                     {player.name}
-                  </h4>
+                  </FitText>
                   <span
-                    className={`inline-flex items-center max-w-full rounded-full bg-surface-2 text-muted font-medium truncate ${rolePillClass}`}
+                    className={`inline-flex items-center max-w-full rounded-full bg-surface-2 text-muted font-medium break-words leading-snug ${rolePillClass}`}
                   >
                     {player.playing_role}
                   </span>
-                  <div className={`font-mono text-points tabular-nums font-semibold truncate w-full ${priceSize}`}>
+                  <div className={`font-mono text-points tabular-nums font-semibold w-full ${priceSize}`}>
                     {player.purchase_price
                       ? `${player.purchase_price.toLocaleString()} PTS`
                       : player.base_points
@@ -2162,7 +2182,7 @@ export const ProjectorPage: React.FC = () => {
               {stagePlayer ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch relative z-10">
                   {/* Left: Large Player Card */}
-                  <div className="lg:col-span-5 p-6 sm:p-7 rounded-[32px] bg-surface border border-border flex flex-col justify-between gap-6">
+                  <div className="lg:col-span-5 p-6 sm:p-7 rounded-[32px] bg-surface border border-border flex flex-col justify-between gap-6 min-w-0">
                     <div className="w-full aspect-[4/4.4] max-h-[420px] rounded-[24px] bg-surface-2 overflow-hidden relative flex items-center justify-center">
                       <ProjectorStagePhoto
                         url={stagePlayer.photo_url || stagePlayer.photo_thumb_url}
@@ -2182,17 +2202,20 @@ export const ProjectorPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex flex-col gap-5">
-                      <div>
-                        <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-semibold text-accent-bright mb-2.5">
+                    <div className="flex flex-col gap-5 min-w-0">
+                      <div className="min-w-0">
+                        <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-semibold text-accent-bright mb-2.5 break-words">
                           {stagePlayer.playing_role}
                         </span>
-                        <h2
-                          className="font-syne font-extrabold text-4xl sm:text-5xl xl:text-6xl text-text tracking-tight leading-[0.98] break-words"
-                          style={{ textWrap: 'balance' }}
+                        <FitText
+                          as="h2"
+                          maxLines={2}
+                          minFontPx={24}
+                          stepPx={2}
+                          className="w-full font-syne font-semibold text-4xl sm:text-5xl xl:text-6xl text-text tracking-tight leading-[1.04]"
                         >
                           {stagePlayer.name}
-                        </h2>
+                        </FitText>
                       </div>
 
                       <div className="grid grid-cols-2 gap-4 rounded-[24px] bg-surface-2 px-5 py-4">
@@ -2286,7 +2309,7 @@ export const ProjectorPage: React.FC = () => {
                           }}
                           className="p-5 sm:p-6 rounded-[24px] bg-surface-2 flex flex-col sm:flex-row items-center justify-between gap-5"
                         >
-                          <div className="flex items-center gap-4 min-w-0">
+                          <div className="flex items-center gap-4 min-w-0 flex-1 w-full">
                             <div
                               className="w-16 h-16 sm:w-20 sm:h-20 rounded-[28%] flex items-center justify-center font-syne font-extrabold text-2xl text-white overflow-hidden shrink-0"
                               style={{ backgroundColor: leadingTeam.color || 'var(--accent-bright)' }}
@@ -2306,13 +2329,19 @@ export const ProjectorPage: React.FC = () => {
                               )}
                             </div>
 
-                            <div className="text-center sm:text-left min-w-0">
+                            <div className="text-center sm:text-left min-w-0 flex-1">
                               <span className="text-xs sm:text-sm font-medium text-muted block">
                                 Leading
                               </span>
-                              <h3 className="font-syne font-extrabold text-3xl sm:text-4xl md:text-5xl text-text tracking-tight leading-tight truncate">
+                              <FitText
+                                as="h3"
+                                maxLines={2}
+                                minFontPx={20}
+                                stepPx={2}
+                                className="w-full font-syne font-semibold text-3xl sm:text-4xl md:text-5xl text-text tracking-tight leading-tight"
+                              >
                                 {leadingTeam.name}
-                              </h3>
+                              </FitText>
                             </div>
                           </div>
 
@@ -2420,7 +2449,7 @@ export const ProjectorPage: React.FC = () => {
                     </div>
 
                     {/* Static Sold Details */}
-                    <div className="lg:col-span-8 flex flex-col gap-6 text-center lg:text-left">
+                    <div className="lg:col-span-8 flex flex-col gap-6 text-center lg:text-left min-w-0">
                       <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
                         <span
                           className="px-4 py-1.5 rounded-full font-syne text-sm sm:text-base font-extrabold uppercase tracking-wider"
@@ -2436,7 +2465,7 @@ export const ProjectorPage: React.FC = () => {
                             <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-text">
                               {soldPlayer.sport}
                             </span>
-                            <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
+                            <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted break-words">
                               {soldPlayer.playing_role}
                             </span>
                             <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
@@ -2446,17 +2475,20 @@ export const ProjectorPage: React.FC = () => {
                         )}
                       </div>
 
-                      <h2
-                        className="font-syne font-extrabold text-5xl sm:text-6xl md:text-7xl text-text tracking-tight leading-[0.98]"
-                        style={{ textWrap: 'balance' }}
+                      <FitText
+                        as="h2"
+                        maxLines={2}
+                        minFontPx={26}
+                        stepPx={2}
+                        className="w-full font-syne font-semibold text-5xl sm:text-6xl md:text-7xl text-text tracking-tight leading-[1.04]"
                       >
                         {soldPlayer?.name || 'Drafted Athlete'}
-                      </h2>
+                      </FitText>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 rounded-[24px] bg-surface-2 p-5 sm:p-6 items-center">
-                        {/* Buyer Team */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 sm:gap-6 rounded-[24px] bg-surface-2 p-5 sm:p-6">
+                        {/* Buyer Team — flex-grow so team name gets full remaining width */}
                         {soldTeam ? (
-                          <div className="flex items-center justify-center lg:justify-start gap-4 min-w-0">
+                          <div className="flex items-center justify-center sm:justify-start gap-4 flex-1 min-w-0 w-full">
                             <div
                               className="w-16 h-16 sm:w-18 sm:h-18 rounded-[28%] flex items-center justify-center font-syne font-extrabold text-xl text-white overflow-hidden shrink-0"
                               style={{ backgroundColor: soldTeam.color || 'var(--accent-bright)' }}
@@ -2475,26 +2507,32 @@ export const ProjectorPage: React.FC = () => {
                                 <span>{soldTeam.short_code}</span>
                               )}
                             </div>
-                            <div className="text-left min-w-0">
+                            <div className="text-left flex-1 min-w-0">
                               <span className="text-xs sm:text-sm font-medium text-muted block">
                                 Team
                               </span>
-                              <div className="font-syne font-bold text-2xl sm:text-3xl text-text truncate">
+                              <FitText
+                                as="div"
+                                maxLines={2}
+                                minFontPx={18}
+                                stepPx={2}
+                                className="w-full font-syne font-semibold text-2xl sm:text-3xl text-text tracking-tight leading-tight"
+                              >
                                 {soldTeam.name}
-                              </div>
+                              </FitText>
                             </div>
                           </div>
                         ) : (
-                          <div className="text-sm font-medium text-muted">Assigned</div>
+                          <div className="text-sm font-medium text-muted flex-1">Assigned</div>
                         )}
 
-                        {/* Final Price */}
-                        <div className="text-center sm:text-right">
+                        {/* Final Price — natural width so team block is never squeezed */}
+                        <div className="text-center sm:text-right shrink-0 sm:pl-2">
                           <span className="text-xs sm:text-sm font-medium text-muted block">
                             Winning bid
                           </span>
                           <div
-                            className="font-mono font-bold text-4xl sm:text-5xl md:text-6xl tabular-nums mt-0.5"
+                            className="font-mono font-bold text-4xl sm:text-5xl md:text-6xl tabular-nums mt-0.5 whitespace-nowrap"
                             style={{ color: soldTeam?.color || 'var(--points)' }}
                           >
                             {soldPrice.toLocaleString()}{' '}
@@ -2549,12 +2587,15 @@ export const ProjectorPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <h2
-                      className="font-syne font-extrabold text-4xl sm:text-6xl text-text/85 tracking-tight leading-tight break-words"
-                      style={{ textWrap: 'balance' }}
+                    <FitText
+                      as="h2"
+                      maxLines={2}
+                      minFontPx={24}
+                      stepPx={2}
+                      className="w-full font-syne font-semibold text-4xl sm:text-6xl text-text/85 tracking-tight leading-tight"
                     >
                       {stagePlayer.name}
-                    </h2>
+                    </FitText>
 
                     <div className="w-full grid grid-cols-2 gap-6 rounded-[24px] bg-surface-2 px-6 py-4">
                       <div>

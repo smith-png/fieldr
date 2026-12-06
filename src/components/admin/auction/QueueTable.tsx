@@ -187,13 +187,14 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                           onClick={() => onAddSinglePlayer(candidate)}
                           className="w-full min-h-[40px] px-3.5 py-2 text-left hover:bg-surface-2/70 flex items-center justify-between gap-2 disabled:opacity-50 cursor-pointer transition-colors"
                         >
-                          <div className="min-w-0 flex-1 flex items-center gap-2">
-                            <span className="font-mono text-xs text-muted shrink-0 tabular-nums">
+                          <div className="min-w-0 flex-1 flex items-start gap-2">
+                            <span className="font-mono text-xs text-muted shrink-0 tabular-nums mt-0.5">
                               #{candidateCode}
                             </span>
                             <span
                               title={candidate.name}
-                              className="text-sm font-medium text-text truncate"
+                              className="text-sm font-medium text-text break-words leading-snug"
+                              style={{ textWrap: 'balance' }}
                             >
                               {candidate.name}
                             </span>
@@ -316,18 +317,19 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                             : 'hover:bg-surface-2/50 cursor-pointer'
                         }`}
                       >
-                        <td className="py-3 pl-2.5 pr-1 font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">
+                        <td className="py-3 pl-2.5 pr-1 font-mono text-[11px] text-muted tabular-nums whitespace-nowrap align-top">
                           {index + 1}
                         </td>
-                        <td className="py-3 px-1.5 min-w-0">
+                        <td className="py-3 px-1.5 min-w-0 align-top">
                           <div className="min-w-0">
                             <div
                               title={player.name}
-                              className="font-medium text-xs sm:text-sm text-text truncate"
+                              className="font-medium text-xs sm:text-sm text-text break-words leading-snug"
+                              style={{ textWrap: 'balance' }}
                             >
                               {player.name}
                             </div>
-                            <div className="flex items-center gap-1 font-mono text-[10px] sm:text-[11px] text-muted tabular-nums truncate">
+                            <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] sm:text-[11px] text-muted tabular-nums mt-0.5">
                               <span>#{code}</span>
                               {isOnStage && (
                                 <span className="text-accent-bright font-semibold uppercase">
@@ -341,19 +343,19 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                           </div>
                         </td>
                         <td
-                          className="py-3 px-1 text-[11px] sm:text-xs text-muted truncate"
+                          className="py-3 px-1 text-[11px] sm:text-xs text-muted break-words leading-snug align-top"
                           title={yearLabel}
                         >
                           {yearLabel}
                         </td>
                         <td
-                          className="py-3 px-1 text-[11px] sm:text-xs text-muted truncate"
+                          className="py-3 px-1 text-[11px] sm:text-xs text-muted break-words leading-snug align-top"
                           title={player.playing_role}
                         >
                           {player.playing_role}
                         </td>
                         <td
-                          className="py-3 pl-0.5 pr-2 text-right whitespace-nowrap"
+                          className="py-3 pl-0.5 pr-2 text-right whitespace-nowrap align-top"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="flex items-center justify-end gap-0.5">
@@ -423,32 +425,33 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                         key={player.id}
                         className="hover:bg-surface-2/50 transition-colors"
                       >
-                        <td className="py-3 pl-3 pr-1.5 min-w-0">
+                        <td className="py-3 pl-3 pr-1.5 min-w-0 align-top">
                           <div className="min-w-0">
                             <div
                               title={player.name}
-                              className="font-medium text-text truncate"
+                              className="font-medium text-text break-words leading-snug"
+                              style={{ textWrap: 'balance' }}
                             >
                               {player.name}
                             </div>
-                            <div className="font-mono text-[11px] text-muted tabular-nums">
+                            <div className="font-mono text-[11px] text-muted tabular-nums mt-0.5">
                               #{code}
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-1.5 min-w-0">
+                        <td className="py-3 px-1.5 min-w-0 align-top">
                           {soldTeam ? (
-                            <div className="flex items-center gap-1.5 min-w-0">
+                            <div className="flex items-start gap-1.5 min-w-0">
                               {soldTeamColor && (
                                 <span
                                   aria-hidden="true"
-                                  className="w-2 h-2 rounded-full border border-border shrink-0"
+                                  className="w-2 h-2 rounded-full border border-border shrink-0 mt-1"
                                   style={{ backgroundColor: soldTeamColor }}
                                 />
                               )}
                               <span
                                 title={soldTeam.name}
-                                className="font-mono text-xs text-text truncate"
+                                className="font-mono text-xs text-text break-words leading-snug"
                               >
                                 {soldTeam.short_code}
                               </span>
@@ -457,7 +460,7 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                             <span className="text-muted">—</span>
                           )}
                         </td>
-                        <td className="py-3 pl-1.5 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap">
+                        <td className="py-3 pl-1.5 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap align-top">
                           {(player.purchase_price ?? player.base_points).toLocaleString()} PTS
                         </td>
                       </tr>

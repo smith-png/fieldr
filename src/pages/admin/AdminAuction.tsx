@@ -50,6 +50,7 @@ import { getErrorMessage } from '../../lib/errors'
 import { getValidTeamColor } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
+import { FitText } from '../../components/ui/FitText'
 import {
   ADMIN_CARD,
   ADMIN_INPUT,
@@ -1073,7 +1074,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       <span className="font-mono text-xs uppercase tracking-wider font-bold text-points mr-2">
                         SOLD
                       </span>
-                      <span className="text-sm font-semibold text-text">
+                      <span className="text-sm font-semibold text-text break-words">
                         Secured by {leadingTeam?.name || 'Team'}
                       </span>
                     </div>
@@ -1093,7 +1094,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       <span className="font-mono text-xs uppercase tracking-wider font-bold text-error mr-2">
                         UNSOLD
                       </span>
-                      <span className="text-sm font-medium text-text">
+                      <span className="text-sm font-medium text-text break-words">
                         {stagePlayer.name} passed without a winning bid.
                       </span>
                     </div>
@@ -1131,12 +1132,18 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       <span>{getAcademicYearLabel(stagePlayer.academic_year)}</span>
                     </div>
 
-                    <h2 className="font-syne font-extrabold text-2xl sm:text-3xl text-text tracking-tight leading-tight break-words">
+                    <FitText
+                      as="h2"
+                      maxLines={2}
+                      minFontPx={18}
+                      stepPx={1}
+                      className="w-full font-syne font-semibold text-2xl sm:text-3xl text-text tracking-tight leading-tight"
+                    >
                       {stagePlayer.name}
-                    </h2>
+                    </FitText>
 
                     <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted pt-0.5">
-                      <span>{stagePlayer.playing_role}</span>
+                      <span className="break-words">{stagePlayer.playing_role}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono font-semibold text-points tabular-nums">
                         Base {stagePlayer.base_points.toLocaleString()} PTS
@@ -1146,7 +1153,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                 </div>
 
                 {/* Highest Bid / Leading Team Box */}
-                <div className="rounded-2xl bg-bg border border-border px-5 py-4 lg:min-w-[230px] flex flex-col justify-center lg:items-end lg:text-right shrink-0">
+                <div className="rounded-2xl bg-bg border border-border px-5 py-4 lg:min-w-[230px] lg:max-w-[300px] min-w-0 flex flex-col justify-center lg:items-end lg:text-right shrink-0">
                   <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
                     {isSoldState
                       ? 'Final Price'
@@ -1165,7 +1172,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                     <span className="text-sm font-normal text-muted ml-1.5">PTS</span>
                   </div>
 
-                  <div className="mt-2.5 flex items-center lg:justify-end gap-2 text-sm min-w-0">
+                  <div className="mt-2.5 flex items-start lg:justify-end gap-2 text-sm min-w-0">
                     {isUnsoldState ? (
                       <span className="text-error font-medium">Passed without bid</span>
                     ) : leadingTeam ? (
@@ -1173,12 +1180,17 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                         {leadingTeamColor && (
                           <span
                             aria-hidden="true"
-                            className="w-2.5 h-2.5 rounded-full border border-border shrink-0"
+                            className="w-2.5 h-2.5 rounded-full border border-border shrink-0 mt-1"
                             style={{ backgroundColor: leadingTeamColor }}
                           />
                         )}
-                        <span className="font-semibold text-text truncate">{leadingTeam.name}</span>
-                        <span className="font-mono text-xs text-muted shrink-0">
+                        <span
+                          className="font-semibold text-text break-words leading-snug"
+                          style={{ textWrap: 'balance' }}
+                        >
+                          {leadingTeam.name}
+                        </span>
+                        <span className="font-mono text-xs text-muted shrink-0 mt-0.5">
                           {leadingTeam.short_code}
                         </span>
                       </>
@@ -1310,18 +1322,19 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2 min-w-0">
-                              <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex items-start gap-2 min-w-0">
                                 {tileTeamColor && (
                                   <span
                                     aria-hidden="true"
-                                    className="w-2.5 h-2.5 rounded-full border border-border shrink-0"
+                                    className="w-2.5 h-2.5 rounded-full border border-border shrink-0 mt-1.5"
                                     style={{ backgroundColor: tileTeamColor }}
                                   />
                                 )}
                                 <div className="min-w-0">
                                   <div
                                     title={team.name}
-                                    className="font-semibold text-sm text-text leading-snug truncate"
+                                    className="font-semibold text-sm text-text leading-snug break-words"
+                                    style={{ textWrap: 'balance' }}
                                   >
                                     {team.name}
                                   </div>
