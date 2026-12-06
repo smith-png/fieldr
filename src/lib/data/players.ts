@@ -263,7 +263,13 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       )
     }
 
-    mapped.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    mapped.sort(
+      (a, b) =>
+        (a.athlete_code ?? Number.MAX_SAFE_INTEGER) -
+          (b.athlete_code ?? Number.MAX_SAFE_INTEGER) ||
+        a.name.localeCompare(b.name) ||
+        a.id.localeCompare(b.id)
+    )
 
     const totalCount = mapped.length
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
