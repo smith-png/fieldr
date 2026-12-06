@@ -263,6 +263,16 @@ export interface CreditPerson {
   created_at: string
 }
 
+export interface SupportContact {
+  id: string
+  name: string
+  role?: string | null
+  phone?: string | null
+  whatsapp?: string | null
+  sort_order: number
+  created_at: string
+}
+
 export interface RulesDocument {
   id: string
   title: string

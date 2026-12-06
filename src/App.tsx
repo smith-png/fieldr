@@ -94,6 +94,9 @@ const ReelSubmitPage = lazyWithRetry(() =>
 const CreditsPage = lazyWithRetry(() =>
   import('./pages/public/CreditsPage').then((m) => ({ default: m.CreditsPage }))
 )
+const SupportPage = lazyWithRetry(() =>
+  import('./pages/public/SupportPage').then((m) => ({ default: m.SupportPage }))
+)
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -227,6 +230,14 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/support"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="cards" />}>
+                      <SupportPage />
+                    </Suspense>
+                  }
+                />
+                <Route
                   path="/privacy"
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
@@ -284,6 +295,22 @@ export default function App() {
                         fallback={
                           <AdminShellSkeleton>
                             <AdminTableSkeleton rows={8} columns={5} />
+                          </AdminShellSkeleton>
+                        }
+                      >
+                        <AdminPage />
+                      </Suspense>
+                    </RouteGuard>
+                  }
+                />
+                <Route
+                  path="/admin/support"
+                  element={
+                    <RouteGuard allowedRoles={['admin']}>
+                      <Suspense
+                        fallback={
+                          <AdminShellSkeleton>
+                            <AdminTableSkeleton rows={6} columns={5} />
                           </AdminShellSkeleton>
                         }
                       >

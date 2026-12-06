@@ -62,6 +62,9 @@ const AdminAccounts = lazyWithRetry(() =>
 const AdminProjectorControl = lazyWithRetry(() =>
   import('./AdminProjectorControl').then((m) => ({ default: m.AdminProjectorControl }))
 )
+const AdminSupport = lazyWithRetry(() =>
+  import('./AdminSupport').then((m) => ({ default: m.AdminSupport }))
+)
 const AdminSetup = lazyWithRetry(() =>
   import('./AdminSetup').then((m) => ({ default: m.AdminSetup }))
 )
@@ -90,7 +93,13 @@ interface AdminCachedBundle {
 
 const renderTabSkeleton = (tab: AdminTab) => {
   if (tab === 'dashboard') return <AdminDashboardSkeleton />
-  if (tab === 'athletes' || tab === 'players' || tab === 'logs' || tab === 'accounts') {
+  if (
+    tab === 'athletes' ||
+    tab === 'players' ||
+    tab === 'logs' ||
+    tab === 'accounts' ||
+    tab === 'support'
+  ) {
     return <AdminTableSkeleton rows={6} columns={6} />
   }
   return <AdminCardsSkeleton count={6} />
@@ -139,7 +148,11 @@ export const AdminPage: React.FC = () => {
   const cachedBundle = getCachedQuery<AdminCachedBundle>(ADMIN_BUNDLE_CACHE_KEY)
 
   const [currentTab, setCurrentTab] = useState<AdminTab>(() =>
-    location.pathname === '/admin/logs' ? 'logs' : 'dashboard'
+    location.pathname === '/admin/logs'
+      ? 'logs'
+      : location.pathname === '/admin/support'
+      ? 'support'
+      : 'dashboard'
   )
   const [isLoading, setIsLoading] = useState(() => !cachedBundle)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -174,6 +187,8 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     if (location.pathname === '/admin/logs') {
       setCurrentTab('logs')
+    } else if (location.pathname === '/admin/support') {
+      setCurrentTab('support')
     }
   }, [location.pathname])
 
@@ -186,7 +201,13 @@ export const AdminPage: React.FC = () => {
     setCurrentTab(nextTab)
     if (nextTab === 'logs' && location.pathname !== '/admin/logs') {
       navigate('/admin/logs')
-    } else if (nextTab !== 'logs' && location.pathname === '/admin/logs') {
+    } else if (nextTab === 'support' && location.pathname !== '/admin/support') {
+      navigate('/admin/support')
+    } else if (
+      nextTab !== 'logs' &&
+      nextTab !== 'support' &&
+      (location.pathname === '/admin/logs' || location.pathname === '/admin/support')
+    ) {
       navigate('/admin')
     }
   }
@@ -567,6 +588,8 @@ export const AdminPage: React.FC = () => {
               onRefresh={loadAllData}
             />
           )}
+
+          {currentTab === 'support' && <AdminSupport />}
 
           {currentTab === 'setup' && (
             <AdminSetup

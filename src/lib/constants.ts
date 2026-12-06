@@ -61,6 +61,7 @@ export type AdminTab =
   | 'accounts'
   | 'seasons'
   | 'projector'
+  | 'support'
   | 'setup'
 
 export const STORAGE_KEYS = {

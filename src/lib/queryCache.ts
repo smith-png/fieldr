@@ -103,6 +103,10 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/credits', () => import('../pages/public/CreditsPage'))
     return
   }
+  if (cleanPath === '/support') {
+    runOncePrefetch('route:/support', () => import('../pages/public/SupportPage'))
+    return
+  }
   if (cleanPath === '/login') {
     runOncePrefetch('route:/login', () => import('../pages/public/LoginPage'))
     return
@@ -115,6 +119,8 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/admin', () => import('../pages/admin/AdminPage'))
     if (cleanPath === '/admin/logs') {
       prefetchAdminTab('logs')
+    } else if (cleanPath === '/admin/support') {
+      prefetchAdminTab('support')
     } else {
       prefetchAdminTab('dashboard')
     }
@@ -154,6 +160,9 @@ export function prefetchAdminTab(tab: string): void {
       break
     case 'projector':
       runOncePrefetch('admin:projector', () => import('../pages/admin/AdminProjectorControl'))
+      break
+    case 'support':
+      runOncePrefetch('admin:support', () => import('../pages/admin/AdminSupport'))
       break
     case 'setup':
       runOncePrefetch('admin:setup', () => import('../pages/admin/AdminSetup'))

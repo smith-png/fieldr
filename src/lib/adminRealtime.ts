@@ -9,6 +9,7 @@ export type AdminSyncEntity =
   | 'auction_settings'
   | 'sports'
   | 'rules'
+  | 'support'
 
 type AdminRealtimeTableTopic =
   | 'projector_state'
@@ -40,7 +41,8 @@ const VALID_SYNC_ENTITIES = new Set<AdminSyncEntity>([
   'reels',
   'auction_settings',
   'sports',
-  'rules'
+  'rules',
+  'support'
 ])
 
 export function isAdminSyncEntity(value: unknown): value is AdminSyncEntity {

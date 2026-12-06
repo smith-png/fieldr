@@ -9,6 +9,7 @@ import {
   ClockCounterClockwise,
   Gavel,
   Gear,
+  Headset,
   House,
   IdentificationBadge,
   Monitor,
@@ -66,6 +67,7 @@ const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { id: 'logs', label: 'Logs', icon: ClockCounterClockwise },
       { id: 'accounts', label: 'Accounts', icon: Users },
+      { id: 'support', label: 'Support', icon: Headset },
       { id: 'setup', label: 'Setup', icon: Gear }
     ]
   }
