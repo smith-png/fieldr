@@ -6,6 +6,12 @@ export const SHARE_FONT_MONO =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
 
 const IMAGE_TIMEOUT_MS = 8000
+const FONT_LOAD_SAMPLE_TEXT = 'Fieldr Credits 0123456789'
+
+export const EXPORT_SCALE_STEPS = [3, 2.5, 2, 1.5, 1] as const
+export const MIN_PREFERRED_EXPORT_SCALE = 2
+export const MAX_EXPORT_CANVAS_WIDTH = 4096
+export const MAX_EXPORT_CANVAS_PIXELS = 24_000_000
 
 export function resolveShareColor(
   color: string | null | undefined,
@@ -17,7 +23,10 @@ export function resolveShareColor(
 export async function waitForShareFonts(fontSpecs: string[]): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return
   try {
-    await Promise.allSettled(fontSpecs.map((spec) => document.fonts.load(spec)))
+    await document.fonts.ready
+    await Promise.allSettled(
+      fontSpecs.map((spec) => document.fonts.load(spec, FONT_LOAD_SAMPLE_TEXT))
+    )
     await document.fonts.ready
   } catch {
     // Proceed with currently available fonts if Font Loading API rejects
@@ -225,13 +234,52 @@ export function drawFieldrTile(
   ctx.restore()
 }
 
+export function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0
+  canvas.height = 0
+}
+
+/**
+ * Returns the ordered candidate scales to attempt for a logical canvas size.
+ * Starts at 3 and steps down to 2.5, then 2 if width * scale exceeds 4096 px or
+ * total pixels exceed 24,000,000. Never starts below 2; falls back to 1.5 then 1
+ * only if exporting at higher scales fails.
+ */
+export function getExportScaleCandidates(
+  logicalWidth: number,
+  logicalHeight: number,
+  options?: {
+    maxWidth?: number
+    maxPixels?: number
+  }
+): number[] {
+  const maxWidth = options?.maxWidth ?? MAX_EXPORT_CANVAS_WIDTH
+  const maxPixels = options?.maxPixels ?? MAX_EXPORT_CANVAS_PIXELS
+
+  const fits = (scale: number): boolean => {
+    const pixelWidth = Math.round(logicalWidth * scale)
+    const pixelHeight = Math.ceil(logicalHeight * scale)
+    return pixelWidth <= maxWidth && pixelWidth * pixelHeight <= maxPixels
+  }
+
+  let startIndex = EXPORT_SCALE_STEPS.indexOf(MIN_PREFERRED_EXPORT_SCALE)
+  for (let i = 0; i <= startIndex; i++) {
+    if (fits(EXPORT_SCALE_STEPS[i])) {
+      startIndex = i
+      break
+    }
+  }
+
+  return EXPORT_SCALE_STEPS.slice(startIndex)
+}
+
 export function canvasToPngBlob(
   canvas: HTMLCanvasElement,
   errorMessage: string
 ): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob) {
+      if (blob && blob.size > 0) {
         resolve(blob)
       } else {
         reject(new Error(errorMessage))
@@ -240,18 +288,69 @@ export function canvasToPngBlob(
   })
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
+export interface ScaledPngExportResult {
+  blob: Blob
+  scale: number
+  pixelWidth: number
+  pixelHeight: number
+}
+
+export async function renderScaledCanvasToPngBlob(
+  logicalWidth: number,
+  logicalHeight: number,
+  draw: (ctx: CanvasRenderingContext2D, scale: number) => void,
+  errorMessage: string
+): Promise<ScaledPngExportResult> {
+  const candidates = getExportScaleCandidates(logicalWidth, logicalHeight)
+  let lastError: unknown = null
+
+  for (const scale of candidates) {
+    const canvas = document.createElement('canvas')
+    const pixelWidth = Math.max(1, Math.round(logicalWidth * scale))
+    const pixelHeight = Math.max(1, Math.ceil(logicalHeight * scale))
+    try {
+      canvas.width = pixelWidth
+      canvas.height = pixelHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        throw new Error('Canvas 2D context is unavailable.')
+      }
+      ctx.imageSmoothingEnabled = true
+      if ('imageSmoothingQuality' in ctx) {
+        ctx.imageSmoothingQuality = 'high'
+      }
+      ctx.scale(scale, scale)
+      draw(ctx, scale)
+      const blob = await canvasToPngBlob(canvas, errorMessage)
+      return { blob, scale, pixelWidth, pixelHeight }
+    } catch (err) {
+      lastError = err
+    } finally {
+      releaseCanvas(canvas)
+    }
+  }
+
+  if (lastError instanceof Error) {
+    throw lastError
+  }
+  throw new Error(errorMessage)
+}
+
+export function triggerPngDownload(blob: Blob, filename: string): void {
   const objectUrl = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename
-  link.rel = 'noopener'
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  window.setTimeout(() => {
-    URL.revokeObjectURL(objectUrl)
-  }, 10_000)
+  try {
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = filename
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  } finally {
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl)
+    }, 5_000)
+  }
 }
 
 export async function shareOrDownloadPng(
@@ -290,6 +389,6 @@ export async function shareOrDownloadPng(
     }
   }
 
-  triggerDownload(blob, filename)
+  triggerPngDownload(blob, filename)
   return { outcome: 'downloaded', filename }
 }

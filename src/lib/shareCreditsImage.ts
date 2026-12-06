@@ -15,9 +15,11 @@ import {
   type PlannedSectionChunk
 } from './shareCreditsLayout'
 import {
-  canvasToPngBlob,
   drawTrackedText,
+  releaseCanvas,
+  renderScaledCanvasToPngBlob,
   shareOrDownloadPng,
+  triggerPngDownload,
   waitForShareFonts
 } from './shareCanvasUtils'
 
@@ -39,6 +41,7 @@ export interface ShareCreditsOutcome {
   outcome: 'shared' | 'downloaded' | 'cancelled' | 'empty'
   filename?: string
   partCount?: number
+  scale?: number
 }
 
 function drawCenteredTrackedText(
@@ -306,16 +309,11 @@ function drawFooter(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): void 
   ctx.restore()
 }
 
-function renderCreditsPageCanvas(page: CreditsPagePlan): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = page.width
-  canvas.height = page.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas 2D context is unavailable.')
-
+function drawCreditsPage(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): void {
   // Always light paper background — no gradients, no glow, no amber.
+  // Extend by 1 logical px so rounded backing buffers at 2.5x / 1.5x have no unpainted edge.
   ctx.fillStyle = CREDITS_PALETTE.paper
-  ctx.fillRect(0, 0, page.width, page.height)
+  ctx.fillRect(0, 0, page.width + 1, page.height + 1)
 
   if (page.isSlimHeader) {
     drawSlimHeader(ctx, page)
@@ -339,26 +337,13 @@ function renderCreditsPageCanvas(page: CreditsPagePlan): HTMLCanvasElement {
   })
 
   drawFooter(ctx, page)
-
-  return canvas
 }
 
 function triggerSequentialDownloads(items: Array<{ blob: Blob; filename: string }>): Promise<void> {
   return new Promise((resolve) => {
     items.forEach(({ blob, filename }, index) => {
       window.setTimeout(() => {
-        const objectUrl = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = objectUrl
-        link.download = filename
-        link.rel = 'noopener'
-        document.body.appendChild(link)
-        link.click()
-        document.body.removeChild(link)
-        window.setTimeout(() => {
-          URL.revokeObjectURL(objectUrl)
-        }, 10_000)
-
+        triggerPngDownload(blob, filename)
         if (index === items.length - 1) {
           resolve()
         }
@@ -369,11 +354,12 @@ function triggerSequentialDownloads(items: Array<{ blob: Blob; filename: string 
 
 async function shareOrDownloadMultiPng(
   parts: Array<{ blob: Blob; filename: string }>,
-  title: string
+  title: string,
+  scale: number
 ): Promise<ShareCreditsOutcome> {
   if (parts.length === 1) {
     const result = await shareOrDownloadPng(parts[0].blob, parts[0].filename, title)
-    return { ...result, partCount: 1 }
+    return { ...result, partCount: 1, scale }
   }
 
   const canShareFiles =
@@ -394,10 +380,15 @@ async function shareOrDownloadMultiPng(
     if (supported) {
       try {
         await navigator.share({ files, title })
-        return { outcome: 'shared', filename: parts[0].filename, partCount: parts.length }
+        return { outcome: 'shared', filename: parts[0].filename, partCount: parts.length, scale }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          return { outcome: 'cancelled', filename: parts[0].filename, partCount: parts.length }
+          return {
+            outcome: 'cancelled',
+            filename: parts[0].filename,
+            partCount: parts.length,
+            scale
+          }
         }
         // Fall through to sequential downloads if native share fails
       }
@@ -405,7 +396,7 @@ async function shareOrDownloadMultiPng(
   }
 
   await triggerSequentialDownloads(parts)
-  return { outcome: 'downloaded', filename: parts[0].filename, partCount: parts.length }
+  return { outcome: 'downloaded', filename: parts[0].filename, partCount: parts.length, scale }
 }
 
 export async function shareCreditsImage(
@@ -416,36 +407,47 @@ export async function shareCreditsImage(
   // Load every exact font weight before measuring text or drawing to canvas.
   await waitForShareFonts([...CREDITS_FONT_SPECS])
 
-  const measureCanvas = document.createElement('canvas')
-  const measureCtx = measureCanvas.getContext('2d')
-  if (!measureCtx) throw new Error('Canvas 2D context is unavailable.')
-
-  const measureText = (font: string, text: string): number => {
-    measureCtx.font = font
-    return measureCtx.measureText(text).width
-  }
-
   const section: CreditsShareSection = options.section ?? 'all'
-  const pages = planCreditsPages({
-    people: options.people,
-    maxCore: options.maxCore,
-    section,
-    seasonName: options.seasonName,
-    year: options.year,
-    measureText
-  })
+  let pages: CreditsPagePlan[]
+  const measureCanvas = document.createElement('canvas')
+  try {
+    const measureCtx = measureCanvas.getContext('2d')
+    if (!measureCtx) throw new Error('Canvas 2D context is unavailable.')
+
+    const measureText = (font: string, text: string): number => {
+      measureCtx.font = font
+      return measureCtx.measureText(text).width
+    }
+
+    pages = planCreditsPages({
+      people: options.people,
+      maxCore: options.maxCore,
+      section,
+      seasonName: options.seasonName,
+      year: options.year,
+      measureText
+    })
+  } finally {
+    releaseCanvas(measureCanvas)
+  }
 
   if (pages.length === 0) return { outcome: 'empty' }
 
   const parts: Array<{ blob: Blob; filename: string }> = []
+  let appliedScale = 3
   for (const page of pages) {
-    const canvas = renderCreditsPageCanvas(page)
-    const blob = await canvasToPngBlob(canvas, 'Failed to export credits image.')
+    const exported = await renderScaledCanvasToPngBlob(
+      page.width,
+      page.height,
+      (ctx) => drawCreditsPage(ctx, page),
+      'Failed to export credits image.'
+    )
+    appliedScale = Math.min(appliedScale, exported.scale)
     const filename = buildCreditsFilename(section, page.partIndex, page.totalParts)
-    parts.push({ blob, filename })
+    parts.push({ blob: exported.blob, filename })
   }
 
   const title =
     section === 'all' ? 'Fieldr Credits' : `Fieldr Credits - ${SECTION_TITLES[section]}`
-  return shareOrDownloadMultiPng(parts, title)
+  return shareOrDownloadMultiPng(parts, title, appliedScale)
 }

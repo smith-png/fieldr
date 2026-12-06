@@ -254,6 +254,11 @@ export interface AuctionService {
     expectedPlayerId?: string | null,
     expectedBid?: number | null
   ): Promise<void>
+  undoLastBid(
+    seasonId: string,
+    expectedPlayerId?: string | null,
+    expectedBid?: number | null
+  ): Promise<void>
   auctionSecure(
     seasonId: string,
     expectedPlayerId?: string | null,

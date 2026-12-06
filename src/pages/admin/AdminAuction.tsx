@@ -1,6 +1,7 @@
 import { logError } from '../../lib/logger'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowCounterClockwise,
   ArrowRight,
   CheckCircle,
   Coins,
@@ -42,7 +43,8 @@ import {
   queueAddPlayer,
   queueClear,
   queueMove,
-  queueRemove
+  queueRemove,
+  undoLastBid
 } from '../../lib/data'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { getAcademicYearLabel } from '../../lib/academicYears'
@@ -108,12 +110,24 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
   const [addPlayerSearch, setAddPlayerSearch] = useState<string>('')
   const [bulkCodesInput, setBulkCodesInput] = useState<string>('')
   const [bulkResultMessage, setBulkResultMessage] = useState<string | null>(null)
-  const [soldSearch, setSoldSearch] = useState<string>('')
+  const [unsoldSearch, setUnsoldSearch] = useState<string>('')
   const queueListRef = useRef<HTMLDivElement | null>(null)
   const queueScrollTopRef = useRef<number>(0)
 
   // Bid input field
   const [bidAmountInput, setBidAmountInput] = useState<string>('')
+
+  // Two-tap undo last bid confirmation state (3s window)
+  const [isConfirmingUndoBid, setIsConfirmingUndoBid] = useState<boolean>(false)
+  const undoBidConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const resetUndoBidConfirm = useCallback(() => {
+    if (undoBidConfirmTimerRef.current) {
+      clearTimeout(undoBidConfirmTimerRef.current)
+      undoBidConfirmTimerRef.current = null
+    }
+    setIsConfirmingUndoBid(false)
+  }, [])
 
   // Pending state + synchronous mutex to prevent double taps
   const [isPending, setIsPending] = useState<boolean>(false)
@@ -158,6 +172,10 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
+      if (undoBidConfirmTimerRef.current) {
+        clearTimeout(undoBidConfirmTimerRef.current)
+        undoBidConfirmTimerRef.current = null
+      }
     }
   }, [])
 
@@ -408,6 +426,17 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     suggestedNextBid
   ])
 
+  // Reset two-tap undo confirmation whenever stage player, mode, leading team, or bid changes
+  useEffect(() => {
+    resetUndoBidConfirm()
+  }, [
+    stagePlayer?.id,
+    projectorState.mode,
+    projectorState.team_id,
+    projectorState.current_bid,
+    resetUndoBidConfirm
+  ])
+
   // Players for the selected sport (case-insensitive match)
   const sportPlayers = useMemo(() => {
     const target = selectedSportName.toLowerCase()
@@ -482,8 +511,12 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
       .slice(0, 8)
   }, [addPlayerSearch, sportPlayers, queuedPlayerIds])
 
-  const queueSoldPlayers = useMemo(
-    () => sportPlayers.filter((p) => p.status === 'sold'),
+  const queueUnsoldPlayers = useMemo(
+    () =>
+      sportPlayers
+        .filter((p) => p.status === 'unsold')
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
     [sportPlayers]
   )
 
@@ -491,14 +524,20 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     if (queueTab === 'queue') {
       return queuedPlayersForSport
     }
-    const q = soldSearch.trim().toLowerCase()
-    if (!q) return queueSoldPlayers
+    const q = unsoldSearch.trim().toLowerCase().replace(/^#/, '')
+    if (!q) return queueUnsoldPlayers
 
-    return queueSoldPlayers.filter((p) => {
+    return queueUnsoldPlayers.filter((p) => {
       const code = formatAthleteCode(p.athlete_code || p.player_code).toLowerCase()
-      return p.name.toLowerCase().includes(q) || code.includes(q)
+      const rawCode = String(p.player_code || '').toLowerCase()
+      return (
+        p.name.toLowerCase().includes(q) ||
+        code.includes(q) ||
+        rawCode.includes(q) ||
+        p.playing_role.toLowerCase().includes(q)
+      )
     })
-  }, [queueTab, queuedPlayersForSport, queueSoldPlayers, soldSearch])
+  }, [queueTab, queuedPlayersForSport, queueUnsoldPlayers, unsoldSearch])
 
   // Preserve Queue list scroll position across stage updates and realtime refreshes
   useLayoutEffect(() => {
@@ -540,7 +579,8 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
 
   const handleActionFailure = async (err: unknown, fallbackMessage: string) => {
     const message = getErrorMessage(err, fallbackMessage)
-    if (message.trim().startsWith('Stale:')) {
+    resetUndoBidConfirm()
+    if (/^stale\b/i.test(message.trim())) {
       setIsSecureConfirmOpen(false)
       setIsUnsoldConfirmOpen(false)
       setIsUndoSaleConfirmOpen(false)
@@ -603,6 +643,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     try {
       await auctionPlaceBid(team.id, parsedBidAmount, expectedPlayerId)
       await refreshStageAfterBid()
+      scheduleRosterAndPursesRefresh()
       success(`Bid placed: ${team.short_code} at ${parsedBidAmount.toLocaleString()} PTS`)
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to place bid')
@@ -622,9 +663,45 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     try {
       await auctionClearBid(activeSeason.id, expectedPlayerId, expectedBid)
       await refreshStageAfterBid()
+      scheduleRosterAndPursesRefresh()
       success('Current bid cleared')
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to clear bid')
+    } finally {
+      actionInFlightRef.current = false
+      setIsPending(false)
+    }
+  }
+
+  const handleUndoLastBidClick = async () => {
+    if (!activeSeason || actionInFlightRef.current || isPending) return
+    if (projectorState.mode !== 'auction' || !stagePlayer || !projectorState.team_id) return
+
+    if (!isConfirmingUndoBid) {
+      setIsConfirmingUndoBid(true)
+      if (undoBidConfirmTimerRef.current) {
+        clearTimeout(undoBidConfirmTimerRef.current)
+      }
+      undoBidConfirmTimerRef.current = setTimeout(() => {
+        undoBidConfirmTimerRef.current = null
+        setIsConfirmingUndoBid(false)
+      }, 3000)
+      return
+    }
+
+    resetUndoBidConfirm()
+    const expectedPlayerId = stagePlayer.id ?? projectorState.player_id ?? null
+    const expectedBid =
+      projectorState.current_bid != null ? Number(projectorState.current_bid) : null
+    actionInFlightRef.current = true
+    setIsPending(true)
+    try {
+      await undoLastBid(activeSeason.id, expectedPlayerId, expectedBid)
+      await refreshStageAfterBid()
+      scheduleRosterAndPursesRefresh()
+      success('Last bid undone')
+    } catch (err: unknown) {
+      await handleActionFailure(err, 'Failed to undo last bid')
     } finally {
       actionInFlightRef.current = false
       setIsPending(false)
@@ -717,6 +794,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
       await queueAddPlayer(player.id)
       setAddPlayerSearch('')
       await refreshQueueOnly()
+      scheduleRosterAndPursesRefresh()
       success(`Added ${player.name} to queue`)
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to add player to queue')
@@ -768,6 +846,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     try {
       const res = await queueAddByCodes(activeSeason.id, selectedSportName, codes)
       await refreshQueueOnly()
+      scheduleRosterAndPursesRefresh()
 
       const hasDetailedRpcBreakdown =
         res.notFound.length > 0 ||
@@ -830,6 +909,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     try {
       await queueRemove(playerId)
       await refreshQueueOnly()
+      scheduleRosterAndPursesRefresh()
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to remove player from queue')
     } finally {
@@ -850,6 +930,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
     try {
       await queueMove(playerId, direction)
       await refreshQueueOnly()
+      scheduleRosterAndPursesRefresh()
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to reorder queue')
     } finally {
@@ -866,6 +947,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
       await queueClear(activeSeason.id, selectedSportName)
       setIsClearQueueConfirmOpen(false)
       await refreshQueueOnly()
+      scheduleRosterAndPursesRefresh()
       success(`Cleared ${selectedSportName} queue`)
     } catch (err: unknown) {
       await handleActionFailure(err, 'Failed to clear queue')
@@ -1413,6 +1495,20 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                     type="button"
                     variant="secondary"
                     size="lg"
+                    leftIcon={ArrowCounterClockwise}
+                    disabled={!isAuctionActive || isPending || !projectorState.team_id}
+                    onClick={() => void handleUndoLastBidClick()}
+                    className={`min-h-[48px] min-w-[172px] justify-center whitespace-nowrap ${
+                      isConfirmingUndoBid ? 'border-accent-bright text-text' : ''
+                    }`}
+                  >
+                    {isConfirmingUndoBid ? 'Confirm undo' : 'Undo last bid'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
                     leftIcon={Trash}
                     disabled={!isAuctionActive || isPending || !projectorState.team_id}
                     onClick={() => void handleClearBid()}
@@ -1451,17 +1547,17 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
           selectedSportName={selectedSportName}
           queueTab={queueTab}
           queuedPlayersCount={queuedPlayersForSport.length}
-          soldPlayersCount={queueSoldPlayers.length}
+          unsoldPlayersCount={queueUnsoldPlayers.length}
           displayedQueuePlayers={displayedQueuePlayers}
           matchingAddablePlayers={matchingAddablePlayers}
-          teams={teams}
+          queuedPlayerIds={queuedPlayerIds}
           stagePlayerId={stagePlayer?.id ?? null}
           isIdleState={isIdleState}
           isPending={isPending}
           addPlayerSearch={addPlayerSearch}
           bulkCodesInput={bulkCodesInput}
           bulkResultMessage={bulkResultMessage}
-          soldSearch={soldSearch}
+          unsoldSearch={unsoldSearch}
           queueListRef={queueListRef}
           onQueueScroll={(e) => {
             queueScrollTopRef.current = e.currentTarget.scrollTop
@@ -1472,7 +1568,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
             setBulkCodesInput(val)
             if (bulkResultMessage) setBulkResultMessage(null)
           }}
-          onSoldSearchChange={setSoldSearch}
+          onUnsoldSearchChange={setUnsoldSearch}
           onAddSinglePlayer={(player) => void handleQueueAddSinglePlayer(player)}
           onBulkAdd={(e) => void handleQueueBulkAdd(e)}
           onBringToStage={handleBringToStage}

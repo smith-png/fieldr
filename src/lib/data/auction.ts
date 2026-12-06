@@ -388,6 +388,25 @@ const supabaseAuctionService: AuctionService = {
     markLocalMutation(['auction'])
   },
 
+  async undoLastBid(
+    seasonId: string,
+    expectedPlayerId?: string | null,
+    expectedBid?: number | null
+  ): Promise<void> {
+    if (!supabase) throw new AppError('Supabase not configured')
+    markLocalMutation(['auction'])
+    const { error } = await supabase.rpc('auction_undo_last_bid', {
+      p_season_id: seasonId,
+      p_expected_player_id: expectedPlayerId ?? null,
+      p_expected_bid: expectedBid ?? null
+    })
+    if (error) {
+      logError('Supabase auction_undo_last_bid error:', error.message, error)
+      throw new AppError(error.message, { original: error })
+    }
+    markLocalMutation(['auction'])
+  },
+
   async auctionSecure(
     seasonId: string,
     expectedPlayerId?: string | null,
@@ -494,6 +513,11 @@ export const auctionClearBid = (
   expectedPlayerId?: string | null,
   expectedBid?: number | null
 ) => auctionService.auctionClearBid(seasonId, expectedPlayerId, expectedBid)
+export const undoLastBid = (
+  seasonId: string,
+  expectedPlayerId?: string | null,
+  expectedBid?: number | null
+) => auctionService.undoLastBid(seasonId, expectedPlayerId, expectedBid)
 export const auctionSecure = (
   seasonId: string,
   expectedPlayerId?: string | null,

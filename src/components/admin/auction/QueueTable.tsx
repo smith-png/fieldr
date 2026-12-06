@@ -7,10 +7,9 @@ import {
   Trash,
   X
 } from '@phosphor-icons/react'
-import type { Player, Team } from '../../../types'
+import type { Player } from '../../../types'
 import { formatAthleteCode } from '../../../lib/data'
 import { getAcademicYearLabel } from '../../../lib/academicYears'
-import { getValidTeamColor } from '../../../lib/utils'
 import {
   ADMIN_CARD,
   ADMIN_INPUT,
@@ -19,29 +18,29 @@ import {
   ADMIN_TABLE_SHELL
 } from '../adminStyles'
 
-export type QueueTab = 'queue' | 'sold'
+export type QueueTab = 'queue' | 'unsold'
 
 export interface QueueTableProps {
   selectedSportName: string
   queueTab: QueueTab
   queuedPlayersCount: number
-  soldPlayersCount: number
+  unsoldPlayersCount: number
   displayedQueuePlayers: Player[]
   matchingAddablePlayers: Player[]
-  teams: Team[]
+  queuedPlayerIds: ReadonlySet<string>
   stagePlayerId: string | null
   isIdleState: boolean
   isPending: boolean
   addPlayerSearch: string
   bulkCodesInput: string
   bulkResultMessage: string | null
-  soldSearch: string
+  unsoldSearch: string
   queueListRef: React.RefObject<HTMLDivElement | null>
   onQueueScroll: (e: React.UIEvent<HTMLDivElement>) => void
   onSelectTab: (tab: QueueTab) => void
   onAddPlayerSearchChange: (value: string) => void
   onBulkCodesInputChange: (value: string) => void
-  onSoldSearchChange: (value: string) => void
+  onUnsoldSearchChange: (value: string) => void
   onAddSinglePlayer: (player: Player) => void
   onBulkAdd: (e: React.FormEvent) => void
   onBringToStage: (player: Player) => void
@@ -55,23 +54,23 @@ export const QueueTable: React.FC<QueueTableProps> = ({
   selectedSportName,
   queueTab,
   queuedPlayersCount,
-  soldPlayersCount,
+  unsoldPlayersCount,
   displayedQueuePlayers,
   matchingAddablePlayers,
-  teams,
+  queuedPlayerIds,
   stagePlayerId,
   isIdleState,
   isPending,
   addPlayerSearch,
   bulkCodesInput,
   bulkResultMessage,
-  soldSearch,
+  unsoldSearch,
   queueListRef,
   onQueueScroll,
   onSelectTab,
   onAddPlayerSearchChange,
   onBulkCodesInputChange,
-  onSoldSearchChange,
+  onUnsoldSearchChange,
   onAddSinglePlayer,
   onBulkAdd,
   onBringToStage,
@@ -127,15 +126,15 @@ export const QueueTable: React.FC<QueueTableProps> = ({
             <button
               type="button"
               role="tab"
-              aria-selected={queueTab === 'sold'}
-              onClick={() => onSelectTab('sold')}
+              aria-selected={queueTab === 'unsold'}
+              onClick={() => onSelectTab('unsold')}
               className={`min-h-[34px] px-3.5 py-1 rounded-full text-xs sm:text-sm font-sans whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
-                queueTab === 'sold'
+                queueTab === 'unsold'
                   ? 'bg-btn-bg text-btn-fg font-medium'
                   : 'text-muted hover:text-text font-normal'
               }`}
             >
-              Sold ({soldPlayersCount})
+              Unsold ({unsoldPlayersCount})
             </button>
           </div>
         </div>
@@ -249,12 +248,22 @@ export const QueueTable: React.FC<QueueTableProps> = ({
             />
             <input
               type="text"
-              value={soldSearch}
-              onChange={(e) => onSoldSearchChange(e.target.value)}
-              placeholder="Search sold players..."
-              aria-label="Search sold players"
-              className={`${ADMIN_INPUT} pl-9`}
+              value={unsoldSearch}
+              onChange={(e) => onUnsoldSearchChange(e.target.value)}
+              placeholder="Search unsold players..."
+              aria-label="Search unsold players"
+              className={`${ADMIN_INPUT} pl-9 pr-9`}
             />
+            {unsoldSearch && (
+              <button
+                type="button"
+                onClick={() => onUnsoldSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full inline-flex items-center justify-center text-muted hover:text-text cursor-pointer"
+              >
+                <X size={13} weight="bold" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -269,7 +278,9 @@ export const QueueTable: React.FC<QueueTableProps> = ({
           >
             {queueTab === 'queue'
               ? 'Queue is empty. Add players above.'
-              : 'No sold athletes in this sport yet.'}
+              : unsoldPlayersCount === 0
+              ? 'No unsold players.'
+              : 'No matching unsold players.'}
           </div>
         ) : (
           <div
@@ -399,69 +410,92 @@ export const QueueTable: React.FC<QueueTableProps> = ({
             ) : (
               <table className="w-full table-fixed text-left border-collapse text-xs sm:text-sm font-sans">
                 <colgroup>
-                  <col className="w-[46%]" />
-                  <col className="w-[24%]" />
-                  <col className="w-[30%]" />
+                  <col className="w-[45%]" />
+                  <col className="w-[26%]" />
+                  <col className="w-[29%]" />
                 </colgroup>
                 <thead className="sticky top-0 z-10 bg-surface-2 border-b border-border text-muted uppercase tracking-wider text-[11px] font-mono">
                   <tr>
                     <th className="py-3.5 pl-3 pr-1.5 font-normal whitespace-nowrap">Player</th>
-                    <th className="py-3.5 px-1.5 font-normal whitespace-nowrap">Team</th>
-                    <th className="py-3.5 pl-1.5 pr-3 font-normal text-right whitespace-nowrap">
-                      Price
+                    <th className="py-3.5 px-1.5 font-normal whitespace-nowrap">Role / Year</th>
+                    <th className="py-3.5 pl-1 pr-2.5 font-normal text-right whitespace-nowrap">
+                      Actions
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {displayedQueuePlayers.map((player) => {
                     const code = formatAthleteCode(player.player_code || player.athlete_code)
-                    const soldTeam = player.team_id
-                      ? teams.find((t) => t.id === player.team_id)
-                      : null
-                    const soldTeamColor = getValidTeamColor(soldTeam?.color)
+                    const isOnStage = stagePlayerId === player.id && !isIdleState
+                    const isAlreadyQueued = queuedPlayerIds.has(player.id)
+                    const yearLabel = getAcademicYearLabel(player.academic_year)
 
                     return (
                       <tr
                         key={player.id}
-                        className="hover:bg-surface-2/50 transition-colors"
+                        className={`transition-colors ${
+                          isOnStage ? 'bg-accent-bright/8' : 'hover:bg-surface-2/50'
+                        }`}
                       >
                         <td className="py-3 pl-3 pr-1.5 min-w-0 align-top">
                           <div className="min-w-0">
                             <div
                               title={player.name}
-                              className="font-medium text-text break-words leading-snug"
+                              className="font-medium text-xs sm:text-sm text-text break-words leading-snug"
                               style={{ textWrap: 'balance' }}
                             >
                               {player.name}
                             </div>
-                            <div className="font-mono text-[11px] text-muted tabular-nums mt-0.5">
-                              #{code}
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] sm:text-[11px] text-muted tabular-nums mt-0.5">
+                              <span>#{code}</span>
+                              <span className="text-points font-semibold">
+                                {player.base_points.toLocaleString()} PTS
+                              </span>
+                              {isOnStage && (
+                                <span className="text-accent-bright font-semibold uppercase">
+                                  Stage
+                                </span>
+                              )}
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-1.5 min-w-0 align-top">
-                          {soldTeam ? (
-                            <div className="flex items-start gap-1.5 min-w-0">
-                              {soldTeamColor && (
-                                <span
-                                  aria-hidden="true"
-                                  className="w-2 h-2 rounded-full border border-border shrink-0 mt-1"
-                                  style={{ backgroundColor: soldTeamColor }}
-                                />
-                              )}
-                              <span
-                                title={soldTeam.name}
-                                className="font-mono text-xs text-text break-words leading-snug"
-                              >
-                                {soldTeam.short_code}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-muted">—</span>
-                          )}
+                          <div
+                            title={player.playing_role}
+                            className="text-[11px] sm:text-xs text-muted break-words leading-snug"
+                          >
+                            {player.playing_role}
+                          </div>
+                          <div
+                            title={yearLabel}
+                            className="text-[10px] sm:text-[11px] font-mono text-muted/80 break-words leading-snug mt-0.5"
+                          >
+                            {yearLabel}
+                          </div>
                         </td>
-                        <td className="py-3 pl-1.5 pr-3 text-right text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-points whitespace-nowrap align-top">
-                          {(player.purchase_price ?? player.base_points).toLocaleString()} PTS
+                        <td className="py-3 pl-1 pr-2.5 text-right align-top">
+                          <div className="flex flex-col items-end gap-1.5">
+                            <button
+                              type="button"
+                              title="Bring to stage"
+                              aria-label={`Bring ${player.name} to stage`}
+                              disabled={isPending || isOnStage}
+                              onClick={() => onBringToStage(player)}
+                              className="min-h-[26px] px-2 py-1 rounded-md border border-border bg-bg text-[10px] sm:text-[11px] font-medium text-text hover:bg-surface-2 hover:border-accent-bright/50 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer whitespace-nowrap leading-none"
+                            >
+                              Bring to stage
+                            </button>
+                            <button
+                              type="button"
+                              title={isAlreadyQueued ? 'Already in queue' : 'Add to queue'}
+                              aria-label={`Add ${player.name} to queue`}
+                              disabled={isPending || isAlreadyQueued}
+                              onClick={() => onAddSinglePlayer(player)}
+                              className="min-h-[26px] px-2 py-1 rounded-md border border-border bg-bg text-[10px] sm:text-[11px] font-medium text-muted hover:text-text hover:bg-surface-2 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer whitespace-nowrap leading-none"
+                            >
+                              Add to queue
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     )
