@@ -63,8 +63,8 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/reels', () => import('../pages/public/ReelsPage'))
     return
   }
-  if (cleanPath === '/reels/submit') {
-    runOncePrefetch('route:/reels/submit', () => import('../pages/public/ReelSubmitPage'))
+  if (cleanPath === '/reels/register' || cleanPath === '/reels/submit') {
+    runOncePrefetch('route:/reels/register', () => import('../pages/public/ReelRegisterPage'))
     return
   }
   if (cleanPath === '/register') {

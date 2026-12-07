@@ -88,8 +88,8 @@ const RegisterPage = lazyWithRetry(() =>
 const ReelsPage = lazyWithRetry(() =>
   import('./pages/public/ReelsPage').then((m) => ({ default: m.ReelsPage }))
 )
-const ReelSubmitPage = lazyWithRetry(() =>
-  import('./pages/public/ReelSubmitPage').then((m) => ({ default: m.ReelSubmitPage }))
+const ReelRegisterPage = lazyWithRetry(() =>
+  import('./pages/public/ReelRegisterPage').then((m) => ({ default: m.ReelRegisterPage }))
 )
 const CreditsPage = lazyWithRetry(() =>
   import('./pages/public/CreditsPage').then((m) => ({ default: m.CreditsPage }))
@@ -164,13 +164,14 @@ export default function App() {
                   }
                 />
                 <Route
-                  path="/reels/submit"
+                  path="/reels/register"
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
-                      <ReelSubmitPage />
+                      <ReelRegisterPage />
                     </Suspense>
                   }
                 />
+                <Route path="/reels/submit" element={<Navigate to="/reels/register" replace />} />
                 <Route path="/season" element={<Navigate to="/teams" replace />} />
                 <Route path="/season/:id" element={<Navigate to="/teams" replace />} />
                 <Route

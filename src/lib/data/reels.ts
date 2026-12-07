@@ -18,8 +18,8 @@ import { supabase } from './client'
 import { broadcastAdminSync } from '../adminRealtime'
 
 export const DEFAULT_REEL_CONFIRMATION =
-  'Submitted. Your reel link has been received.'
-export const DEFAULT_REEL_CLOSED_MESSAGE = 'Reel submissions are not open right now.'
+  'Registered. Send your reel file to the coordinators as described below.'
+export const DEFAULT_REEL_CLOSED_MESSAGE = 'Registrations are not open right now.'
 export const DEFAULT_REEL_CONSENT = 'I confirm this reel is my own original work.'
 const DEFAULT_REEL_HOSTS: readonly string[] = [
   'instagram.com',
@@ -238,7 +238,7 @@ export async function saveReelSettings(settings: ReelSettings): Promise<ReelSett
   return parseReelSettings(data)
 }
 
-export interface SubmitReelEntryParams {
+export interface RegisterForReelsParams {
   fullName: string
   rollNo: string
   academicYear: AcademicYear
@@ -246,11 +246,7 @@ export interface SubmitReelEntryParams {
   participation: ReelParticipation
   teamName: string
   teamMembers: ReelTeamMember[]
-  reelTitle: string
-  reelUrl: string
   category: string
-  description: string
-  musicCredit: string
   consentOriginal: boolean
   consentRules: boolean
   consentShare: boolean
@@ -258,16 +254,16 @@ export interface SubmitReelEntryParams {
   elapsedMs: number
 }
 
-export async function submitReelEntry(params: SubmitReelEntryParams): Promise<void> {
+export async function registerForReels(params: RegisterForReelsParams): Promise<void> {
   if (params.honeypot.trim().length > 0) {
-    throw new AppError('Submission could not be completed.')
+    throw new AppError('Registration could not be completed.')
   }
   if (params.elapsedMs < 4000) {
-    throw new AppError('Please review your details before submitting.')
+    throw new AppError('Please review your details before registering.')
   }
   if (!supabase) throw new AppError('Supabase not configured')
 
-  const { data, error } = await supabase.rpc('submit_reel_entry', {
+  const { data, error } = await supabase.rpc('submit_reel_registration', {
     p_full_name: params.fullName.trim(),
     p_roll_no: params.rollNo.trim(),
     p_academic_year: params.academicYear,
@@ -275,11 +271,7 @@ export async function submitReelEntry(params: SubmitReelEntryParams): Promise<vo
     p_participation: params.participation,
     p_team_name: params.teamName.trim(),
     p_team_members: params.teamMembers,
-    p_reel_title: params.reelTitle.trim(),
-    p_reel_url: params.reelUrl.trim(),
     p_category: params.category,
-    p_description: params.description.trim(),
-    p_music_credit: params.musicCredit.trim(),
     p_consent_original: params.consentOriginal,
     p_consent_rules: params.consentRules,
     p_consent_share: params.consentShare,
@@ -287,13 +279,13 @@ export async function submitReelEntry(params: SubmitReelEntryParams): Promise<vo
     p_elapsed_ms: Math.max(0, Math.round(params.elapsedMs))
   })
   if (error) {
-    throw new AppError(error.message || 'Submission failed.', { original: error })
+    throw new AppError(error.message || 'Registration failed.', { original: error })
   }
   if (!isRecord(data) || data.ok !== true) {
     const message =
       isRecord(data) && typeof data.error === 'string'
         ? data.error
-        : 'Submission could not be completed.'
+        : 'Registration could not be completed.'
     throw new AppError(message)
   }
 }

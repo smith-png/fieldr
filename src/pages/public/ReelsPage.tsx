@@ -234,7 +234,7 @@ export const ReelsPage: React.FC = () => {
                   {phase === 'ended' && (
                     <p className="text-sm text-muted">
                       {closesText
-                        ? `Submissions closed on ${closesText}.`
+                        ? `Registrations closed on ${closesText}.`
                         : settings.closed_message}
                     </p>
                   )}
@@ -245,21 +245,21 @@ export const ReelsPage: React.FC = () => {
 
                 {phase === 'open' ? (
                   <Link
-                    to="/reels/submit"
-                    onMouseEnter={() => prefetchRoute('/reels/submit')}
-                    onFocus={() => prefetchRoute('/reels/submit')}
-                    onTouchStart={() => prefetchRoute('/reels/submit')}
+                    to="/reels/register"
+                    onMouseEnter={() => prefetchRoute('/reels/register')}
+                    onFocus={() => prefetchRoute('/reels/register')}
+                    onTouchStart={() => prefetchRoute('/reels/register')}
                     className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
                   >
                     <FilmSlate size={18} weight="regular" />
-                    <span>Submit your reel</span>
+                    <span>Register</span>
                   </Link>
                 ) : (
                   <span
                     aria-disabled="true"
                     className={`${PUBLIC_BTN_SECONDARY} min-h-[46px] px-7 text-sm shrink-0 opacity-50 pointer-events-none`}
                   >
-                    Submissions unavailable
+                    Registrations unavailable
                   </span>
                 )}
               </div>

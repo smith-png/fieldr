@@ -51,7 +51,7 @@ const QUICK_LINKS: QuickLinkItem[] = [
   },
   {
     title: 'Reels',
-    description: 'Reels and submissions',
+    description: 'Reels and registration',
     path: '/reels',
     icon: FilmSlate,
     span: 'col-span-2 md:col-span-3 lg:col-span-1'
