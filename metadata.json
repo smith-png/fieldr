@@ -1,6 +1,6 @@
 {
   "name": "Fieldr",
-  "description": "Live sports player auction platform with admin command center and synchronized big-screen projector display.",
+  "description": "Player Auction Platform with Integrated Command Center and Projector Capabilities.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
