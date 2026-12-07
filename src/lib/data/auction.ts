@@ -577,6 +577,10 @@ function mapJoinedQueuePlayer(rawPlayer: unknown): Player | null {
     name: String(ath?.name ?? row.name ?? 'Athlete'),
     sport: String(row.sport || ''),
     playing_role: String(row.playing_role || ''),
+    playing_role_2:
+      typeof row.playing_role_2 === 'string' && row.playing_role_2.trim()
+        ? row.playing_role_2.trim()
+        : null,
     academic_year: (ath?.academic_year || row.academic_year || '1st') as Player['academic_year'],
     roll_no:
       ath?.roll_no !== undefined && ath?.roll_no !== null

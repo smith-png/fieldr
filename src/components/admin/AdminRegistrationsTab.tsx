@@ -34,6 +34,7 @@ import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import { useToast } from '../../lib/ToastContext'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { CONFLICT_TOAST_MESSAGE, getErrorMessage, isStaleConflictError } from '../../lib/errors'
+import { formatPlayingRoles, normalizeSecondaryRole } from '../../lib/utils'
 import { Button, Dialog, EmptyState, ErrorState, Pagination, SkeletonBlock } from '../ui'
 import {
   ADMIN_CARD,
@@ -60,6 +61,7 @@ interface EditRowDraft {
   key: string
   sport: string
   playing_role: string
+  playing_role_2: string
 }
 
 const PAGE_SIZE = 10
@@ -368,7 +370,8 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
       reg.sport_entries.map((entry, idx) => ({
         key: `${reg.id}-sp-${idx}`,
         sport: entry.sport,
-        playing_role: entry.playing_role
+        playing_role: entry.playing_role,
+        playing_role_2: entry.playing_role_2 || ''
       }))
     )
     setEditReplacePhoto(Boolean(reg.existing_athlete_id && !reg.existing_athlete_photo_url))
@@ -379,7 +382,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
     setEditSportRows((prev) =>
       prev.map((row) =>
         row.key === rowKey
-          ? { ...row, sport: nextSport, playing_role: roles[0] || '' }
+          ? { ...row, sport: nextSport, playing_role: roles[0] || '', playing_role_2: '' }
           : row
       )
     )
@@ -387,7 +390,25 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
 
   const handleEditRoleChange = (rowKey: string, nextRole: string) => {
     setEditSportRows((prev) =>
-      prev.map((row) => (row.key === rowKey ? { ...row, playing_role: nextRole } : row))
+      prev.map((row) =>
+        row.key === rowKey
+          ? {
+              ...row,
+              playing_role: nextRole,
+              playing_role_2:
+                row.playing_role_2 &&
+                row.playing_role_2.toLowerCase() === nextRole.toLowerCase()
+                  ? ''
+                  : row.playing_role_2
+            }
+          : row
+      )
+    )
+  }
+
+  const handleEditRole2Change = (rowKey: string, nextRole2: string) => {
+    setEditSportRows((prev) =>
+      prev.map((row) => (row.key === rowKey ? { ...row, playing_role_2: nextRole2 } : row))
     )
   }
 
@@ -400,7 +421,8 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
       {
         key: `add-${Date.now()}-${prev.length}`,
         sport: available.name,
-        playing_role: available.roles[0] || ''
+        playing_role: available.roles[0] || '',
+        playing_role_2: ''
       }
     ])
   }
@@ -431,6 +453,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
     for (const row of editSportRows) {
       const sp = row.sport.trim()
       const rl = row.playing_role.trim()
+      const rawRl2 = row.playing_role_2.trim()
       if (!sp || !rl) {
         showToast('Every sport row needs a sport and playing role.', 'error')
         return
@@ -439,8 +462,27 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         showToast('Duplicate sport entries are not allowed.', 'error')
         return
       }
+      if (rawRl2) {
+        if (rawRl2.toLowerCase() === rl.toLowerCase()) {
+          showToast('Second playing role must be different from the primary role.', 'error')
+          return
+        }
+        const configuredRoles = getRolesForSport(sp)
+        if (
+          configuredRoles.length > 0 &&
+          !configuredRoles.some((r) => r.toLowerCase() === rawRl2.toLowerCase())
+        ) {
+          showToast(`"${rawRl2}" is not a valid role for ${sp}.`, 'error')
+          return
+        }
+      }
       seen.add(sp.toLowerCase())
-      validEntries.push({ sport: sp, playing_role: rl })
+      const cleanRl2 = normalizeSecondaryRole(rl, rawRl2)
+      const entry: RegistrationSportEntry = { sport: sp, playing_role: rl }
+      if (cleanRl2) {
+        entry.playing_role_2 = cleanRl2
+      }
+      validEntries.push(entry)
     }
 
     if (validEntries.length === 0) {
@@ -861,16 +903,23 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                       )}
 
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {reg.sport_entries.map((entry) => (
-                          <span
-                            key={`${reg.id}-${entry.sport}`}
-                            className="inline-flex items-center px-2.5 py-1 rounded-full bg-surface-2 border border-border text-xs text-text"
-                          >
-                            <span className="font-medium">{entry.sport}</span>
-                            <span className="mx-1.5 text-muted">·</span>
-                            <span className="text-muted">{entry.playing_role}</span>
-                          </span>
-                        ))}
+                        {reg.sport_entries.map((entry) => {
+                          const roleText = formatPlayingRoles(
+                            entry.playing_role,
+                            entry.playing_role_2
+                          )
+                          return (
+                            <span
+                              key={`${reg.id}-${entry.sport}`}
+                              title={`${entry.sport} · ${roleText}`}
+                              className="inline-flex items-center max-w-full px-2.5 py-1 rounded-full bg-surface-2 border border-border text-xs text-text"
+                            >
+                              <span className="font-medium shrink-0">{entry.sport}</span>
+                              <span className="mx-1.5 text-muted shrink-0">·</span>
+                              <span className="text-muted truncate">{roleText}</span>
+                            </span>
+                          )
+                        })}
                       </div>
                     </div>
                   </div>
@@ -978,14 +1027,19 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
 
               <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                 <div className="flex flex-wrap gap-1.5">
-                  {reg.sport_entries.map((entry) => (
-                    <span
-                      key={`${reg.id}-hist-${entry.sport}`}
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted"
-                    >
-                      {entry.sport} · {entry.playing_role}
-                    </span>
-                  ))}
+                  {reg.sport_entries.map((entry) => {
+                    const roleText = formatPlayingRoles(entry.playing_role, entry.playing_role_2)
+                    const label = `${entry.sport} · ${roleText}`
+                    return (
+                      <span
+                        key={`${reg.id}-hist-${entry.sport}`}
+                        title={label}
+                        className="inline-flex items-center max-w-[260px] px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted"
+                      >
+                        <span className="truncate">{label}</span>
+                      </span>
+                    )
+                  })}
                 </div>
                 {(reg.status === 'approved' || reg.status === 'rejected') && (
                   <button
@@ -1188,11 +1242,12 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                   return (
                     <div
                       key={row.key}
-                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center"
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center"
                     >
                       <select
                         value={row.sport}
                         onChange={(e) => handleEditSportChange(row.key, e.target.value)}
+                        aria-label="Sport"
                         className={`${ADMIN_SELECT} w-full`}
                       >
                         {sportOptions.map((s) => (
@@ -1205,6 +1260,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                       <select
                         value={row.playing_role}
                         onChange={(e) => handleEditRoleChange(row.key, e.target.value)}
+                        aria-label="Primary playing role"
                         className={`${ADMIN_SELECT} w-full`}
                       >
                         {roles.map((r) => (
@@ -1212,6 +1268,23 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                             {r}
                           </option>
                         ))}
+                      </select>
+
+                      <select
+                        value={row.playing_role_2}
+                        onChange={(e) => handleEditRole2Change(row.key, e.target.value)}
+                        disabled={roles.length <= 1}
+                        aria-label="Second playing role (optional)"
+                        className={`${ADMIN_SELECT} w-full`}
+                      >
+                        <option value="">Second role: None</option>
+                        {roles
+                          .filter((r) => r.toLowerCase() !== row.playing_role.toLowerCase())
+                          .map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
                       </select>
 
                       {editSportRows.length > 1 && (

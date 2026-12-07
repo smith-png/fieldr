@@ -1,4 +1,4 @@
-import { formatPoints, getInitials } from './utils'
+import { formatPlayingRoles, formatPoints, getInitials } from './utils'
 import {
   SHARE_FONT_MONO as FONT_MONO,
   SHARE_FONT_SANS as FONT_SANS,
@@ -17,6 +17,7 @@ import {
 interface ShareSquadPlayer {
   name: string
   role: string
+  role2?: string | null
   photoUrl?: string | null
   price?: number | null
 }
@@ -487,7 +488,11 @@ async function renderSquadCanvas(options: ShareSquadOptions): Promise<HTMLCanvas
 
       ctx.fillStyle = COLORS.muted
       ctx.font = `400 ${roleSize}px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, player.role, photoW), photoX, textY)
+      ctx.fillText(
+        truncateText(ctx, formatPlayingRoles(player.role, player.role2), photoW),
+        photoX,
+        textY
+      )
 
       if (showPrices && player.price !== undefined && player.price !== null) {
         textY += roleSize + lineGap
@@ -589,7 +594,11 @@ async function renderSquadCanvas(options: ShareSquadOptions): Promise<HTMLCanvas
       textY += metaGap
       ctx.fillStyle = COLORS.muted
       ctx.font = `400 ${roleSize}px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, player.role, textMaxW), textX, textY)
+      ctx.fillText(
+        truncateText(ctx, formatPlayingRoles(player.role, player.role2), textMaxW),
+        textX,
+        textY
+      )
 
       if (hasPrice) {
         textY += roleSize + metaGap

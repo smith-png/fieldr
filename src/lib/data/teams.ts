@@ -10,6 +10,7 @@ import {
   resolveCurrentAdminActor
 } from './client'
 import { broadcastAdminSync } from '../adminRealtime'
+import { escapePostgresLikeLiteral, quotePostgrestFilterValue } from '../utils'
 import type { TeamsService } from './types'
 import { getActiveSeason } from './seasons'
 
@@ -60,16 +61,20 @@ const supabaseTeamsService: TeamsService = {
 
     const { data, error } = await supabase
       .from('players')
-      .select('playing_role')
+      .select('playing_role, playing_role_2')
       .ilike('sport', found.name)
 
     if (error) throw new AppError(error.message, { original: error })
 
-    for (const row of (data as Array<{ playing_role: string }>) || []) {
-      const matchedRole =
-        found.roles.find((r) => r.toLowerCase() === (row.playing_role || '').toLowerCase()) ||
-        row.playing_role
-      if (matchedRole) {
+    for (const row of (data as Array<{ playing_role: string; playing_role_2?: string | null }>) || []) {
+      const seenForRow = new Set<string>()
+      for (const rawRole of [row.playing_role, row.playing_role_2]) {
+        const clean = typeof rawRole === 'string' ? rawRole.trim() : ''
+        if (!clean) continue
+        const key = clean.toLowerCase()
+        if (seenForRow.has(key)) continue
+        seenForRow.add(key)
+        const matchedRole = found.roles.find((r) => r.toLowerCase() === key) || clean
         counts[matchedRole] = (counts[matchedRole] || 0) + 1
       }
     }
@@ -172,18 +177,28 @@ const supabaseTeamsService: TeamsService = {
 
     if (sportErr) throw new AppError(sportErr.message, { original: sportErr })
 
-    const { count, error: playersErr } = await supabase
+    const escapedOldRole = escapePostgresLikeLiteral(oldRole)
+
+    const { count: primaryCount, error: playersErr } = await supabase
       .from('players')
       .update({ playing_role: trimmed }, { count: 'exact' })
       .ilike('sport', found.name)
-      .ilike('playing_role', oldRole)
+      .ilike('playing_role', escapedOldRole)
 
     if (playersErr) throw new AppError(playersErr.message, { original: playersErr })
+
+    const { count: secondaryCount, error: playersErr2 } = await supabase
+      .from('players')
+      .update({ playing_role_2: trimmed }, { count: 'exact' })
+      .ilike('sport', found.name)
+      .ilike('playing_role_2', escapedOldRole)
+
+    if (playersErr2) throw new AppError(playersErr2.message, { original: playersErr2 })
 
     broadcastAdminSync('sports', 'rename_role')
     return {
       sport: updatedSportData as Sport,
-      updatedPlayersCount: count ?? 0
+      updatedPlayersCount: (primaryCount ?? 0) + (secondaryCount ?? 0)
     }
   },
 
@@ -221,12 +236,13 @@ const supabaseTeamsService: TeamsService = {
     )
     if (!found) throw new AppError('Sport not found.')
 
-    // Check usage across all players of this sport
+    // Check usage across all players of this sport (either primary or secondary role)
+    const escapedRole = quotePostgrestFilterValue(escapePostgresLikeLiteral(roleName.trim()))
     const { count: usedCount, error: countErr } = await supabase
       .from('players')
       .select('id', { count: 'exact', head: true })
       .ilike('sport', found.name)
-      .ilike('playing_role', roleName)
+      .or(`playing_role.ilike.${escapedRole},playing_role_2.ilike.${escapedRole}`)
 
     if (countErr) throw new AppError(countErr.message, { original: countErr })
 

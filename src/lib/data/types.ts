@@ -128,6 +128,7 @@ interface BulkRegisterEntryInput {
   athlete_code?: number
   academic_year: Player['academic_year']
   playing_role: string
+  playing_role_2?: string | null
 }
 
 export interface BulkRegisterParams {

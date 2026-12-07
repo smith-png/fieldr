@@ -255,6 +255,7 @@ const supabaseAthletesService: AthletesService = {
         is_season_active: !!season?.is_active,
         sport: item.sport,
         playing_role: item.playing_role,
+        playing_role_2: item.playing_role_2 ?? null,
         academic_year: item.academic_year || '1st',
         status: squad ? 'sold' : 'available',
         team_id: squad ? squad.team_id : null,
@@ -281,7 +282,7 @@ const supabaseAthletesService: AthletesService = {
       supabase
         .from('players')
         .select(
-          'id, season_id, sport, playing_role, academic_year, status, team_id, base_points, purchase_price'
+          'id, season_id, sport, playing_role, playing_role_2, academic_year, status, team_id, base_points, purchase_price'
         )
         .eq('athlete_id', athleteId),
       supabase.from('seasons').select('id, name, is_active, created_at')
@@ -308,6 +309,7 @@ const supabaseAthletesService: AthletesService = {
         is_season_active: !!season?.is_active,
         sport: item.sport,
         playing_role: item.playing_role,
+        playing_role_2: item.playing_role_2 ?? null,
         academic_year: item.academic_year || '1st',
         status: item.status,
         team_id: item.team_id,

@@ -13,6 +13,7 @@ export interface PublicResultRow {
   photo_thumb_url: string | null
   sport: string
   playing_role: string
+  playing_role_2: string | null
   base_points: number
   status: PublicResultStatus
   team_name: string | null
@@ -41,7 +42,7 @@ const UNCHANGED_BEFORE_BACKOFF = 10
 const PAGE_SIZE = 500
 
 const RESULTS_SELECT_COLS =
-  'season_id, season_name, player_id, athlete_code, name, photo_thumb_url, sport, playing_role, base_points, status, team_name, team_color, sale_price, sold_at'
+  'season_id, season_name, player_id, athlete_code, name, photo_thumb_url, sport, playing_role, playing_role_2, base_points, status, team_name, team_color, sale_price, sold_at'
 
 let snapshot: PublicResultsSnapshot = {
   seasonId: null,
@@ -127,6 +128,10 @@ function normalizeResultRow(raw: Record<string, unknown>): PublicResultRow {
         : null,
     sport: String(raw.sport || ''),
     playing_role: String(raw.playing_role || ''),
+    playing_role_2:
+      typeof raw.playing_role_2 === 'string' && raw.playing_role_2.trim()
+        ? raw.playing_role_2.trim()
+        : null,
     base_points: toFiniteNumber(raw.base_points, 0),
     status,
     team_name:

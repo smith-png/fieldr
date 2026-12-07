@@ -57,6 +57,7 @@ import {
   refreshRegistrationStatus,
   useRegistrationStatus
 } from '../../lib/registrationStatusStore'
+import { formatPlayingRoles, normalizeSecondaryRole } from '../../lib/utils'
 import type {
   AcademicYear,
   RegistrationSportEntry
@@ -66,6 +67,7 @@ interface SportRowDraft {
   key: string
   sport: string
   playing_role: string
+  playing_role_2: string
 }
 
 function formatDateTimeReadable(iso?: string | null): string | null {
@@ -175,7 +177,8 @@ export const RegisterPage: React.FC = () => {
         {
           key: `row-${rowCounterRef.current}`,
           sport: firstSport.name,
-          playing_role: firstSport.roles[0] || ''
+          playing_role: firstSport.roles[0] || '',
+          playing_role_2: ''
         }
       ]
     })
@@ -219,7 +222,8 @@ export const RegisterPage: React.FC = () => {
       {
         key: `row-${rowCounterRef.current}`,
         sport: nextSport.name,
-        playing_role: nextSport.roles[0] || ''
+        playing_role: nextSport.roles[0] || '',
+        playing_role_2: ''
       }
     ])
   }
@@ -233,7 +237,7 @@ export const RegisterPage: React.FC = () => {
     setSportRows((prev) =>
       prev.map((row) =>
         row.key === rowKey
-          ? { ...row, sport: nextSportName, playing_role: roles[0] || '' }
+          ? { ...row, sport: nextSportName, playing_role: roles[0] || '', playing_role_2: '' }
           : row
       )
     )
@@ -241,7 +245,25 @@ export const RegisterPage: React.FC = () => {
 
   const handleChangeRole = (rowKey: string, nextRole: string) => {
     setSportRows((prev) =>
-      prev.map((row) => (row.key === rowKey ? { ...row, playing_role: nextRole } : row))
+      prev.map((row) =>
+        row.key === rowKey
+          ? {
+              ...row,
+              playing_role: nextRole,
+              playing_role_2:
+                row.playing_role_2 &&
+                row.playing_role_2.toLowerCase() === nextRole.toLowerCase()
+                  ? ''
+                  : row.playing_role_2
+            }
+          : row
+      )
+    )
+  }
+
+  const handleChangeRole2 = (rowKey: string, nextRole2: string) => {
+    setSportRows((prev) =>
+      prev.map((row) => (row.key === rowKey ? { ...row, playing_role_2: nextRole2 } : row))
     )
   }
 
@@ -307,6 +329,7 @@ export const RegisterPage: React.FC = () => {
     for (const row of sportRows) {
       const sp = row.sport.trim()
       const rl = row.playing_role.trim()
+      const rawRl2 = row.playing_role_2.trim()
       if (!sp || !rl) {
         setFormError('Please choose both a sport and a playing role for each entry.')
         return
@@ -316,8 +339,27 @@ export const RegisterPage: React.FC = () => {
         setFormError('Duplicate sport entries are not allowed.')
         return
       }
+      if (rawRl2) {
+        if (rawRl2.toLowerCase() === rl.toLowerCase()) {
+          setFormError('Second playing role must be different from the primary role.')
+          return
+        }
+        const configuredRoles = getRolesForSportName(sp)
+        if (
+          configuredRoles.length > 0 &&
+          !configuredRoles.some((r) => r.toLowerCase() === rawRl2.toLowerCase())
+        ) {
+          setFormError(`"${rawRl2}" is not a valid role for ${sp}.`)
+          return
+        }
+      }
       seenSports.add(key)
-      validEntries.push({ sport: sp, playing_role: rl })
+      const cleanRl2 = normalizeSecondaryRole(rl, rawRl2)
+      const entry: RegistrationSportEntry = { sport: sp, playing_role: rl }
+      if (cleanRl2) {
+        entry.playing_role_2 = cleanRl2
+      }
+      validEntries.push(entry)
     }
 
     if (validEntries.length === 0) {
@@ -456,14 +498,21 @@ export const RegisterPage: React.FC = () => {
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
-                {submittedSummary.sportEntries.map((entry) => (
-                  <span
-                    key={entry.sport}
-                    className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 border border-border text-xs font-mono text-text"
-                  >
-                    {entry.sport} · {entry.playing_role}
-                  </span>
-                ))}
+                {submittedSummary.sportEntries.map((entry) => {
+                  const summaryLabel = `${entry.sport} · ${formatPlayingRoles(
+                    entry.playing_role,
+                    entry.playing_role_2
+                  )}`
+                  return (
+                    <span
+                      key={entry.sport}
+                      title={summaryLabel}
+                      className="inline-flex items-center max-w-full px-3 py-1 rounded-full bg-surface-2 border border-border text-xs font-mono text-text"
+                    >
+                      <span className="truncate">{summaryLabel}</span>
+                    </span>
+                  )
+                })}
               </div>
             </div>
 
@@ -699,7 +748,7 @@ export const RegisterPage: React.FC = () => {
                     return (
                       <div
                         key={row.key}
-                        className={`${PUBLIC_WELL} p-4 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end`}
+                        className={`${PUBLIC_WELL} p-4 grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-3 items-end`}
                       >
                         <div>
                           <label
@@ -746,6 +795,34 @@ export const RegisterPage: React.FC = () => {
                                 </option>
                               ))
                             )}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`reg-role2-${idx}`}
+                            className="block text-xs font-medium text-muted mb-1.5"
+                          >
+                            Second role (optional)
+                          </label>
+                          <select
+                            id={`reg-role2-${idx}`}
+                            value={row.playing_role_2}
+                            onChange={(e) => handleChangeRole2(row.key, e.target.value)}
+                            disabled={isBusy || roles.length <= 1}
+                            className={PUBLIC_INPUT}
+                          >
+                            <option value="">None</option>
+                            {roles
+                              .filter(
+                                (roleName) =>
+                                  roleName.toLowerCase() !== row.playing_role.toLowerCase()
+                              )
+                              .map((roleName) => (
+                                <option key={roleName} value={roleName}>
+                                  {roleName}
+                                </option>
+                              ))}
                           </select>
                         </div>
 

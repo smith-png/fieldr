@@ -121,3 +121,51 @@ export function parseNonNegativeNumber(raw: string | number | null | undefined, 
   const n = Number(text)
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
+
+/**
+ * Normalizes an optional secondary playing role: trims whitespace, returns null
+ * if blank or identical (case-insensitive) to the primary role.
+ */
+export function normalizeSecondaryRole(
+  primary: string | null | undefined,
+  secondary: string | null | undefined
+): string | null {
+  const secondClean = typeof secondary === 'string' ? secondary.trim() : ''
+  if (!secondClean) return null
+  const primaryClean = typeof primary === 'string' ? primary.trim() : ''
+  if (primaryClean && primaryClean.toLowerCase() === secondClean.toLowerCase()) {
+    return null
+  }
+  return secondClean
+}
+
+/**
+ * Pure helper to format one or two playing roles as "Primary" or "Primary · Second".
+ */
+export function formatPlayingRoles(
+  primary: string | null | undefined,
+  secondary?: string | null
+): string {
+  const first = typeof primary === 'string' ? primary.trim() : ''
+  const second = normalizeSecondaryRole(first, secondary)
+  if (first && second) return `${first} · ${second}`
+  return first || second || ''
+}
+
+/**
+ * Escapes PostgreSQL LIKE/ILIKE wildcard characters (%, _, \) so an ilike filter
+ * matches the literal text case-insensitively.
+ */
+export function escapePostgresLikeLiteral(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
+}
+
+/**
+ * Wraps a value in double quotes for PostgREST logic-tree filters (.or(...)),
+ * escaping internal backslashes and double quotes so commas, parentheses, and
+ * quotes cannot break filter parsing.
+ */
+export function quotePostgrestFilterValue(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+

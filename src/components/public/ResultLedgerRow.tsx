@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { formatAthleteCode } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
 import type { PublicResultRow } from '../../lib/resultsPoller'
-import { formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
+import { formatPlayingRoles, formatPoints, getInitials, getValidTeamColor } from '../../lib/utils'
 import { StatusChip } from '../ui/StatusChip'
 
 function formatTimeAgo(iso: string | null, nowMs: number): string {
@@ -142,8 +142,9 @@ export const ResultLedgerRow: React.FC<ResultLedgerRowProps> = ({ row, showSport
   const profilePath = `/players/${code}`
   const isSold = row.status === 'sold'
 
+  const roleText = formatPlayingRoles(row.playing_role, row.playing_role_2)
   const metaParts: string[] = []
-  if (row.playing_role) metaParts.push(row.playing_role)
+  if (roleText) metaParts.push(roleText)
   if (showSport && row.sport) metaParts.push(row.sport)
   const metaLine = metaParts.join(' · ')
 
@@ -169,7 +170,7 @@ export const ResultLedgerRow: React.FC<ResultLedgerRowProps> = ({ row, showSport
             </div>
 
             {metaLine && (
-              <div className="text-xs sm:text-sm text-muted leading-snug truncate">
+              <div title={metaLine} className="text-xs sm:text-sm text-muted leading-snug truncate">
                 {metaLine}
               </div>
             )}

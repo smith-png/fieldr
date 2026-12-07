@@ -63,6 +63,7 @@ interface SeasonBackupPlayerRow {
   athlete_id: string
   sport: string
   playing_role: string
+  playing_role_2: string | null
   academic_year: string
   base_points: number
   status: string
@@ -399,7 +400,7 @@ export async function exportSeasonBackup(
       const res = await client
         .from('players')
         .select(
-          'id, season_id, athlete_id, sport, playing_role, base_points, academic_year, status, team_id, purchase_price, created_at'
+          'id, season_id, athlete_id, sport, playing_role, playing_role_2, base_points, academic_year, status, team_id, purchase_price, created_at'
         )
         .eq('season_id', season.id)
         .order('id', { ascending: true })
@@ -418,6 +419,7 @@ export async function exportSeasonBackup(
     athlete_id: String(row.athlete_id),
     sport: String(row.sport),
     playing_role: String(row.playing_role || ''),
+    playing_role_2: toNullableString(row.playing_role_2)?.trim() || null,
     academic_year: String(row.academic_year || '1st'),
     base_points: toFiniteNumber(row.base_points, 0),
     status: String(row.status || 'available'),
@@ -825,6 +827,7 @@ function validateSeasonBackup(raw: unknown): ValidatedSeasonBackup {
       athlete_id,
       sport,
       playing_role: typeof item.playing_role === 'string' ? item.playing_role : '',
+      playing_role_2: toNullableString(item.playing_role_2)?.trim() || null,
       academic_year:
         typeof item.academic_year === 'string' && item.academic_year.trim()
           ? item.academic_year.trim()

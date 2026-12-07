@@ -4,6 +4,7 @@ import { ArrowRight, User, X } from '@phosphor-icons/react'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import type { PublicPlayer, PublicTeam } from '../../types'
 import { formatAthleteCode } from '../../lib/data/client'
+import { formatPlayingRoles } from '../../lib/utils'
 import { PhotoPlaceholder } from './PhotoPlaceholder'
 
 export interface RosterScoutModalProps {
@@ -56,6 +57,7 @@ export const RosterScoutModal: React.FC<RosterScoutModalProps> = ({
   const primaryPhotoSrc = player.photo_url || player.photo_thumb_url
   const backdropPhotoSrc = player.photo_thumb_url || player.photo_url
   const displayName = formatAthleteName(player.name)
+  const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
 
   const profileParams = new URLSearchParams()
   if (originSport) {
@@ -163,8 +165,11 @@ export const RosterScoutModal: React.FC<RosterScoutModalProps> = ({
             <h2 className="font-syne font-extrabold text-text tracking-tight text-balance break-words leading-[1.08] text-[clamp(1.625rem,4.5vw,2.25rem)]">
               {displayName}
             </h2>
-            <div className="font-syne font-bold text-lg lg:text-xl text-text mt-2">
-              {player.playing_role}
+            <div
+              title={roleText}
+              className="font-syne font-bold text-lg lg:text-xl text-text mt-2 truncate"
+            >
+              {roleText}
             </div>
             {player.base_points !== undefined && player.base_points !== null && (
               <div className="font-mono text-xs text-points font-semibold tabular-nums mt-1">

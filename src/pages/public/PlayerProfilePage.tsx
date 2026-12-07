@@ -33,6 +33,7 @@ import {
   shouldRevalidateQuery
 } from '../../lib/queryCache'
 import { SPORTS } from '../../lib/sports'
+import { formatPlayingRoles } from '../../lib/utils'
 import type { Athlete, AthleteCareerEntry } from '../../types'
 
 function getProfileCacheKey(code?: string): string {
@@ -280,12 +281,20 @@ export const PlayerProfilePage: React.FC = () => {
                   <span>
                     {career.length} {career.length === 1 ? 'season' : 'seasons'}
                   </span>
-                  {career.length > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-text font-medium">{career[0].playing_role}</span>
-                    </>
-                  )}
+                  {career.length > 0 && (() => {
+                    const headerRole = formatPlayingRoles(
+                      career[0].playing_role,
+                      career[0].playing_role_2
+                    )
+                    return headerRole ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span title={headerRole} className="text-text font-medium truncate max-w-full">
+                          {headerRole}
+                        </span>
+                      </>
+                    ) : null
+                  })()}
                 </div>
               </div>
             </section>
@@ -348,9 +357,17 @@ export const PlayerProfilePage: React.FC = () => {
                             )}
                           </div>
 
-                          <div className="text-sm font-medium text-text mt-1">
-                            {entry.playing_role}
-                          </div>
+                          {(() => {
+                            const entryRole = formatPlayingRoles(
+                              entry.playing_role,
+                              entry.playing_role_2
+                            )
+                            return (
+                              <div title={entryRole} className="text-sm font-medium text-text mt-1 truncate">
+                                {entryRole}
+                              </div>
+                            )
+                          })()}
 
                           <div className={`${PUBLIC_META_ROW} mt-1.5`}>
                             <span className="text-text">{entry.sport}</span>

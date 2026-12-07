@@ -102,6 +102,7 @@ export interface Player {
   name: string
   sport: string
   playing_role: string
+  playing_role_2?: string | null
   academic_year: AcademicYear
   year_batch?: string
   roll_no?: string
@@ -126,6 +127,7 @@ export interface PublicPlayer {
   academic_year: AcademicYear
   sport: string
   playing_role: string
+  playing_role_2?: string | null
   season_id: string
   status?: PlayerStatus
   team_id?: string | null
@@ -140,6 +142,7 @@ export interface AthleteCareerEntry {
   is_season_active: boolean
   sport: string
   playing_role: string
+  playing_role_2?: string | null
   academic_year: AcademicYear
   status: PlayerStatus
   team_id?: string | null
@@ -295,6 +298,7 @@ type RegistrationStatus = 'pending' | 'approved' | 'rejected'
 export interface RegistrationSportEntry {
   sport: string
   playing_role: string
+  playing_role_2?: string | null
 }
 
 export interface PublicRegistrationSport {

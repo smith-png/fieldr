@@ -527,7 +527,7 @@ export const ResultsPage: React.FC = () => {
     })
     const maxSportAvg = Math.max(1, ...avgBySport.map((s) => s.avgPrice))
 
-    // Average price by role
+    // Average price by role (primary role only so a multi-role sale is never counted twice)
     const roleMap = new Map<string, { total: number; count: number }>()
     for (const row of soldRows) {
       const role = row.playing_role.trim()
@@ -603,6 +603,7 @@ export const ResultsPage: React.FC = () => {
         topBuys: auctionStats.mostExpensive.slice(0, 3).map((row) => ({
           name: row.name,
           role: row.playing_role,
+          role2: row.playing_role_2,
           sport: row.sport,
           teamName: row.team_name,
           teamColor: row.team_color,

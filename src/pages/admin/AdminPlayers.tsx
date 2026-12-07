@@ -40,7 +40,11 @@ import {
   updatePlayer
 } from '../../lib/data'
 import { useToast } from '../../lib/ToastContext'
-import { parseNonNegativeNumber } from '../../lib/utils'
+import {
+  formatPlayingRoles,
+  normalizeSecondaryRole,
+  parseNonNegativeNumber
+} from '../../lib/utils'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getAcademicYearLabel } from '../../lib/academicYears'
@@ -162,9 +166,10 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
   const assignInFlightRef = useRef<boolean>(false)
   const deleteInFlightRef = useRef<boolean>(false)
 
-  // Register Player Form Fields (Editable: Sport, Role, Starting Points only)
+  // Register Player Form Fields (Editable: Sport, Role, Second Role, Starting Points)
   const [sport, setSport] = useState('')
   const [playingRole, setPlayingRole] = useState('')
+  const [playingRole2, setPlayingRole2] = useState('')
   const [basePoints, setBasePoints] = useState('100')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -398,6 +403,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
     const initialRoles = await getRolesForSport(initialSport)
     setAvailableRoles(initialRoles)
     setPlayingRole(initialRoles[0] || '')
+    setPlayingRole2('')
     setBasePoints('100')
     setIsDrawerOpen(true)
     await refreshSeasonPlayers()
@@ -411,6 +417,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
     const roles = await getRolesForSport(p.sport)
     setAvailableRoles(roles)
     setPlayingRole(p.playing_role)
+    setPlayingRole2(p.playing_role_2 || '')
     setBasePoints(String(p.base_points ?? 100))
     setIsDrawerOpen(true)
     await refreshSeasonPlayers()
@@ -418,10 +425,20 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
 
   const handleSportChange = async (newSport: string) => {
     setSport(newSport)
+    setPlayingRole2('')
     const roles = await getRolesForSport(newSport)
     setAvailableRoles(roles)
     if (roles.length > 0) {
       setPlayingRole(roles[0])
+    } else {
+      setPlayingRole('')
+    }
+  }
+
+  const handlePrimaryRoleChange = (nextRole: string) => {
+    setPlayingRole(nextRole)
+    if (playingRole2 && playingRole2.toLowerCase() === nextRole.toLowerCase()) {
+      setPlayingRole2('')
     }
   }
 
@@ -448,10 +465,12 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
 
     try {
       setIsSubmitting(true)
+      const cleanRole2 = normalizeSecondaryRole(playingRole, playingRole2)
       if (editingPlayer) {
         await updatePlayer(editingPlayer.id, {
           sport,
           playing_role: playingRole,
+          playing_role_2: cleanRole2,
           base_points: parseNonNegativeNumber(basePoints, 100)
         })
         showToast('Player entry updated', 'success')
@@ -461,6 +480,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
           season_id: activeSeason.id,
           sport,
           playing_role: playingRole,
+          playing_role_2: cleanRole2,
           base_points: parseNonNegativeNumber(basePoints, 100),
           academic_year: (selectedAthlete.academic_year || '1st') as AcademicYear,
           name: selectedAthlete.name,
@@ -590,6 +610,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
         'Name',
         'Sport',
         'Playing Role',
+        'Secondary Role',
         'Academic Year',
         'Status',
         'Team ID',
@@ -602,6 +623,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
         sanitizeCsvValue(p.name),
         sanitizeCsvValue(p.sport),
         sanitizeCsvValue(p.playing_role),
+        sanitizeCsvValue(p.playing_role_2 || ''),
         sanitizeCsvValue(p.academic_year),
         sanitizeCsvValue(p.status),
         sanitizeCsvValue(p.team_id || ''),
@@ -840,9 +862,20 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
 
                       <td className="py-3.5 px-4 text-text whitespace-nowrap">{player.sport}</td>
 
-                      <td className="py-3.5 px-4 text-muted whitespace-nowrap">
-                        {player.playing_role}
-                      </td>
+                      {(() => {
+                        const roleText = formatPlayingRoles(
+                          player.playing_role,
+                          player.playing_role_2
+                        )
+                        return (
+                          <td
+                            title={roleText}
+                            className="py-3.5 px-4 text-muted whitespace-nowrap max-w-[220px] truncate"
+                          >
+                            {roleText}
+                          </td>
+                        )
+                      })()}
 
                       <td className="py-3.5 px-4 font-mono text-xs text-muted whitespace-nowrap">
                         {player.academic_year || '1st'}
@@ -1150,7 +1183,7 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                   </div>
                 </div>
 
-                {/* Editable Fields: Sport, Role, Starting Points */}
+                {/* Editable Fields: Sport, Starting Points, Role, Second Role */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
                     <label className={ADMIN_LABEL}>Sport</label>
@@ -1169,11 +1202,27 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className={ADMIN_LABEL}>Starting Points</label>
+                      <span className="text-xs font-mono text-muted">PTS</span>
+                    </div>
+                    <input
+                      type="number"
+                      disabled={!isProfileSelected}
+                      value={basePoints}
+                      onChange={(e) => setBasePoints(e.target.value)}
+                      className={`${ADMIN_INPUT} font-mono tabular-nums`}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
                     <label className={ADMIN_LABEL}>Role</label>
                     <select
                       disabled={!isProfileSelected}
                       value={playingRole}
-                      onChange={(e) => setPlayingRole(e.target.value)}
+                      onChange={(e) => handlePrimaryRoleChange(e.target.value)}
                       className={`${ADMIN_SELECT} w-full`}
                     >
                       {availableRoles.map((role) => (
@@ -1183,20 +1232,25 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                       ))}
                     </select>
                   </div>
-                </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className={ADMIN_LABEL}>Starting Points</label>
-                    <span className="text-xs font-mono text-muted">PTS</span>
+                  <div className="space-y-1.5">
+                    <label className={ADMIN_LABEL}>Second role (optional)</label>
+                    <select
+                      disabled={!isProfileSelected || availableRoles.length <= 1}
+                      value={playingRole2}
+                      onChange={(e) => setPlayingRole2(e.target.value)}
+                      className={`${ADMIN_SELECT} w-full`}
+                    >
+                      <option value="">None</option>
+                      {availableRoles
+                        .filter((role) => role.toLowerCase() !== playingRole.toLowerCase())
+                        .map((role) => (
+                          <option key={role} value={role}>
+                            {role}
+                          </option>
+                        ))}
+                    </select>
                   </div>
-                  <input
-                    type="number"
-                    disabled={!isProfileSelected}
-                    value={basePoints}
-                    onChange={(e) => setBasePoints(e.target.value)}
-                    className={`${ADMIN_INPUT} font-mono tabular-nums`}
-                  />
                 </div>
 
                 <div className="pt-4 border-t border-border flex justify-end gap-2.5">
@@ -1318,9 +1372,17 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
               <div className="font-syne font-bold text-text text-base">
                 {assignmentPlayer.name}
               </div>
-              <div className="text-muted mt-0.5">
-                {assignmentPlayer.sport} · {assignmentPlayer.playing_role}
-              </div>
+              {(() => {
+                const roleSummary = `${assignmentPlayer.sport} · ${formatPlayingRoles(
+                  assignmentPlayer.playing_role,
+                  assignmentPlayer.playing_role_2
+                )}`
+                return (
+                  <div title={roleSummary} className="text-muted mt-0.5 truncate">
+                    {roleSummary}
+                  </div>
+                )
+              })()}
             </div>
 
             {assignmentPlayer.status === 'sold' ? (

@@ -56,7 +56,7 @@ import {
 } from '../../hooks/useAutoSlideshow'
 import { useProjectorTheme } from '../../lib/theme'
 import { ConnectionDot } from '../../components/layout/ConnectionDot'
-import { getInitials } from '../../lib/utils'
+import { formatPlayingRoles, getInitials } from '../../lib/utils'
 import type {
   AuctionSettings,
   Player,
@@ -603,12 +603,17 @@ const PlayerSpotlightSceneContent: React.FC<{
           </FitText>
 
           {/* Large Role Label directly under player name */}
-          <div
-            className="font-syne font-medium text-2xl sm:text-4xl md:text-5xl text-text tracking-tight leading-snug break-words mt-3 sm:mt-4"
-            style={{ textWrap: 'balance' }}
-          >
-            {player.playing_role}
-          </div>
+          {(() => {
+            const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
+            return (
+              <div
+                title={roleText}
+                className="font-syne font-medium text-2xl sm:text-4xl md:text-5xl text-text tracking-tight leading-snug truncate max-w-full mt-3 sm:mt-4"
+              >
+                {roleText}
+              </div>
+            )
+          })()}
         </div>
 
         {/* Key Figures Wells */}
@@ -872,11 +877,17 @@ const TeamsAndPursesSceneContent: React.FC<{
                   >
                     {player.name}
                   </FitText>
-                  <span
-                    className={`inline-flex items-center max-w-full rounded-full bg-surface-2 text-muted font-medium break-words leading-snug ${rolePillClass}`}
-                  >
-                    {player.playing_role}
-                  </span>
+                  {(() => {
+                    const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
+                    return (
+                      <span
+                        title={roleText}
+                        className={`inline-flex items-center max-w-full rounded-full bg-surface-2 text-muted font-medium leading-snug ${rolePillClass}`}
+                      >
+                        <span className="truncate">{roleText}</span>
+                      </span>
+                    )
+                  })()}
                   <div className={`font-mono text-points tabular-nums font-semibold w-full ${priceSize}`}>
                     {player.purchase_price
                       ? `${player.purchase_price.toLocaleString()} PTS`
@@ -2204,9 +2215,20 @@ export const ProjectorPage: React.FC = () => {
 
                     <div className="flex flex-col gap-5 min-w-0">
                       <div className="min-w-0">
-                        <span className="inline-flex items-center px-3.5 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-semibold text-accent-bright mb-2.5 break-words">
-                          {stagePlayer.playing_role}
-                        </span>
+                        {(() => {
+                          const roleText = formatPlayingRoles(
+                            stagePlayer.playing_role,
+                            stagePlayer.playing_role_2
+                          )
+                          return (
+                            <span
+                              title={roleText}
+                              className="inline-flex items-center max-w-full px-3.5 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-semibold text-accent-bright mb-2.5"
+                            >
+                              <span className="truncate">{roleText}</span>
+                            </span>
+                          )
+                        })()}
                         <FitText
                           as="h2"
                           maxLines={2}
@@ -2400,6 +2422,7 @@ export const ProjectorPage: React.FC = () => {
                   playerCode={formatAthleteCode(soldPlayer?.player_code || soldPlayer?.athlete_code)}
                   sport={soldPlayer?.sport || 'Cricket'}
                   playingRole={soldPlayer?.playing_role || 'Player'}
+                  playingRole2={soldPlayer?.playing_role_2}
                   academicYearLabel={
                     soldPlayer?.academic_year
                       ? getAcademicYearLabel(soldPlayer.academic_year)
@@ -2465,9 +2488,20 @@ export const ProjectorPage: React.FC = () => {
                             <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-text">
                               {soldPlayer.sport}
                             </span>
-                            <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted break-words">
-                              {soldPlayer.playing_role}
-                            </span>
+                            {(() => {
+                              const roleText = formatPlayingRoles(
+                                soldPlayer.playing_role,
+                                soldPlayer.playing_role_2
+                              )
+                              return (
+                                <span
+                                  title={roleText}
+                                  className="inline-flex items-center max-w-full px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted"
+                                >
+                                  <span className="truncate">{roleText}</span>
+                                </span>
+                              )
+                            })()}
                             <span className="px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
                               {getAcademicYearLabel(soldPlayer.academic_year || '1st')}
                             </span>
@@ -2582,9 +2616,20 @@ export const ProjectorPage: React.FC = () => {
                       <span className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
                         {stagePlayer.sport}
                       </span>
-                      <span className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted">
-                        {stagePlayer.playing_role}
-                      </span>
+                      {(() => {
+                        const roleText = formatPlayingRoles(
+                          stagePlayer.playing_role,
+                          stagePlayer.playing_role_2
+                        )
+                        return (
+                          <span
+                            title={roleText}
+                            className="inline-flex items-center max-w-full px-3.5 py-1.5 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted"
+                          >
+                            <span className="truncate">{roleText}</span>
+                          </span>
+                        )
+                      })()}
                     </div>
 
                     <FitText

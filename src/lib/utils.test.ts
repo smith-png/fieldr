@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   MAX_PDF_BYTES,
+  escapePostgresLikeLiteral,
   formatDocumentDate,
+  formatPlayingRoles,
   formatPoints,
   getInitials,
   getValidTeamColor,
   isRecord,
   matchesSport,
+  normalizeSecondaryRole,
   parseNonNegativeNumber,
+  quotePostgrestFilterValue,
   toFiniteNumber,
   toNullableFiniteNumber,
   validatePdfFile
@@ -195,3 +199,46 @@ describe('parseNonNegativeNumber', () => {
     expect(parseNonNegativeNumber('2.5', 100)).toBe(2.5)
   })
 })
+
+describe('normalizeSecondaryRole', () => {
+  it('returns trimmed secondary role when distinct from primary', () => {
+    expect(normalizeSecondaryRole('Batter', ' Wicketkeeper ')).toBe('Wicketkeeper')
+    expect(normalizeSecondaryRole(undefined, 'Keeper')).toBe('Keeper')
+  })
+  it('returns null when empty, whitespace, null, undefined, or same as primary (case-insensitive)', () => {
+    expect(normalizeSecondaryRole('Batter', '')).toBeNull()
+    expect(normalizeSecondaryRole('Batter', '   ')).toBeNull()
+    expect(normalizeSecondaryRole('Batter', null)).toBeNull()
+    expect(normalizeSecondaryRole('Batter', undefined)).toBeNull()
+    expect(normalizeSecondaryRole('Batter', 'batter')).toBeNull()
+    expect(normalizeSecondaryRole('  All-Rounder ', 'ALL-ROUNDER')).toBeNull()
+  })
+})
+
+describe('formatPlayingRoles', () => {
+  it('returns primary role when secondary is empty, null, undefined, or duplicate', () => {
+    expect(formatPlayingRoles('Batter')).toBe('Batter')
+    expect(formatPlayingRoles('Batter', null)).toBe('Batter')
+    expect(formatPlayingRoles('Batter', '')).toBe('Batter')
+    expect(formatPlayingRoles('Batter', 'batter')).toBe('Batter')
+  })
+  it('joins distinct primary and secondary roles with a middle dot', () => {
+    expect(formatPlayingRoles('Batter', 'Wicketkeeper')).toBe('Batter · Wicketkeeper')
+    expect(formatPlayingRoles(' Midfielder ', ' Forward ')).toBe('Midfielder · Forward')
+  })
+  it('handles missing primary gracefully', () => {
+    expect(formatPlayingRoles('', 'Bowler')).toBe('Bowler')
+    expect(formatPlayingRoles(null, null)).toBe('')
+  })
+})
+
+describe('escapePostgresLikeLiteral & quotePostgrestFilterValue', () => {
+  it('escapes SQL LIKE wildcards and backslashes', () => {
+    expect(escapePostgresLikeLiteral('100%_a\\b')).toBe('100\\%\\_a\\\\b')
+  })
+  it('wraps PostgREST filter values in double quotes and escapes quotes/backslashes', () => {
+    expect(quotePostgrestFilterValue('All-Rounder, Sub')).toBe('"All-Rounder, Sub"')
+    expect(quotePostgrestFilterValue('A"B\\C')).toBe('"A\\"B\\\\C"')
+  })
+})
+

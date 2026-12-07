@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { User } from '@phosphor-icons/react'
+import { formatPlayingRoles } from '../../lib/utils'
 import { FitText } from '../ui/FitText'
 
 const BASELINE_DURATION_SECONDS = 5.6
@@ -59,6 +60,7 @@ export interface SecuredSequenceProps {
   playerCode: string
   sport: string
   playingRole: string
+  playingRole2?: string | null
   academicYearLabel?: string
   photoUrl?: string
   teamName?: string | null
@@ -76,6 +78,7 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
   playerCode,
   sport,
   playingRole,
+  playingRole2,
   academicYearLabel,
   photoUrl,
   teamName,
@@ -261,9 +264,17 @@ export const SecuredSequence: React.FC<SecuredSequenceProps> = ({
                 <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-text">
                   {sport}
                 </span>
-                <span className="inline-flex items-center px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted break-words">
-                  {playingRole}
-                </span>
+                {(() => {
+                  const roleText = formatPlayingRoles(playingRole, playingRole2)
+                  return (
+                    <span
+                      title={roleText}
+                      className="inline-flex items-center max-w-full px-3 py-1 rounded-full bg-surface-2 text-xs sm:text-sm font-medium text-muted"
+                    >
+                      <span className="truncate">{roleText}</span>
+                    </span>
+                  )
+                })()}
               </div>
               <FitText
                 as="h2"

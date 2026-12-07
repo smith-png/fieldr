@@ -8,6 +8,11 @@ import type {
 import { AppError } from '../errors'
 import { PUBLIC_PLAYER_SELECT_COLUMNS, PUBLIC_SQUAD_SELECT_COLUMNS } from '../constants'
 import {
+  escapePostgresLikeLiteral,
+  normalizeSecondaryRole,
+  quotePostgrestFilterValue
+} from '../utils'
+import {
   supabase,
   formatAthleteCode,
   parseAthleteCode,
@@ -44,6 +49,14 @@ function mapJoinedPlayer(row: Record<string, unknown>, pubRow?: PublicPlayer, at
       ? formatAthleteCode(rawCode)
       : String(pubRow?.player_code || row.player_code || '0001')
 
+  const primaryRole = String(pubRow?.playing_role || row.playing_role || 'Player')
+  const rawSecondRole =
+    pubRow?.playing_role_2 !== undefined
+      ? pubRow.playing_role_2
+      : typeof row.playing_role_2 === 'string'
+      ? row.playing_role_2
+      : null
+
   return {
     id: String(row.id || pubRow?.id || ''),
     season_id: String(row.season_id || pubRow?.season_id || ''),
@@ -52,7 +65,8 @@ function mapJoinedPlayer(row: Record<string, unknown>, pubRow?: PublicPlayer, at
     player_code: pubRow?.player_code ? formatAthleteCode(pubRow.player_code) : formattedCode,
     name: String(ath?.name || pubRow?.name || row.name || 'Unnamed Athlete'),
     sport: String(pubRow?.sport || row.sport || 'Cricket'),
-    playing_role: String(pubRow?.playing_role || row.playing_role || 'Player'),
+    playing_role: primaryRole,
+    playing_role_2: normalizeSecondaryRole(primaryRole, rawSecondRole),
     academic_year: ((pubRow?.academic_year || row.academic_year || ath?.academic_year || '1st') as Player['academic_year']),
     roll_no: ath?.roll_no ?? (row.roll_no ? String(row.roll_no) : undefined),
     photo_url: ath?.photo_url || pubRow?.photo_url || (row.photo_url ? String(row.photo_url) : undefined),
@@ -85,6 +99,7 @@ interface PublicSquadRow {
   photo_url?: string
   academic_year: string
   playing_role: string
+  playing_role_2?: string | null
   purchase_price?: number | null
   team_id: string
   team_name: string
@@ -128,7 +143,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
         supabase
           .from('players')
           .select(
-            'id, season_id, athlete_id, sport, playing_role, base_points, academic_year, status, team_id, purchase_price, created_at'
+            'id, season_id, athlete_id, sport, playing_role, playing_role_2, base_points, academic_year, status, team_id, purchase_price, created_at'
           )
           .eq('season_id', seasonId)
       ])
@@ -203,6 +218,10 @@ const supabasePlayersService: PlayersServiceWithRefund = {
             name: pub.name || 'Unnamed Athlete',
             sport: pub.sport || 'Cricket',
             playing_role: pub.playing_role || 'Player',
+            playing_role_2: normalizeSecondaryRole(
+              pub.playing_role || 'Player',
+              pub.playing_role_2 ?? squad?.playing_role_2
+            ),
             academic_year: (pub.academic_year || '1st') as PublicPlayer['academic_year'],
             status: squad ? ('sold' as const) : ('available' as const),
             team_id: squad ? squad.team_id : null,
@@ -237,7 +256,8 @@ const supabasePlayersService: PlayersServiceWithRefund = {
     }
 
     if (role && role !== 'all') {
-      query = query.ilike('playing_role', role)
+      const escapedRole = quotePostgrestFilterValue(escapePostgresLikeLiteral(role.trim()))
+      query = query.or(`playing_role.ilike.${escapedRole},playing_role_2.ilike.${escapedRole}`)
     }
 
     if (status && status !== 'all') {
@@ -308,7 +328,8 @@ const supabasePlayersService: PlayersServiceWithRefund = {
     }
 
     if (playingRole && playingRole.toLowerCase() !== 'all') {
-      query = query.eq('playing_role', playingRole)
+      const quotedRole = quotePostgrestFilterValue(playingRole.trim())
+      query = query.or(`playing_role.eq.${quotedRole},playing_role_2.eq.${quotedRole}`)
     }
 
     const searchFilter = buildPublicPlayerSearchFilter(search)
@@ -353,6 +374,10 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       const squad = squadMap.get(pub.id)
       return {
         ...pub,
+        playing_role_2: normalizeSecondaryRole(
+          pub.playing_role,
+          pub.playing_role_2 ?? squad?.playing_role_2
+        ),
         status: squad ? ('sold' as const) : ('available' as const),
         team_id: squad ? squad.team_id : null,
         purchase_price: squad?.purchase_price ?? null
@@ -392,7 +417,12 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       throw new AppError('This athlete is already registered for this sport in this season.')
     }
 
-    // Save inserts ONLY into players: athlete_id, season_id, sport, playing_role, base_points, academic_year
+    // Save inserts ONLY into players: athlete_id, season_id, sport, playing_role, playing_role_2, base_points, academic_year
+    const trimmedPrimaryRole = playerData.playing_role.trim()
+    const normalizedSecondRole = normalizeSecondaryRole(
+      trimmedPrimaryRole,
+      playerData.playing_role_2
+    )
     markLocalMutation(['players', 'athletes', 'auction'])
     const { data, error } = await supabase
       .from('players')
@@ -401,7 +431,8 @@ const supabasePlayersService: PlayersServiceWithRefund = {
           athlete_id: playerData.athlete_id,
           season_id: playerData.season_id,
           sport: playerData.sport,
-          playing_role: playerData.playing_role,
+          playing_role: trimmedPrimaryRole,
+          playing_role_2: normalizedSecondRole,
           base_points: playerData.base_points,
           academic_year: playerData.academic_year
         }
@@ -484,14 +515,18 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       return { registered: [], skipped }
     }
 
-    const rowsToInsert = validEntries.map((entry) => ({
-      athlete_id: entry.athlete_id,
-      season_id: seasonId,
-      sport,
-      playing_role: entry.playing_role.trim(),
-      base_points: basePoints,
-      academic_year: entry.academic_year || '1st'
-    }))
+    const rowsToInsert = validEntries.map((entry) => {
+      const primaryRole = entry.playing_role.trim()
+      return {
+        athlete_id: entry.athlete_id,
+        season_id: seasonId,
+        sport,
+        playing_role: primaryRole,
+        playing_role_2: normalizeSecondaryRole(primaryRole, entry.playing_role_2),
+        base_points: basePoints,
+        academic_year: entry.academic_year || '1st'
+      }
+    })
 
     // Execute one batch insert into players
     markLocalMutation(['players', 'athletes', 'auction'])
@@ -514,6 +549,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       const registered: Player[] = []
       for (const entry of validEntries) {
         markLocalMutation(['players', 'athletes', 'auction'])
+        const primaryRole = entry.playing_role.trim()
         const { data: singleData, error: singleErr } = await supabase
           .from('players')
           .insert([
@@ -521,7 +557,8 @@ const supabasePlayersService: PlayersServiceWithRefund = {
               athlete_id: entry.athlete_id,
               season_id: seasonId,
               sport,
-              playing_role: entry.playing_role.trim(),
+              playing_role: primaryRole,
+              playing_role_2: normalizeSecondaryRole(primaryRole, entry.playing_role_2),
               base_points: basePoints,
               academic_year: entry.academic_year || '1st'
             }
@@ -559,7 +596,13 @@ const supabasePlayersService: PlayersServiceWithRefund = {
 
     const payload: Record<string, unknown> = {}
     if (updates.sport !== undefined) payload.sport = updates.sport
-    if (updates.playing_role !== undefined) payload.playing_role = updates.playing_role
+    if (updates.playing_role !== undefined) payload.playing_role = updates.playing_role.trim()
+    if (updates.playing_role_2 !== undefined) {
+      payload.playing_role_2 = normalizeSecondaryRole(
+        updates.playing_role,
+        updates.playing_role_2
+      )
+    }
     if (updates.base_points !== undefined) payload.base_points = updates.base_points
     if (updates.academic_year !== undefined) payload.academic_year = updates.academic_year
 
@@ -871,6 +914,10 @@ export async function getPublicPlayersBySeasonStrict(
         name: pub.name || 'Unnamed Athlete',
         sport: pub.sport || 'Cricket',
         playing_role: pub.playing_role || 'Player',
+        playing_role_2: normalizeSecondaryRole(
+          pub.playing_role || 'Player',
+          pub.playing_role_2 ?? squad?.playing_role_2
+        ),
         academic_year: (pub.academic_year || '1st') as PublicPlayer['academic_year'],
         status: squad ? ('sold' as const) : ('available' as const),
         team_id: squad ? squad.team_id : null,

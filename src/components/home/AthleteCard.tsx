@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react
 import type { PublicPlayer } from '../../types'
 import { formatAthleteCode } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
-import { getInitials } from '../../lib/utils'
+import { formatPlayingRoles, getInitials } from '../../lib/utils'
 import { PhotoPlaceholder } from '../roster/PhotoPlaceholder'
 import { SkeletonBlock } from '../ui/Skeleton'
 import {
@@ -149,7 +149,8 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
       [enableHoverTilt, rawRotateX, rawRotateY, rawShadowX, rawShadowY]
     )
 
-    const accessibleLabel = `${player.name}, ${player.sport}, ${player.playing_role}`
+    const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
+    const accessibleLabel = `${player.name}, ${player.sport}, ${roleText}`
 
     return (
       <div
@@ -247,8 +248,11 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                     <span className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-accent-bright leading-tight shrink-0">
                       {player.sport}
                     </span>
-                    <span className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.1em] text-muted leading-tight text-right truncate">
-                      {player.playing_role}
+                    <span
+                      title={roleText}
+                      className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.1em] text-muted leading-tight text-right truncate"
+                    >
+                      {roleText}
                     </span>
                   </div>
 
@@ -334,8 +338,11 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                         <dt className="font-dot text-[10px] uppercase tracking-[0.14em] text-muted">
                           Role
                         </dt>
-                        <dd className="font-sans font-medium text-text text-right truncate">
-                          {player.playing_role}
+                        <dd
+                          title={roleText}
+                          className="font-sans font-medium text-text text-right truncate"
+                        >
+                          {roleText}
                         </dd>
                       </div>
                       {player.academic_year && (

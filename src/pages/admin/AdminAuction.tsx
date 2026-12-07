@@ -49,7 +49,7 @@ import {
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { getAcademicYearLabel } from '../../lib/academicYears'
 import { getErrorMessage } from '../../lib/errors'
-import { getValidTeamColor } from '../../lib/utils'
+import { formatPlayingRoles, getValidTeamColor } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
 import { FitText } from '../../components/ui/FitText'
@@ -534,7 +534,8 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
         p.name.toLowerCase().includes(q) ||
         code.includes(q) ||
         rawCode.includes(q) ||
-        p.playing_role.toLowerCase().includes(q)
+        p.playing_role.toLowerCase().includes(q) ||
+        (p.playing_role_2 ? p.playing_role_2.toLowerCase().includes(q) : false)
       )
     })
   }, [queueTab, queuedPlayersForSport, queueUnsoldPlayers, unsoldSearch])
@@ -1224,8 +1225,18 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       {stagePlayer.name}
                     </FitText>
 
-                    <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted pt-0.5">
-                      <span className="break-words">{stagePlayer.playing_role}</span>
+                    <div className="flex flex-wrap items-center gap-2.5 text-sm text-muted pt-0.5 min-w-0">
+                      {(() => {
+                        const roleText = formatPlayingRoles(
+                          stagePlayer.playing_role,
+                          stagePlayer.playing_role_2
+                        )
+                        return (
+                          <span title={roleText} className="truncate max-w-full">
+                            {roleText}
+                          </span>
+                        )
+                      })()}
                       <span aria-hidden="true">·</span>
                       <span className="font-mono font-semibold text-points tabular-nums">
                         Base {stagePlayer.base_points.toLocaleString()} PTS

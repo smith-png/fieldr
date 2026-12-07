@@ -31,6 +31,7 @@ import { validateImageFile } from '../../lib/imageCompression'
 import { useToast } from '../../lib/ToastContext'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getErrorMessage } from '../../lib/errors'
+import { formatPlayingRoles } from '../../lib/utils'
 import {
   getCachedQuery,
   isQueryFresh,
@@ -602,9 +603,20 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
                             </div>
                           </td>
                           <td className="py-3.5 px-4 text-text whitespace-nowrap">{entry.sport}</td>
-                          <td className="py-3.5 px-4 text-muted whitespace-nowrap">
-                            {entry.playing_role}
-                          </td>
+                          {(() => {
+                            const roleText = formatPlayingRoles(
+                              entry.playing_role,
+                              entry.playing_role_2
+                            )
+                            return (
+                              <td
+                                title={roleText}
+                                className="py-3.5 px-4 text-muted whitespace-nowrap max-w-[220px] truncate"
+                              >
+                                {roleText}
+                              </td>
+                            )
+                          })()}
                           <td className="py-3.5 px-4 text-xs font-mono text-muted whitespace-nowrap">
                             {getAcademicYearLabel(entry.academic_year || '1st')}
                           </td>

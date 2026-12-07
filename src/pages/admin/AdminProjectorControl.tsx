@@ -42,6 +42,7 @@ import {
   PROJECTOR_MODES
 } from '../../lib/constants'
 import { getAcademicYearLabel } from '../../lib/academicYears'
+import { formatPlayingRoles } from '../../lib/utils'
 import {
   getAutoSlideshowPlayers,
   getAutoSlideshowTeams
@@ -2373,10 +2374,20 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                               {matchedPlayer.name}
                             </span>
                           </div>
-                          <div className="text-xs text-muted mt-0.5">
-                            {matchedPlayer.playing_role} ·{' '}
-                            {getAcademicYearLabel(matchedPlayer.academic_year || '1st')}
-                          </div>
+                          {(() => {
+                            const roleText = formatPlayingRoles(
+                              matchedPlayer.playing_role,
+                              matchedPlayer.playing_role_2
+                            )
+                            const metaText = `${roleText} · ${getAcademicYearLabel(
+                              matchedPlayer.academic_year || '1st'
+                            )}`
+                            return (
+                              <div title={metaText} className="text-xs text-muted mt-0.5 truncate">
+                                {metaText}
+                              </div>
+                            )
+                          })()}
                         </div>
                       </div>
 

@@ -43,10 +43,10 @@ export type PurseTransactionType =
   | 'refund'
 
 export const PUBLIC_PLAYER_SELECT_COLUMNS =
-  'id, player_code, athlete_code, name, photo_thumb_url, photo_url, academic_year, sport, playing_role, season_id, athlete_id' as const
+  'id, player_code, athlete_code, name, photo_thumb_url, photo_url, academic_year, sport, playing_role, playing_role_2, season_id, athlete_id' as const
 
 export const PUBLIC_SQUAD_SELECT_COLUMNS =
-  'player_id, season_id, sport, player_code, name, photo_thumb_url, photo_url, academic_year, playing_role, purchase_price, team_id, team_name, team_short_code, team_color, team_logo_url' as const
+  'player_id, season_id, sport, player_code, name, photo_thumb_url, photo_url, academic_year, playing_role, playing_role_2, purchase_price, team_id, team_name, team_short_code, team_color, team_logo_url' as const
 
 export type UserRole = 'admin' | 'projector' | 'owner'
 

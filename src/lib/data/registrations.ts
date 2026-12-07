@@ -7,7 +7,7 @@ import type {
   RegistrationSportEntry
 } from '../../types'
 import { AppError } from '../errors'
-import { isRecord } from '../utils'
+import { isRecord, normalizeSecondaryRole } from '../utils'
 import { THUMB_MAX_WIDTH, THUMB_QUALITY, createThumbnailBlob } from '../imageCompression'
 import { markLocalMutation, supabase } from './client'
 import { broadcastAdminSync } from '../adminRealtime'
@@ -83,13 +83,42 @@ function parsePublicConfig(raw: unknown): PublicRegistrationConfig {
 
 function parseSportEntries(raw: unknown): RegistrationSportEntry[] {
   if (!Array.isArray(raw)) return []
-  return raw
-    .filter((item): item is Record<string, unknown> => isRecord(item))
-    .map((item) => ({
-      sport: String(item.sport || '').trim(),
-      playing_role: String(item.playing_role || '').trim()
-    }))
-    .filter((item) => item.sport.length > 0 && item.playing_role.length > 0)
+  const result: RegistrationSportEntry[] = []
+  for (const item of raw) {
+    if (!isRecord(item)) continue
+    const sport = String(item.sport || '').trim()
+    const playing_role = String(item.playing_role || '').trim()
+    if (!sport || !playing_role) continue
+    const secondRole = normalizeSecondaryRole(
+      playing_role,
+      typeof item.playing_role_2 === 'string' ? item.playing_role_2 : null
+    )
+    const entry: RegistrationSportEntry = { sport, playing_role }
+    if (secondRole) {
+      entry.playing_role_2 = secondRole
+    }
+    result.push(entry)
+  }
+  return result
+}
+
+function sanitizeSportEntriesForRpc(
+  entries: RegistrationSportEntry[]
+): RegistrationSportEntry[] {
+  return entries.map((entry) => {
+    const sport = entry.sport.trim()
+    const playing_role = entry.playing_role.trim()
+    const rawSecond =
+      typeof entry.playing_role_2 === 'string' ? entry.playing_role_2.trim() : ''
+    if (rawSecond && rawSecond.toLowerCase() === playing_role.toLowerCase()) {
+      throw new AppError('Second playing role must be different from the primary role.')
+    }
+    const clean: RegistrationSportEntry = { sport, playing_role }
+    if (rawSecond) {
+      clean.playing_role_2 = rawSecond
+    }
+    return clean
+  })
 }
 
 function parseRegistrationRow(raw: Record<string, unknown>): AthleteRegistration {
@@ -214,12 +243,14 @@ export async function submitPublicRegistration(
     throw new AppError('Supabase not configured')
   }
 
+  const sanitizedEntries = sanitizeSportEntriesForRpc(sportEntries)
+
   // Step 1: Server-validated insert via SECURITY DEFINER RPC (checks window, code, rate limit, duplicates)
   const { data: rpcData, error: rpcError } = await supabase.rpc('submit_athlete_registration', {
     p_full_name: fullName.trim(),
     p_roll_no: trimmedRollNo,
     p_academic_year: academicYear,
-    p_sport_entries: sportEntries,
+    p_sport_entries: sanitizedEntries,
     p_consent: consent,
     p_registration_code: registrationCode.trim(),
     p_honeypot: honeypot,
@@ -492,13 +523,14 @@ export async function approveRegistration(
   const fullName = (overrides?.fullName ?? registration.full_name).trim()
   const rollNo = (overrides?.rollNo ?? registration.roll_no).trim()
   const academicYear = overrides?.academicYear ?? registration.academic_year
-  const sportEntries = overrides?.sportEntries ?? registration.sport_entries
+  const rawSportEntries = overrides?.sportEntries ?? registration.sport_entries
 
   if (!fullName) throw new AppError('Athlete name is required.')
   if (!isValidRegistrationRollNo(rollNo)) throw new AppError(REGISTRATION_ROLL_NUMBER_ERROR)
-  if (!sportEntries || sportEntries.length === 0) {
+  if (!rawSportEntries || rawSportEntries.length === 0) {
     throw new AppError('At least one sport entry is required.')
   }
+  const sportEntries = sanitizeSportEntriesForRpc(rawSportEntries)
 
   if (!supabase) {
     throw new AppError('Supabase not configured')

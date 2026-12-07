@@ -9,7 +9,7 @@ import {
 import { formatAthleteCode } from '../../../lib/data/client'
 import { prefetchRoute } from '../../../lib/queryCache'
 import type { PublicResultRow } from '../../../lib/resultsPoller'
-import { formatPoints, getInitials, getValidTeamColor } from '../../../lib/utils'
+import { formatPlayingRoles, formatPoints, getInitials, getValidTeamColor } from '../../../lib/utils'
 import type { SportProgressSummary } from './ResultsOverviewCard'
 
 export interface ResultsAuctionStats {
@@ -167,6 +167,7 @@ export const StatsSection: React.FC<StatsSectionProps> = ({
               const code = formatAthleteCode(row.athlete_code)
               const profilePath = `/players/${code}`
               const validColor = getValidTeamColor(row.team_color)
+              const roleText = formatPlayingRoles(row.playing_role, row.playing_role_2)
 
               return (
                 <Link
@@ -198,13 +199,15 @@ export const StatsSection: React.FC<StatsSectionProps> = ({
                             <span className="truncate">{row.team_name}</span>
                           </span>
                         )}
-                        {row.team_name && row.playing_role && (
+                        {row.team_name && roleText && (
                           <span aria-hidden="true" className="text-muted/50 shrink-0">
                             ·
                           </span>
                         )}
-                        {row.playing_role && (
-                          <span className="truncate">{row.playing_role}</span>
+                        {roleText && (
+                          <span title={roleText} className="truncate">
+                            {roleText}
+                          </span>
                         )}
                       </div>
                     </div>

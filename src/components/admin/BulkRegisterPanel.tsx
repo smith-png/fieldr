@@ -22,6 +22,7 @@ import {
 import { ACADEMIC_YEAR_VALUES, getAcademicYearLabel } from '../../lib/academicYears'
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
+import { normalizeSecondaryRole } from '../../lib/utils'
 import { Button, Dialog } from '../ui'
 import {
   ADMIN_DIALOG_CLASS,
@@ -74,6 +75,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
   // Selected athlete IDs & per-athlete role overrides
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [roleOverrides, setRoleOverrides] = useState<Record<string, string>>({})
+  const [role2Overrides, setRole2Overrides] = useState<Record<string, string>>({})
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [summaryResult, setSummaryResult] = useState<BulkRegisterResult | null>(null)
@@ -116,6 +118,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
     setSearchQuery(initialAthlete ? formatAthleteCode(initialAthlete.athlete_code) : '')
     setSelectedYearChip('All')
     setRoleOverrides({})
+    setRole2Overrides({})
     setSelectedIds(initialAthlete ? new Set([initialAthlete.id]) : new Set())
     loadPanelData()
   }, [isOpen, initialAthlete, loadPanelData])
@@ -129,6 +132,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
           setAvailableRoles([])
           setDefaultRole('')
           setRoleOverrides({})
+          setRole2Overrides({})
         }
         return
       }
@@ -138,6 +142,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
           setAvailableRoles(roles)
           setDefaultRole(roles[0] || '')
           setRoleOverrides({})
+          setRole2Overrides({})
         }
       } catch (err: unknown) {
         if (mounted) {
@@ -251,12 +256,42 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
   const handleClearSelection = () => {
     setSelectedIds(new Set())
     setRoleOverrides({})
+    setRole2Overrides({})
+  }
+
+  const handleDefaultRoleChange = (nextDefault: string) => {
+    setDefaultRole(nextDefault)
+    setRole2Overrides((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const [athleteId, second] of Object.entries(prev)) {
+        if (!roleOverrides[athleteId] && second && second.toLowerCase() === nextDefault.toLowerCase()) {
+          next[athleteId] = ''
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
   }
 
   const handleRoleOverrideChange = (athleteId: string, role: string) => {
     setRoleOverrides((prev) => ({
       ...prev,
       [athleteId]: role
+    }))
+    setRole2Overrides((prev) => {
+      const currentSecond = prev[athleteId]
+      if (currentSecond && currentSecond.toLowerCase() === role.toLowerCase()) {
+        return { ...prev, [athleteId]: '' }
+      }
+      return prev
+    })
+  }
+
+  const handleRole2OverrideChange = (athleteId: string, role2: string) => {
+    setRole2Overrides((prev) => ({
+      ...prev,
+      [athleteId]: role2
     }))
   }
 
@@ -279,13 +314,17 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
     const effectiveBasePoints = !isNaN(parsedPoints) && parsedPoints >= 0 ? parsedPoints : 100
 
     const selectedAthletesList = athletes.filter((a) => selectedIds.has(a.id))
-    const entries = selectedAthletesList.map((a) => ({
-      athlete_id: a.id,
-      athlete_name: a.name,
-      athlete_code: a.athlete_code,
-      academic_year: (a.academic_year || '1st') as AcademicYear,
-      playing_role: roleOverrides[a.id] || defaultRole || availableRoles[0] || ''
-    }))
+    const entries = selectedAthletesList.map((a) => {
+      const primaryRole = roleOverrides[a.id] || defaultRole || availableRoles[0] || ''
+      return {
+        athlete_id: a.id,
+        athlete_name: a.name,
+        athlete_code: a.athlete_code,
+        academic_year: (a.academic_year || '1st') as AcademicYear,
+        playing_role: primaryRole,
+        playing_role_2: normalizeSecondaryRole(primaryRole, role2Overrides[a.id])
+      }
+    })
 
     try {
       setIsSubmitting(true)
@@ -385,7 +424,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
                     <select
                       disabled={!sport || availableRoles.length === 0}
                       value={defaultRole}
-                      onChange={(e) => setDefaultRole(e.target.value)}
+                      onChange={(e) => handleDefaultRoleChange(e.target.value)}
                       className={`${ADMIN_SELECT} w-full`}
                     >
                       {availableRoles.length === 0 ? (
@@ -566,7 +605,7 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
                           </div>
 
                           <div
-                            className="shrink-0 flex items-center gap-2"
+                            className="shrink-0 flex flex-wrap items-center justify-end gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             {alreadyRegistered ? (
@@ -574,20 +613,43 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
                                 Registered
                               </span>
                             ) : isSelected && sport && availableRoles.length > 0 ? (
-                              <select
-                                value={effectiveRole}
-                                onChange={(e) =>
-                                  handleRoleOverrideChange(athlete.id, e.target.value)
-                                }
-                                aria-label={`Playing role for ${athlete.name}`}
-                                className="bg-bg border border-border rounded-full px-2.5 py-1 text-[11px] text-text focus:outline-none focus:border-accent-bright"
-                              >
-                                {availableRoles.map((r) => (
-                                  <option key={r} value={r}>
-                                    {r}
-                                  </option>
-                                ))}
-                              </select>
+                              <>
+                                <select
+                                  value={effectiveRole}
+                                  onChange={(e) =>
+                                    handleRoleOverrideChange(athlete.id, e.target.value)
+                                  }
+                                  aria-label={`Playing role for ${athlete.name}`}
+                                  className="bg-bg border border-border rounded-full px-2.5 py-1 text-[11px] text-text focus:outline-none focus:border-accent-bright"
+                                >
+                                  {availableRoles.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                                {availableRoles.length > 1 && (
+                                  <select
+                                    value={role2Overrides[athlete.id] || ''}
+                                    onChange={(e) =>
+                                      handleRole2OverrideChange(athlete.id, e.target.value)
+                                    }
+                                    aria-label={`Second playing role for ${athlete.name}`}
+                                    className="bg-bg border border-border rounded-full px-2.5 py-1 text-[11px] text-muted focus:text-text focus:outline-none focus:border-accent-bright"
+                                  >
+                                    <option value="">2nd: None</option>
+                                    {availableRoles
+                                      .filter(
+                                        (r) => r.toLowerCase() !== effectiveRole.toLowerCase()
+                                      )
+                                      .map((r) => (
+                                        <option key={r} value={r}>
+                                          {r}
+                                        </option>
+                                      ))}
+                                  </select>
+                                )}
+                              </>
                             ) : null}
                           </div>
                         </div>

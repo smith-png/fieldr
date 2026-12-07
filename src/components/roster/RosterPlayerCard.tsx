@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import type { PublicPlayer, PublicTeam } from '../../types'
 import { formatAthleteCode } from '../../lib/data/client'
-import { getInitials, getValidTeamColor } from '../../lib/utils'
+import { formatPlayingRoles, getInitials, getValidTeamColor } from '../../lib/utils'
 import { PhotoPlaceholder } from './PhotoPlaceholder'
 import { SkeletonBlock, SkeletonText } from '../ui/Skeleton'
 
@@ -107,9 +107,14 @@ const RosterPlayerCardInner: React.FC<RosterPlayerCardProps> = ({
           <h3 className="font-syne font-bold text-base text-text group-hover:text-accent-bright truncate transition-colors leading-snug">
             {player.name}
           </h3>
-          <div className="text-sm text-muted block truncate mt-0.5">
-            {player.playing_role}
-          </div>
+          {(() => {
+            const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
+            return (
+              <div title={roleText} className="text-sm text-muted block truncate mt-0.5">
+                {roleText}
+              </div>
+            )
+          })()}
         </div>
       </div>
 

@@ -620,6 +620,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         (p) => ({
           name: p.name,
           role: p.playing_role,
+          role2: p.playing_role_2,
           photoUrl: p.photo_thumb_url || p.photo_url || null
         })
       )
@@ -650,6 +651,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
     boughtPlayers: Array<{
       name: string
       playing_role: string
+      playing_role_2?: string | null
       purchase_price: number
       photo_url: string | null
     }>,
@@ -673,6 +675,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
         players: boughtPlayers.map((bp) => ({
           name: bp.name,
           role: bp.playing_role,
+          role2: bp.playing_role_2,
           photoUrl: bp.photo_url,
           price: bp.purchase_price
         })),
@@ -1150,6 +1153,14 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 list = rawPlayers
               }
 
+              const teamPlayerRole2ByCode = new Map<string, string | null>()
+              for (const tp of teamPlayers) {
+                teamPlayerRole2ByCode.set(
+                  formatAthleteCode(tp.athlete_code || tp.player_code),
+                  tp.playing_role_2 ?? null
+                )
+              }
+
               const boughtPlayers = list.filter(Boolean).map((p, index: number) => {
                 const rawPhoto = p?.photo_thumb_url ?? p?.photo_url ?? null
                 const photoUrl =
@@ -1164,13 +1175,21 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   rawSoldAt && !Number.isNaN(new Date(rawSoldAt).getTime())
                     ? new Date(rawSoldAt)
                     : null
+                const code = formatAthleteCode(
+                  (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
+                )
+                const role2 =
+                  typeof p?.playing_role_2 === 'string' && p.playing_role_2.trim()
+                    ? p.playing_role_2.trim()
+                    : typeof p?.role_2 === 'string' && p.role_2.trim()
+                    ? p.role_2.trim()
+                    : teamPlayerRole2ByCode.get(code) ?? null
                 return {
                   index,
-                  athlete_code: formatAthleteCode(
-                    (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
-                  ),
+                  athlete_code: code,
                   name: String(p?.name || p?.player_name || 'Unnamed Player'),
                   playing_role: String(p?.playing_role || p?.role || 'Player'),
+                  playing_role_2: role2,
                   purchase_price: Number(p?.purchase_price ?? p?.price ?? p?.amount ?? 0),
                   photo_url: photoUrl,
                   sold_at: parsedSoldAt
@@ -1235,12 +1254,14 @@ export const SeasonTeamDetailPage: React.FC = () => {
                   return a.index - b.index
                 })
 
-              // 3. Role coverage in the sport's configured role order (numbers only)
+              // 3. Role coverage in the sport's configured role order (count player under each of their roles)
               const roleCoverageCounts = sportRoles.map((role) => {
                 const target = role.trim().toLowerCase()
-                const count = boughtPlayers.filter(
-                  (bp) => bp.playing_role.trim().toLowerCase() === target
-                ).length
+                const count = boughtPlayers.filter((bp) => {
+                  const r1 = bp.playing_role.trim().toLowerCase()
+                  const r2 = (bp.playing_role_2 || '').trim().toLowerCase()
+                  return r1 === target || (r2.length > 0 && r2 === target)
+                }).length
                 return { role, count }
               })
 
@@ -1578,6 +1599,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                       )
                     ]
 
+                    // Group by primary playing_role only so multi-role players are not duplicated across sections
                     const groups = orderedRoleKeys
                       .map((role) => ({
                         role,
@@ -1622,6 +1644,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                                   name: p.name,
                                   sport: p.sport,
                                   playing_role: p.playing_role,
+                                  playing_role_2: p.playing_role_2,
                                   academic_year: p.academic_year,
                                   season_id: p.season_id,
                                   photo_url: p.photo_url,

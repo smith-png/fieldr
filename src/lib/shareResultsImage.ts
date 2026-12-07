@@ -1,4 +1,4 @@
-import { formatPoints, getInitials } from './utils'
+import { formatPlayingRoles, formatPoints, getInitials } from './utils'
 import {
   SHARE_FONT_MONO as FONT_MONO,
   SHARE_FONT_SANS as FONT_SANS,
@@ -17,6 +17,7 @@ import {
 interface ShareResultsTopBuy {
   name: string
   role: string
+  role2?: string | null
   sport: string
   teamName: string | null
   teamColor: string | null
@@ -434,7 +435,9 @@ async function renderResultsCanvas(
         metaX += pillW + 12
       }
 
-      const roleText = [buy.role, buy.sport].filter(Boolean).join(' · ')
+      const roleText = [formatPlayingRoles(buy.role, buy.role2), buy.sport]
+        .filter(Boolean)
+        .join(' · ')
       if (roleText && metaX < textX + maxTextW) {
         ctx.fillStyle = COLORS.muted
         ctx.font = `400 14px ${FONT_SANS}`

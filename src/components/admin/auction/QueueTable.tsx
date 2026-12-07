@@ -10,6 +10,7 @@ import {
 import type { Player } from '../../../types'
 import { formatAthleteCode } from '../../../lib/data'
 import { getAcademicYearLabel } from '../../../lib/academicYears'
+import { formatPlayingRoles } from '../../../lib/utils'
 import {
   ADMIN_CARD,
   ADMIN_INPUT,
@@ -359,12 +360,20 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                         >
                           {yearLabel}
                         </td>
-                        <td
-                          className="py-3 px-1 text-[11px] sm:text-xs text-muted break-words leading-snug align-top"
-                          title={player.playing_role}
-                        >
-                          {player.playing_role}
-                        </td>
+                        {(() => {
+                          const roleText = formatPlayingRoles(
+                            player.playing_role,
+                            player.playing_role_2
+                          )
+                          return (
+                            <td
+                              className="py-3 px-1 text-[11px] sm:text-xs text-muted leading-snug align-top max-w-0"
+                              title={roleText}
+                            >
+                              <div className="truncate">{roleText}</div>
+                            </td>
+                          )
+                        })()}
                         <td
                           className="py-3 pl-0.5 pr-2 text-right whitespace-nowrap align-top"
                           onClick={(e) => e.stopPropagation()}
@@ -460,12 +469,20 @@ export const QueueTable: React.FC<QueueTableProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-1.5 min-w-0 align-top">
-                          <div
-                            title={player.playing_role}
-                            className="text-[11px] sm:text-xs text-muted break-words leading-snug"
-                          >
-                            {player.playing_role}
-                          </div>
+                          {(() => {
+                            const roleText = formatPlayingRoles(
+                              player.playing_role,
+                              player.playing_role_2
+                            )
+                            return (
+                              <div
+                                title={roleText}
+                                className="text-[11px] sm:text-xs text-muted truncate leading-snug"
+                              >
+                                {roleText}
+                              </div>
+                            )
+                          })()}
                           <div
                             title={yearLabel}
                             className="text-[10px] sm:text-[11px] font-mono text-muted/80 break-words leading-snug mt-0.5"
