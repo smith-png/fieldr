@@ -2,7 +2,7 @@
 
 Fieldr is a live sports player auction and tournament operations web app built for college sports tournaments. It lets organisers manage tournament seasons, athlete self-registration, franchise teams, purses, live bidding, a full-screen hall projector, public rosters and live results, access-coded handbooks, rules documents, public credits, and a reel competition. Team owners get a private franchise panel inside their team page showing live purse balances, squad breakdown by academic year, role coverage, and an acquisition log.
 
-Last verified: 5 Dec 2026 against the repository
+Last verified: 8 Dec 2026 against the repository
 
 **Where to look**
 
@@ -39,7 +39,7 @@ Fieldr runs an entire college sports player auction from preparation through auc
 | Markdown rendering | `react-markdown` + `remark-gfm` + `remark-breaks` | `react-markdown` `^10.1.0`, `remark-gfm` `^4.0.1`, `remark-breaks` `^4.0.0` (used on About, Help, Rules, Privacy, Reels, and Admin content preview) |
 | WebGPU projector scene | vGPU | `vgpu` `^0.6.0` (WebGPU/WGSL renderer lazy-loaded only when the projector Holo scene is shown) |
 | Hosting & telemetry | Vercel | `@vercel/analytics` `^2.0.1`, `@vercel/speed-insights` `^2.1.0`, static SPA config in `vercel.json` |
-| Testing | Vitest | `vitest` `^5.1.2` (8 unit test files, 100 passing tests) |
+| Testing | Vitest | `vitest` `^5.1.2` (12 unit test files, 135 passing tests) |
 | Linting | ESLint | `eslint` `^10.16.0`, `@eslint/js` `^10.0.1`, `typescript-eslint` `^8.74.0`, `eslint-plugin-react-hooks` `^7.1.1` |
 
 ---
@@ -52,21 +52,22 @@ Fieldr runs an entire college sports player auction from preparation through auc
 | `src/main.tsx` | App entry point; imports self-hosted fonts (`dm-sans`, `syne`, `dotgothic16`), `src/index.css`, and mounts `<App />`. |
 | `src/App.tsx` | All client-side routes, startup Supabase configuration guard, route guards, lazy loading, global error boundary, scroll-to-top, and analytics. |
 | `src/index.css` | Tailwind CSS v4 import, light and dark CSS variables, typography tokens, frosted surface utilities, and reduced-motion rules. |
-| `src/pages/public/` | 17 public, owner, and projector pages (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `PlayerProfilePage`, `RostersPage`, `RosterSportPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `RulesPage`, `HandbookPage`, `ContentPage`, `CreditsPage`, `LoginPage`, `OwnerLoginPage`, `ProjectorPage`). |
-| `src/pages/admin/` | 13 admin pages (`AdminPage`, `AdminLayout`, `AdminDashboard`, `AdminAuction`, `AdminProjectorControl`, `AdminAthletes`, `AdminPlayers`, `AdminTeams`, `AdminPurses`, `AdminSeasons`, `AdminLogs`, `AdminAccounts`, `AdminSetup`). |
+| `src/pages/public/` | 19 public, owner, and projector pages (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `PlayerProfilePage`, `RostersPage`, `RosterSportPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelRegisterPage`, `ReelStatusPage`, `RulesPage`, `HandbookPage`, `ContentPage`, `CreditsPage`, `SupportPage`, `LoginPage`, `OwnerLoginPage`, `ProjectorPage`). |
+| `src/pages/admin/` | 14 admin pages (`AdminPage`, `AdminLayout`, `AdminDashboard`, `AdminAuction`, `AdminProjectorControl`, `AdminAthletes`, `AdminPlayers`, `AdminTeams`, `AdminPurses`, `AdminSeasons`, `AdminLogs`, `AdminAccounts`, `AdminSupport`, `AdminSetup`). |
 | `src/components/admin/` | Admin-specific UI components (`AdminNav`, `AdminConfettiButton`, `AdminRegistrationsTab`, `BulkRegisterPanel`, `CreditsSetupCard`, `HandbookSetupCard`, `PhotoOptimizerCard`, `ReelsSetupCard`, `ReelSubmissionsCard`, `RegistrationSetupCard`, `RulesSetupCard`, `SquadAlertsTable`, `TestResultsCard`, `TickerItemDialog`, `AdminHoloGlitterCard`, `AdminHoloPulsateCard`, `adminStyles.ts`, plus `auction/` tables `QueueTable`, `BidHistoryTable`, `RecentSalesTable`). |
+| `src/components/common/` | Shared Markdown renderers (`MarkdownContent` lazy-loaded with `react-markdown`, and `MarkdownLite` immediate zero-dependency fallback). |
 | `src/components/projector/` | Projector display scenes and helpers (`IdleBoard`, `AuctionTicker`, `BroadcastImageOverlay`, `CreditsScene`, `ProjectorConfetti`, `SecuredSequence`, `SummaryScene`, `idleStyleSettings.ts`). |
-| `src/components/public/` | Shared public UI components, including the dot-matrix canvas board (`DotMatrixBoard.tsx`, 3,896 lines), results widgets, human check, and roster cards. |
+| `src/components/public/` | Shared public UI components, including the dot-matrix canvas board (`DotMatrixBoard.tsx`, 3,896 lines), results widgets, human check, reel registration fields (`ReelRegistrationFields.tsx`), and roster cards. |
 | `src/components/layout/` | Shared navigation and shell components (`HeaderBar`, `NavigationMenu`, `LazyNavigationMenu`, `SiteFooter`, `BrandMark`, `FooterMark`, `RouteGuard`, `RouteTitle`, `ScrollToTop`, `SkipLink`, `ConnectionBanner`, `ConnectionDot`, `ErrorBoundary`). |
 | `src/components/home/` | Home page hero wordmark, arc, balls, sport cards, ticker strip, quick links, animated counter, and lazy-loaded athlete card deck. |
-| `src/components/ui/` | Reusable buttons, dialogs, skeletons, empty/error states, pagination, back-to-top button, status chips, and toast notifications. |
+| `src/components/ui/` | Reusable buttons, dialogs, skeletons, empty/error states, pagination, back-to-top button, `FitText`, status chips, and toast notifications. |
 | `src/features/holo/` | Display-only WebGPU visual scene (`HoloScene`) lazy-loaded in `ProjectorPage` for the `holo` mode, with glitter and pulsate settings. |
 | `src/hooks/` | Custom React hooks (`useAdminRealtime`, `useAutoSlideshow`, `useBodyScrollLock`, `useConnectionStatus`, `useDocumentTitle`). |
-| `src/lib/` | Auth context, toast context, theme provider, error helpers, image compression, results polling, season backup/restore, share-image generators (`shareSquadImage`, `shareResultsImage`, `shareCreditsImage`), credits config/grouping, privacy defaults, device data clearing, query cache, logger, and constants. |
-| `src/lib/data/` | Modular Supabase data layer (`client`, `auth`, `auction`, `credits`, `logs`, `players`, `projector`, `projectorImage`, `purses`, `reels`, `registrations`, `rules`, `seasons`, `site`, `storage`, `teams`, `types`). |
+| `src/lib/` | Auth context, toast context, theme provider, error helpers, image compression, results polling, season backup/restore, share-image generators (`shareSquadImage`, `shareResultsImage`, `shareCreditsImage`, `shareCreditsLayout`), credits config/grouping, privacy defaults, device data clearing, `pageContent` prefetch/cache, query cache, logger, and constants. |
+| `src/lib/data/` | Modular Supabase data layer (`client`, `auth`, `athletes`, `auction`, `coOwners`, `credits`, `logs`, `players`, `projector`, `projectorImage`, `purses`, `reels`, `registrations`, `rules`, `seasons`, `site`, `storage`, `support`, `teams`, `types`). |
 | `src/generated/` | Auto-generated build-time files (`testResults.ts` written by `scripts/generate-test-report.mjs`). |
 | `scripts/generate-test-report.mjs` | Runs Vitest in JSON mode during `npm run build` and writes `src/generated/testResults.ts`. |
-| `public/` | Static assets (`favicon.ico`, `robots.txt`, flame loop/still images, `about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`, `icons/icon-16.png`, `icon-32.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`). There is no `public/images/rosters/` directory. |
+| `public/` | Static assets (`favicon.ico`, `robots.txt`, flame loop/still images, `about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`, `icons/icon-16.png`, `icon-32.png`, `icon-180.png`). There is no `public/images/rosters/` directory. |
 | `supabase/` | Historical `LIVE_SCHEMA_SNAPSHOT.md` and migration notes (`migration_credits_cap_12.sql`, `migration_credits_skip.sql`). These files do not fully match the live database and should not be re-run. Edge Function source code is not stored in this repository. |
 | `.github/workflows/` | GitHub Actions workflows (`apply-update.yml` and `keepalive.yml`). |
 
@@ -89,20 +90,24 @@ All routes except `/` (`HomePage`) are code-split and lazy-loaded (`lazyWithRetr
 | `/results` | `ResultsPage` | Lazy | Public | Live auction overview, stats, dot-matrix board, and searchable/filterable feed of sold, unsold, and remaining players (auto-polled). |
 | `/register` | `RegisterPage` | Lazy | Public | Self-registration form for athletes (when open and within the configured time window). |
 | `/reels` | `ReelsPage` | Lazy | Public | Reel competition overview, rules, prizes, judging criteria, FAQs, and approved public gallery (when visible). |
-| `/reels/submit` | `ReelSubmitPage` | Lazy | Public | Reel competition entry submission form (when open). |
+| `/reels/register` | `ReelRegisterPage` | Lazy | Public | Reel competition registration form (when open). |
+| `/reels/submit` | Redirect to `/reels/register` | Redirect | Public | Legacy reel submission route redirect. |
+| `/reels/status` | `ReelStatusPage` | Lazy | Public | Look up a reel registration by reference code and WhatsApp number, and edit details while edits are allowed. |
 | `/rules` | `RulesPage` | Lazy | Public | Published tournament rules PDFs plus optional Markdown text (`rules_page`). |
 | `/handbook` | `HandbookPage` | Lazy | Public with access code | Access-code gated organiser and team owner handbook PDFs. |
 | `/help` | `ContentPage` (`help_page`) | Lazy | Public | Markdown help and instructions page edited in Admin Setup. |
 | `/about` | `ContentPage` (`about_page`) | Lazy | Public | Markdown about page edited in Admin Setup. |
 | `/credits` | `CreditsPage` | Lazy | Public | Public credits showcase for core organisers and contributors, with export-as-image (`shareCreditsImage.ts`). |
+| `/support` | `SupportPage` | Lazy | Public | Public directory of tournament support contacts (`support_contacts`). |
 | `/privacy` | `ContentPage` (`privacy_page`) | Lazy | Public | Markdown privacy policy edited in Admin Setup (with built-in defaults and a button to clear local Fieldr browser data). |
 | `/login` | `LoginPage` | Lazy | Public | Staff sign-in page (email and password). Routes `admin` to `/admin`, `owner` to `/teams`, and other roles (such as `projector`) to `/projector`. |
 | `/owner-login` | `OwnerLoginPage` | Lazy | Public | Team owner sign-in page (owner login ID or email, plus password). Routes to the owner's linked team page when found, otherwise `/teams`. |
-| `/admin` | `AdminPage` | Lazy | `admin` only | Main organiser console (Dashboard, Auction, Projector, Athletes, Teams, Seasons, Logs, Accounts, Setup). |
+| `/admin` | `AdminPage` | Lazy | `admin` only | Main organiser console (Dashboard, Auction, Projector, Athletes, Teams, Seasons, Logs, Accounts, Support, Setup). |
 | `/admin/logs` | `AdminPage` (Logs tab) | Lazy | `admin` only | Direct link to the Admin Logs tab (Activity Log + Automated Tests card). |
+| `/admin/support` | `AdminPage` (Support tab) | Lazy | `admin` only | Direct link to the Admin Support tab (manage public support contacts). |
 | `/projector` | `ProjectorPage` | Lazy (preloaded by `RouteGuard`) | `admin`, `projector` | Full-screen hall display driven in real time by `projector_state`. |
 
-**Navigation menu loading**: All 13 public pages that mount the navigation drawer (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelSubmitPage`, `RostersPage`, `RosterSportPage`, `PlayerProfilePage`, `RulesPage`, `CreditsPage`, `ContentPage`) use `LazyNavigationMenu`, which lazy-loads `NavigationMenu` and prefetches it during browser idle time (`requestIdleCallback` / 1.2s fallback). `HandbookPage`, `LoginPage`, `OwnerLoginPage`, and `ProjectorPage` do not mount `NavigationMenu`.
+**Navigation menu loading**: All 15 public pages that mount the navigation drawer (`HomePage`, `TeamsPage`, `SeasonTeamDetailPage`, `ResultsPage`, `RegisterPage`, `ReelsPage`, `ReelRegisterPage`, `ReelStatusPage`, `RostersPage`, `RosterSportPage`, `PlayerProfilePage`, `RulesPage`, `CreditsPage`, `SupportPage`, `ContentPage`) use `LazyNavigationMenu`, which lazy-loads `NavigationMenu` and prefetches it during browser idle time (`requestIdleCallback` / 1.2s fallback). `HandbookPage`, `LoginPage`, `OwnerLoginPage`, and `ProjectorPage` do not mount `NavigationMenu`.
 
 **Scroll behaviour**: `ScrollToTop` (mounted in `App.tsx`) sets `window.history.scrollRestoration = 'manual'` and jumps to the `#hash` target if present, or to the top of the page on route `pathname`/`hash` changes (ignoring query-string updates).
 
@@ -114,10 +119,10 @@ Authentication uses Supabase Auth (email/password). Each user's role is stored i
 
 | Role | Sign-in Route | Allowed Protected Routes | Database Access Summary |
 | --- | --- | --- | --- |
-| Public (unauthenticated / `anon`) | None | Public routes only | Read-only access to public views (`public_players`, `public_teams`, `public_results`, `public_squads`), public metadata (`seasons`, `sports`, `site_settings`, `carousel_items`, `credits_people`, `rules_documents`, `reel_settings`, non-admin `auction_settings`), and public RPCs (`submit_athlete_registration`, `attach_registration_photo`, `get_public_registration_config`, `submit_reel_entry`, `get_public_reel_gallery`, `handbook_list`, `get_public_results_version`, `keepalive`). |
+| Public (unauthenticated / `anon`) | None | Public routes only | Read-only access to public views (`public_players`, `public_teams`, `public_results`, `public_squads`), public metadata (`seasons`, `sports`, `site_settings`, `carousel_items`, `credits_people`, `rules_documents`, `reel_settings`, `support_contacts`, `team_co_owners`, non-admin `auction_settings`), and public RPCs (`submit_athlete_registration`, `attach_registration_photo`, `get_public_registration_config`, `submit_reel_registration_v2`, `get_reel_registration`, `update_reel_registration`, `get_public_reel_gallery`, `handbook_list`, `get_public_results_version`, `keepalive`). |
 | `owner` | `/owner-login` (also works on `/login`) | Public routes + Owner Panel on their own `/season/:id/teams/:teamId` | Can read their own `profiles` row, call `owner_team_overview()` for their own linked franchise (`teams.owner_user_id = auth.uid()`), and read/write their own rows in `owner_shortlist` (note: `owner_shortlist` is not wired into the UI). Cannot access `/admin` or `/projector`. |
 | `projector` | `/login` | Public routes + `/projector` | Can view `/projector` and read live projector/season data needed for the hall display (`projector_state`, `seasons`, `sports`, `teams`, `players`, `auction_settings`, `site_settings`, `credits_people`). Cannot run auction actions or access `/admin`. |
-| `admin` | `/login` | All routes including `/admin`, `/admin/logs`, `/projector` | Full read/write access across admin tables and all admin RPCs (`is_admin()`). Can manage owner accounts via the `manage-owner` Edge Function and delete owner accounts (never admin accounts) via `admin_delete_account`. |
+| `admin` | `/login` | All routes including `/admin`, `/admin/logs`, `/admin/support`, `/projector` | Full read/write access across admin tables and all admin RPCs (`is_admin()`). Can manage owner accounts via the `manage-owner` Edge Function and delete owner accounts (never admin accounts) via `admin_delete_account`. |
 
 **Fail-closed sign-in (`src/lib/data/auth.ts`)**: When a user signs in, `fetchUserRole` reads `profiles.role` for that user. If the query fails or returns no valid role, `fetchUserRole` returns `null`, and `signIn` immediately signs the user back out and throws an error. It does not fall back to a default role.
 
@@ -230,7 +235,7 @@ The server-side TypeScript/Deno source code for `manage-owner` is not stored in 
 
 ## 9. Admin Features, Page by Page
 
-The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with four sections (`Dashboard`, `LIVE`: `Auction` & `Projector`, `DATA`: `Athletes`, `Teams`, `Seasons`, `SYSTEM`: `Logs`, `Accounts`, `Setup`), plus an active season switcher, online-admins presence indicator, Appearance switcher (System / Light / Dark), Sign out, Launch Projector link, and a floating top-right **Confetti** button (`AdminLayout.tsx`, 4-second cooldown, triggers `trigger_confetti`).
+The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with four sections (`Dashboard`, `LIVE`: `Auction` & `Projector`, `DATA`: `Athletes`, `Teams`, `Seasons`, `SYSTEM`: `Logs`, `Accounts`, `Support`, `Setup`), plus an active season switcher, online-admins presence indicator, Appearance switcher (System / Light / Dark), Sign out, Launch Projector link, and a floating top-right **Confetti** button (`AdminLayout.tsx`, 4-second cooldown, triggers `trigger_confetti`).
 
 | Sidebar Item | Component(s) | What Organisers Can Do |
 | --- | --- | --- |
@@ -238,10 +243,11 @@ The Admin console (`/admin`) uses a collapsible sidebar (`AdminNav.tsx`) with fo
 | **Auction** | `AdminAuction.tsx`, `SquadAlertsTable.tsx`, `auction/QueueTable.tsx`, `auction/BidHistoryTable.tsx`, `auction/RecentSalesTable.tsx` | Live auction room: select sport tab, manage the per-sport player queue (search-add, bulk-add by athlete codes, reorder up/down, remove, clear), bring a player to stage, adjust bid amount using `bid_increments` shortcut buttons or manual entry, place bids for eligible sport teams, clear current bid, secure sale, mark unsold, return stage to idle, monitor **Squad Alerts** (any franchise with 4 or more sold players from one academic year), inspect bid history and recent sales, and undo the last sale. |
 | **Projector** | `AdminProjectorControl.tsx` | Control the hall projector (`/projector`): choose Idle Broadcast style (**Classic strip** or **Dot Board**), toggle the **Auction ticker** on live auction screens, set Summary screen rotation speed (4-20s), send/clear a live text announcement (up to 200 chars), send/clear an ephemeral broadcast photo (never stored in database; local same-browser `BroadcastChannel` up to 100 MB / 60 MP or cloud Realtime broadcast compressed under 180 KB for files `<= 5 MB`), run single or auto-rotating Teams & Purses slideshows, run single or auto-rotating Player Spotlights (filtered by All/Available/Sold/Unsold, 3-120s interval), switch to Summary, Credits (including **Skip rolling** via `skip_credits_roll`), or Holo card scenes, with an Auction Stage Guard warning whenever an auction is live. |
 | **Athletes** | `AdminAthletes.tsx`, `AdminPlayers.tsx`, `AdminRegistrationsTab.tsx`, `BulkRegisterPanel.tsx` | Combines the master athlete directory, season player pool, and pending self-registration queue. Add/edit athletes, upload photos, bulk-register athletes into the active season, review/edit/approve/reject self-registrations, clear approved history or purge rejected/incomplete registrations, and manage season player base points and assignments. (Note: manual team assignment calls `assign_player_to_team`, which is missing from `LIVE_SCHEMA_SNAPSHOT.md`; see Section 19.) |
-| **Teams** | `AdminTeams.tsx`, `AdminPurses.tsx` | Combines franchise management and purse management. Create/edit/delete teams, upload team logos (400px) and owner photos (600px), set/reset/remove owner login credentials via `manage-owner`, adjust individual purses (`Add`, `Deduct`, `Set`), view per-team purse transaction history, and run **Reset All Purses** for the season. |
+| **Teams** | `AdminTeams.tsx`, `AdminPurses.tsx` | Combines franchise management and purse management. Create/edit/delete teams, manage up to 4 co-owners per team (`team_co_owners`), upload team logos (400px) and owner photos (600px), set/reset/remove owner login credentials via `manage-owner`, adjust individual purses (`Add`, `Deduct`, `Set`), view per-team purse transaction history, and run **Reset All Purses** for the season. |
 | **Seasons** | `AdminSeasons.tsx` | Create a new season, switch the active season, rename or delete a season, export a full JSON season backup, and restore a backup JSON into a brand-new inactive season without overwriting existing data. |
 | **Logs** | `AdminLogs.tsx`, `TestResultsCard.tsx` | Browse the active season's live activity feed returned by `admin_activity_log` (bids placed/cleared, sales, sale reversals, and purse transactions), and inspect the **Automated tests** card displaying the latest Vitest build report from `src/generated/testResults.ts` (noting that SQL auction tests are run manually in Supabase). |
 | **Accounts** | `AdminAccounts.tsx` | View all accounts (`admin_list_accounts`), inspect active admin sessions (`admin_list_admin_sessions`), sign out other devices for the current admin, and delete `owner` accounts via `admin_delete_account` (admin accounts cannot be deleted here). |
+| **Support** | `AdminSupport.tsx` | Add, edit, reorder, and delete public support contact entries (`support_contacts`) displayed on `/support`. |
 | **Setup** | `AdminSetup.tsx` + setup cards | Six top-level tabs: **Display** (sub-groups: *Homepage* ticker items/speed/primary icon, *Auction room* bid increments & max squad size, *Effects* confetti fall speed, secured animation preview, projector Holo scene glitter & pulsate controls, *Media* Photo Optimizer), **Registration** (`RegistrationSetupCard`), **Content** (Help, About, Rules Text, and Privacy Policy Markdown editor + `CreditsSetupCard`), **Reels** (`ReelsSetupCard` + `ReelSubmissionsCard`), **Documents** (`RulesSetupCard` + `HandbookSetupCard`), and **Sports** (add, rename, reorder, delete playing roles per sport). |
 
 ---
@@ -359,10 +365,11 @@ The full-screen hall display lives at `/projector` (`src/pages/public/ProjectorP
 - **Rosters (`/rosters`, `/rosters/:sport`) and Player Profiles (`/players/:code`)**: Browsable directory of registered athletes per sport and individual athlete cards.
 - **Live Results (`/results`)**: Shows overall progress (sold, unsold, remaining), per-sport breakdowns, an auction summary `DotMatrixBoard` (lazy-loaded), and a filterable feed (default filter `sold`, 20 items per page) with an `"Updated M:SS ago"` timer powered by `resultsPoller.ts`.
 - **Self-Registration (`/register`)**: Public form gated by `registration_settings` (`is_open`, `opens_at`, `closes_at`, and organiser `registration_code`). Athletes enter full name, a 5-digit roll number, academic year, one or more sports with playing roles, and a portrait photo (cropped to 4:5), then submit via `submit_athlete_registration` and `attach_registration_photo`.
-- **Reels (`/reels`, `/reels/submit`)**: Competition information page and submission form gated by `reel_settings` (`is_visible`, `is_open`, `opens_at`, `closes_at`). Supports solo or team entries (up to `max_team_size`, default 4), per-roll entry caps (`max_per_roll`, default 1), and allowed video hosts (defaults: `instagram.com`, `youtube.com`, `youtu.be`, `drive.google.com`). Approved entries appear in the public gallery when `show_gallery` is enabled.
+- **Reels (`/reels`, `/reels/register`, `/reels/status`)**: Competition information page, registration form (`/reels/submit` redirects to `/reels/register`), and reference-code status/edit lookup gated by `reel_settings` (`is_visible`, `is_open`, `opens_at`, `closes_at`). Supports solo or team entries (up to `max_team_size`, default 4), per-roll entry caps (`max_per_roll`, default 1), and allowed video hosts (defaults: `instagram.com`, `youtube.com`, `youtu.be`, `drive.google.com`). Approved entries appear in the public gallery when `show_gallery` is enabled.
 - **Rules (`/rules`)**: Lists rules PDFs uploaded in Admin Setup (`rules_documents`) alongside optional Markdown rules text (`rules_page`).
 - **Handbooks (`/handbook`)**: Prompts for the shared access code (`handbook_settings.access_code`) and calls `handbook_list(p_code)` to unlock uploaded handbook PDFs (`handbooks`) without exposing the code client-side.
 - **Credits (`/credits`)**: Public showcase of core organisers (up to 12) and contributors from `credits_people`, with an **Export as image** button (`shareCreditsImage.ts`).
+- **Support (`/support`)**: Public contact directory loaded from `support_contacts` and managed in Admin Support.
 - **Help (`/help`), About (`/about`), and Privacy (`/privacy`)**: Markdown pages edited in Admin Setup (`help_page`, `about_page`, and `privacy_page` in `site_settings`). `/privacy` falls back to built-in defaults and includes a button to clear Fieldr browser data (`clearFieldrDeviceData`).
 
 ---
@@ -446,7 +453,7 @@ At startup, `src/App.tsx` checks `isSupabaseConfigured` (from `src/lib/data/clie
 - **Hosting (`vercel.json`)**: Deployed as a static Vite SPA on Vercel.
   - SPA rewrite rule: `/((?!assets/|images/).*)` rewrites to `/index.html` (so missing asset/image paths do not return HTML).
   - Cache headers: `/assets/*` cached 1 year (`immutable`); `/images/*` cached 1 day with 7-day `stale-while-revalidate`.
-  - Security headers on all responses: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Content-Security-Policy-Report-Only` (reports violations without blocking requests).
+  - Security headers on all responses: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, and `Content-Security-Policy-Report-Only` (reports violations without blocking requests).
 - **Build pipeline (`package.json`)**: `npm run build` runs `node scripts/generate-test-report.mjs && vite build`. The test-report script runs Vitest and writes `src/generated/testResults.ts` so the Admin Logs page can show test status; if Vitest cannot run, it writes `status: 'unavailable'` without failing the build.
 - **GitHub Actions (`.github/workflows/`)**:
   - `apply-update.yml`: When an `update.zip` archive is pushed to `main`, extracts `files/` (and applies optional `DELETE.txt`), rejects absolute paths, `..`, `.git`, and `.github`, deletes `update.zip`, and commits `"Apply update.zip"`.
@@ -459,7 +466,8 @@ At startup, `src/App.tsx` checks `isSupabaseConfigured` (from `src/lib/data/clie
 ### 18.1 Performance Optimisations Verified in Code
 
 - **Route-level code splitting**: Every page except `HomePage` is lazy-loaded via `lazyWithRetry` (which reloads cleanly if a stale deployment chunk fails to fetch).
-- **Deferred navigation menu**: All 13 public pages with the navigation drawer load `NavigationMenu` lazily and prefetch it during browser idle time (`LazyNavigationMenu.tsx`).
+- **Deferred navigation menu**: All 15 public pages with the navigation drawer load `NavigationMenu` lazily and prefetch it during browser idle time (`LazyNavigationMenu.tsx`).
+- **Early content prefetch & instant Markdown fallback**: `src/lib/pageContent.ts` prefetches `site_settings` pages on initial route load for `/help`, `/about`, `/rules`, and `/privacy` with `localStorage` caching, while `MarkdownLite` renders immediately as the `Suspense` fallback until `MarkdownContent` (`react-markdown`) finishes loading.
 - **Self-hosted fonts**: Bundled via `@fontsource/*` with zero third-party font network round-trips.
 - **Image compression & long-lived caching**: Player photos are stored as both 240px thumbnails and capped 1600px originals with 1-year cache headers; an Admin **Photo Optimizer** (`PhotoOptimizerCard.tsx`) rebuilds older unoptimized photos.
 - **Projector image preloading**: `ProjectorPage` preloads thumbnails in batches (concurrency 4, up to 28 background thumbnails) and maintains a 40-image decoded LRU cache with a 2-second decode gate before swapping player cards.
@@ -468,16 +476,20 @@ At startup, `src/App.tsx` checks `isSupabaseConfigured` (from `src/lib/data/clie
 
 ### 18.2 Automated Unit Tests (`npx vitest run`)
 
-All **8 test files / 100 tests** pass:
+All **12 test files / 135 tests** pass:
 
 | Test File | Tests | What It Covers |
 | --- | --- | --- |
-| `src/lib/utils.test.ts` | 29 | Points formatting, initials, team color validation, and `validatePdfFile` / `MAX_PDF_BYTES` (20 MB). |
+| `src/lib/utils.test.ts` | 36 | Points formatting, initials, team color validation, and `validatePdfFile` / `MAX_PDF_BYTES` (20 MB). |
 | `src/components/home/athleteDeckUtils.test.ts` | 26 | Homepage athlete card deck shuffling, filtering, and layout helpers. |
 | `src/lib/errors.test.ts` | 20 | Error message normalization and `Stale:` conflict detection. |
+| `src/lib/reelFormat.test.ts` | 19 | Reel URL host validation, phone/name normalization, and formatting helpers. |
 | `src/lib/queryCache.test.ts` | 11 | Client-side cache TTL, invalidation, and request deduplication. |
-| `src/lib/reelFormat.test.ts` | 8 | Reel URL host validation and formatting helpers. |
+| `src/lib/shareCreditsLayout.test.ts` | 7 | Shareable credits card layout calculations. |
+| `src/components/ui/FitText.test.ts` | 4 | Dynamic single-line fit-text sizing helpers. |
 | `src/lib/academicYears.test.ts` | 3 | Academic year label formatting. |
+| `src/lib/data/reels.test.ts` | 3 | Reel data normalization and validation helpers. |
+| `src/lib/data/support.test.ts` | 3 | Support contact normalization and ordering helpers. |
 | `src/lib/creditsGroups.test.ts` | 2 | Grouping and splitting credits people into core and contributor sections. |
 | `src/lib/data/registrations.test.ts` | 1 | Registration roll-number validation helpers. |
 
@@ -587,7 +599,7 @@ These procedures translate the verified code and database behaviour into step-by
 
 1. Open **Setup -> Reels** (`ReelsSetupCard`):
    - Fill in title, tagline, theme, rules/eligibility/instructions Markdown, prizes, judging criteria, key dates, FAQs, categories, allowed video hosts, `max_per_roll`, and `max_team_size`.
-   - Toggle **Visible** so `/reels` is viewable, and toggle **Open** (plus optional `opens_at` / `closes_at`) to accept submissions at `/reels/submit`.
+    - Toggle **Visible** so `/reels` is viewable, and toggle **Open** (plus optional `opens_at` / `closes_at`) to accept registrations at `/reels/register` (with status and edit lookup at `/reels/status`).
 2. Review submitted entries in **Setup -> Reels** (`ReelSubmissionsCard`), verify the link and roll numbers, add admin notes if needed, and approve or reject entries.
 3. Toggle **Show gallery** when ready to display approved entries publicly on `/reels` (`get_public_reel_gallery`).
 4. *To be confirmed by organisers*: Theme, judging panel and rubric weights, prize details, submission deadlines, and whether the public gallery opens before or after winners are announced.
@@ -606,7 +618,7 @@ These procedures translate the verified code and database behaviour into step-by
    - What a backup includes: `season`, `auction_settings`, `teams` (excluding auth secrets/passwords), `athletes`, `players`, `purse_transactions`, `auction_queue`, `auction_bids`, and `auction_sales` (`restore_season_backup`).
    - What a backup does **not** include: `sports` definitions, Supabase Auth user accounts/passwords, storage bucket binary files (it stores URLs/paths only), self-registration rows, reel submissions, handbooks, or rules PDFs.
    - Restoring a backup always creates a **new inactive season**; it never overwrites the live season.
-2. **Monitoring logs & test health**: Open **Logs** (`/admin/logs`) to review the active season's activity log (`admin_activity_log`: bids placed/cleared, sales, sale reversals, and purse transactions) and confirm the **Automated tests** card shows the latest build's Vitest pass count (100 tests across 8 files). Remember that SQL auction tests are run manually in Supabase.
+2. **Monitoring logs & test health**: Open **Logs** (`/admin/logs`) to review the active season's activity log (`admin_activity_log`: bids placed/cleared, sales, sale reversals, and purse transactions) and confirm the **Automated tests** card shows the latest build's Vitest pass count (135 tests across 12 files). Remember that SQL auction tests are run manually in Supabase.
 3. **Admin session hygiene**: Open **Accounts** (`AdminAccounts`) before auction day to verify who holds `admin` or `projector` roles, review active admin sessions, and sign out any stale devices.
 4. *To be confirmed by organisers*: Backup storage location (for example, shared organiser drive), backup schedule during auction day, and who is authorised to hold `admin` credentials.
 
@@ -628,3 +640,60 @@ These procedures translate the verified code and database behaviour into step-by
 - **Secured / Sold**: Finalising the winning bid for a staged player via `auction_secure`, which marks the player `sold`, deducts the team's purse, logs the sale, and plays the projector celebration.
 - **Stage Guard**: Warning banner and confirmation dialog in Admin Projector Control when switching projector scenes while an auction is active on stage.
 - **Stale error**: A database rejection whose message starts with `Stale:`, raised when another admin changed the player or bid on stage before your click completed.
+
+---
+
+## 22. Cleanup and Optimization Audit (8 Dec 2026)
+
+Full read-only repository audit followed by strictly guarded SAFE fixes only (zero behaviour, visual, database, dependency, or exported-signature changes).
+
+### 22.1 SAFE Changes Applied
+
+- `public/images/icons/icon-192.png`: Deleted unreferenced 37 KB legacy PWA icon after full-repo verification (0 code/HTML/config references).
+- `public/images/icons/icon-512.png`: Deleted unreferenced 173 KB legacy PWA icon after full-repo verification (0 code/HTML/config references).
+- `src/pages/public/ReelRegisterPage.tsx`: Tracked the copy-reference `setTimeout` in a ref and cleared it on repeat clicks and component unmount.
+- `src/pages/public/ReelStatusPage.tsx`: Tracked the copy-reference `setTimeout` in a ref and cleared it on repeat clicks and component unmount.
+- `src/components/home/AthleteDeck.tsx`: Tracked focus `requestAnimationFrame` and drag-reset `setTimeout` handles and cancelled/cleared them on reschedule and unmount.
+- `src/components/layout/FooterMark.tsx`: Added explicit `width={size}` and `height={size}` attributes to the two fixed-size `.fmk-fire` `<img>` elements.
+- `src/pages/admin/AdminProjectorControl.tsx`: Added `decoding="async"` to the selected broadcast preview `<img>` element.
+- `docs/PROJECT_REFERENCE.md`: Corrected stale page/module/test/route/header documentation and appended this dated audit section.
+- `docs/CLEANUP_REPORT.md`: Updated inaccurate entries for `B3` (`icon-180.png` / deleted PWA icons) and `C9` (`reels.ts` explicit columns).
+- `README.md`: Updated the project structure tree to reflect current public/admin pages, components, and data modules.
+- `src/pages/public/HomePage.tsx` (8 Dec 2026): Wrapped `getPublicPlayerSportRows(resolvedSeason.id)` in `try/catch`, logging via `logError` and falling back to an empty array on failure.
+- `src/pages/public/ReelsPage.tsx` (8 Dec 2026): Guarded gallery `item.reel_url` links to allow only trimmed `http://` or `https://` URLs and omit the anchor otherwise.
+- `src/pages/public/SupportPage.tsx` (8 Dec 2026): Deduplicated `window` focus and `document` visibilitychange refetches within a 1s window while preserving unmount cleanup.
+
+### 22.2 NEEDS APPROVAL
+
+| File | Issue | Risk | Suggested Fix | Effort |
+| --- | --- | --- | --- | --- |
+| `src/pages/public/ProjectorPage.tsx`, `src/components/projector/AuctionTicker.tsx`, `src/components/projector/SummaryScene.tsx` | Overlapping `usePublicResults()` poller + 30s `site_settings` poller + 5 separate Realtime channels on `/projector` while `ProjectorPage` already receives live `players` and `teams`. | Medium (live hall display sync) | Pass live `players`/`teams` into `AuctionTicker` and `SummaryScene` and multiplex the 4 `postgres_changes` subscriptions onto 1 channel. | Medium-Large |
+| `vite.config.ts` (`inlineEntryCss`) | Inlines ~169 KB compiled CSS into uncached `dist/index.html` (~171 KB) while also emitting `dist/assets/index-*.css`, inflating every cold HTML load on `/`, `/help`, `/about`. | Medium (changes cold first-paint waterfall and cache behaviour) | Remove `inlineEntryCss` or restrict inlining to critical above-the-fold styles so `index.html` stays small and `index-*.css` is cached for 1 year. | Small |
+| `public/images/about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg` | Four unreferenced JPEGs (~1.35 MB total) with 0 code references (`MarkdownContent` disables `img` tags). | Medium (could break external direct links if any exist) | Confirm zero external references and delete the four files. | Small |
+| `src/pages/admin/AdminPage.tsx` | Passes full 6-table `onRefresh={loadAllData}` to `AdminSeasons`, `AdminTeams`, `AdminPurses`, `AdminAthletes`, `AdminPlayers`, `AdminProjectorControl`, and `AdminSetup`. | Medium (admin state freshness across tabs) | Pass slice-specific refresh callbacks (`refreshTeamsOnly`, `refreshPlayersOnly`, `refreshSeasonsOnly`) where full reloads are unnecessary. | Medium |
+| `src/pages/admin/AdminSetup.tsx` | Realtime subscription on `site_settings` unconditionally calls `loadSettings()`, which can overwrite unsaved local Markdown edits; file is a ~2,900-line monolith re-rendering on keystrokes/slider ticks. | Medium (editing workflow and state isolation) | Guard `loadSettings()` against dirty content fields (or prompt before overwriting) and split setup tab sections into memoised child components. | Medium-Large |
+| `src/pages/public/ContentPage.tsx` (line 31), `src/pages/public/RulesPage.tsx` (line 45) | Uses raw `React.lazy` instead of `lazyWithRetry` for `MarkdownContent`, so stale chunk errors after a deploy will not auto-retry on `/help`, `/about`, `/privacy`, `/rules`. | Low (chunk recovery path) | Switch `React.lazy` to `lazyWithRetry` matching `App.tsx` and `ReelRegisterPage.tsx`. | Small |
+| 7 pages with 10 ESLint `react-hooks/exhaustive-deps` warnings (`AdminAuction`, `AdminProjectorControl`, `AdminSetup`, `PlayerProfilePage`, `ProjectorPage`, `SeasonTeamDetailPage`, `TeamsPage`) | Missing hook dependencies and `safeTeams` fallback array recreated every render (invalidating `useMemo` in `AdminProjectorControl.tsx`). | Low-Medium (hook dependency changes can alter effect cadence) | Memoise `safeTeams` and stabilize callbacks (`useCallback` / ref patterns) to reach 0 ESLint warnings without triggering refetch loops. | Medium |
+| `src/pages/public/TeamsPage.tsx`, `src/pages/public/SeasonTeamDetailPage.tsx` | Missing `useMemo` on derived lists/filters causing repeated per-render sorting/grouping work. | Low | Memoise filtered and grouped squad arrays with `useMemo`. | Small |
+| `src/pages/public/ResultsPage.tsx`, `src/components/public/ResultLedgerRow.tsx` | Two concurrent 1-second `setInterval` timers run simultaneously while `/results` is visible (`UpdatedAgoText` and `soldTickTimer`). | Low | Consolidate into one shared 1-second tick subscription. | Small |
+| `src/lib/data/support.ts` (line 201), `src/lib/data/coOwners.ts` (line 126) | Sequential `for`-loop updates execute N round-trips one by one when reordering support contacts or saving up to 4 co-owners. | Low-Medium (partial failure semantics) | Batch concurrent updates with `Promise.all` (or atomic backend operation if later approved). | Small |
+| `src/pages/public/TeamsPage.tsx`, `src/pages/public/ResultsPage.tsx`, `src/pages/admin/AdminTeams.tsx`, plus 9 components | `SPORT_ORDER` constant duplicated in 3 files; `prefers-reduced-motion` `matchMedia` listener boilerplate duplicated across ~9 components. | Low (refactor touches multiple files) | Derive `SPORT_ORDER` from `src/lib/sports.ts` and extract a shared `usePrefersReducedMotion()` hook. | Small-Medium |
+| `src/main.tsx` (lines 21-75) | `cleanupLegacyServiceWorkers()` still executes on first visit for returning devices after PWA removal. | Low | Decide whether enough time has elapsed since PWA removal to delete the legacy unregister routine. | Small |
+| `src/lib/data/players.ts` (6 admin queries) | Admin player queries still fetch all columns on `players` (`*`) alongside joined `athletes(...)`. | Low | Replace wildcard selection with an explicit column constant matching `reels.ts` and `public_players`. | Small |
+| `vercel.json` | `Content-Security-Policy-Report-Only` logs CSP violations without enforcing them. | Medium (enforcing CSP can block third-party/storage URLs if incomplete) | Audit production CSP reports and promote to enforcing `Content-Security-Policy` once clean. | Small |
+| `src/lib/data/players.ts` (line 670) | Calls `assign_player_to_team` RPC, which is absent from `LIVE_SCHEMA_SNAPSHOT.md`. | Medium (manual player assignment path) | Verify existence in live Supabase project or hide/guard manual assignment if deprecated. | Small |
+| `src/lib/data/players.ts`, `src/components/roster/RosterPlayerCard.tsx`, `src/components/common/MarkdownLite.tsx`, `src/pages/admin/AdminTeams.tsx`, `src/pages/public/HomePage.tsx`, `src/hooks/useAdminRealtime.tsx` | 8 non-null assertions (`!`) and 1 `as unknown as PublicPlayer` cast. | Low (defensive runtime safety) | Replace non-null assertions with explicit guards and narrow types cleanly. | Small |
+| ~93 exported symbols across `src/` | Exported types, interfaces, functions, and constants have zero external imports (used only inside their defining files); left intact per file-signature guardrail. | Low | Strip unused `export` keywords in a dedicated API-surface cleanup pass once approved. | Small |
+| `src/pages/public/ProjectorPage.tsx`, `src/components/public/DotMatrixBoard.tsx` | Large lazy-loaded modules (~2,770 and ~3,900 lines). | High (live broadcast canvas & scene timing) | Keep intact unless projector frame drops or maintenance friction justify splitting. | Large |
+
+### 22.3 INFO Notes
+
+- **Dependency audit (read-only)**: All 16 runtime dependencies in `package.json` are actively imported and used (`vgpu` powers the lazy projector `holo` scene). Note that `@number-flow/react` is not present in `package.json` (already absent before this audit). `@typescript/typescript6` (loaded dynamically by `eslint.config.js`) and `tailwindcss` (loaded via `@tailwindcss/vite`) are active devDependencies.
+- **Static code hygiene**: Zero unused source files, zero unused local variables/imports/parameters (`tsc --noEmit --noUnusedLocals --noUnusedParameters` passes with 0 errors), zero `TODO`/`FIXME`/`HACK` markers, zero commented-out code blocks, and zero `console.log` statements in `src/` (only intentional `console.error` in `src/lib/logger.ts` and `src/components/layout/ErrorBoundary.tsx`; `scripts/generate-test-report.mjs` uses `console.log` intentionally for build CLI status). Only 1 `eslint-disable` / `any` exists (`src/lib/lazyWithRetry.ts:88-89` generic `ComponentType<any>`).
+- **Security hygiene (read-only)**: Zero hardcoded Supabase URLs, keys, JWTs, or old project IDs in the repo; environment variables are accessed strictly via `import.meta.env`. Zero `service_role` usage on the client. Zero `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `document.write`, `eval`, or `new Function`. `MarkdownContent` disables `img` elements and relies on `react-markdown` default URL sanitization; `MarkdownLite` blocks unsafe link schemes (`https?://`, `mailto:`, `/`, `#` only).
+- **Render-blocking check on `/`, `/help`, `/about`**:
+  - Fonts (`@fontsource/dm-sans`, `@fontsource/syne`, `@fontsource/dotgothic16`) are self-hosted with zero external Google Fonts blocking requests.
+  - `HomePage` stays in the entry bundle for immediate paint, lazy-loads `AthleteDeck` and `LazyNavigationMenu`, and defers athlete deck data fetches via `requestIdleCallback`.
+  - `/help` and `/about` (`ContentPage`) prefetch content early via `src/lib/pageContent.ts` with `localStorage` caching and render `MarkdownLite` immediately while `MarkdownContent` (`react-markdown`) lazy-loads.
+  - The main remaining cold-load overhead on `/`, `/help`, and `/about` is `inlineEntryCss` (~169 KB CSS embedded into uncached `dist/index.html`, listed under NEEDS APPROVAL).
+- **Test & lint baseline**: TypeScript (`npm run lint`) passes with 0 errors; ESLint passes with 0 errors and 10 pre-existing `react-hooks/exhaustive-deps` warnings; Vitest passes all 12 test files / 135 tests.

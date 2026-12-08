@@ -173,6 +173,15 @@ export const ReelRegisterPage: React.FC = () => {
   const [serverError, setServerError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<SubmittedSummary | null>(null)
   const [copiedRef, setCopiedRef] = useState(false)
+  const copiedTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -297,7 +306,13 @@ export const ReelRegisterPage: React.FC = () => {
     try {
       await navigator.clipboard.writeText(refCode)
       setCopiedRef(true)
-      window.setTimeout(() => setCopiedRef(false), 2000)
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null
+        setCopiedRef(false)
+      }, 2000)
     } catch {
       // Clipboard may be unavailable in restricted contexts
     }

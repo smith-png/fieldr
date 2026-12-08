@@ -421,37 +421,44 @@ export const ReelsPage: React.FC = () => {
                   </span>
                 </div>
                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {gallery.map((item) => (
-                    <li
-                      key={item.id}
-                      className="pub-card-lift bg-surface border border-border hover:border-accent-bright rounded-2xl p-5 flex flex-col gap-3 min-w-0"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <p className="font-syne font-bold text-base text-text leading-snug break-words">
-                          {item.reel_title}
-                        </p>
-                        <p className="text-xs text-muted break-words">
-                          {item.participation === 'team' && item.team_name
-                            ? `${item.team_name} (team)`
-                            : item.full_name}
-                        </p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 pt-3 mt-auto border-t border-border">
-                        <span className="font-mono text-[11px] text-muted truncate">
-                          {item.category}
-                        </span>
-                        <a
-                          href={item.reel_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="relative hit-44 inline-flex items-center gap-1.5 text-xs font-medium text-accent-bright hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright shrink-0"
-                        >
-                          <span>Watch reel</span>
-                          <ArrowSquareOut size={14} weight="regular" />
-                        </a>
-                      </div>
-                    </li>
-                  ))}
+                  {gallery.map((item) => {
+                    const trimmedUrl =
+                      typeof item.reel_url === 'string' ? item.reel_url.trim() : ''
+                    const safeReelUrl = /^https?:\/\//i.test(trimmedUrl) ? trimmedUrl : null
+                    return (
+                      <li
+                        key={item.id}
+                        className="pub-card-lift bg-surface border border-border hover:border-accent-bright rounded-2xl p-5 flex flex-col gap-3 min-w-0"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <p className="font-syne font-bold text-base text-text leading-snug break-words">
+                            {item.reel_title}
+                          </p>
+                          <p className="text-xs text-muted break-words">
+                            {item.participation === 'team' && item.team_name
+                              ? `${item.team_name} (team)`
+                              : item.full_name}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between gap-3 pt-3 mt-auto border-t border-border">
+                          <span className="font-mono text-[11px] text-muted truncate">
+                            {item.category}
+                          </span>
+                          {safeReelUrl && (
+                            <a
+                              href={safeReelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="relative hit-44 inline-flex items-center gap-1.5 text-xs font-medium text-accent-bright hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright shrink-0"
+                            >
+                              <span>Watch reel</span>
+                              <ArrowSquareOut size={14} weight="regular" />
+                            </a>
+                          )}
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               </section>
             )}

@@ -73,6 +73,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const wasDraggedRef = useRef<boolean>(false)
   const dismissTimerRef = useRef<number | null>(null)
   const dealTimerRef = useRef<number | null>(null)
+  const dragResetTimerRef = useRef<number | null>(null)
+  const focusRafRef = useRef<number | null>(null)
   const deckPressStartRef = useRef<{ x: number; y: number } | null>(null)
   const deckMovedRef = useRef<boolean>(false)
   const isShufflingRef = useRef<boolean>(false)
@@ -188,6 +190,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       isMountedRef.current = false
       if (dismissTimerRef.current !== null) window.clearTimeout(dismissTimerRef.current)
       if (dealTimerRef.current !== null) window.clearTimeout(dealTimerRef.current)
+      if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current)
+      if (focusRafRef.current !== null) window.cancelAnimationFrame(focusRafRef.current)
     }
   }, [])
 
@@ -203,7 +207,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
 
     if (reducedMotion) {
       setDeckPhase('open')
-      window.requestAnimationFrame(() => {
+      if (focusRafRef.current !== null) window.cancelAnimationFrame(focusRafRef.current)
+      focusRafRef.current = window.requestAnimationFrame(() => {
+        focusRafRef.current = null
         cardButtonRefs.current[0]?.focus({ preventScroll: true })
       })
       return
@@ -321,7 +327,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       setOpenCode(null)
       if (!reducedMotion) setSheenCounter((c) => c + 1)
       if (moveDomFocus) {
-        window.requestAnimationFrame(() => {
+        if (focusRafRef.current !== null) window.cancelAnimationFrame(focusRafRef.current)
+        focusRafRef.current = window.requestAnimationFrame(() => {
+          focusRafRef.current = null
           cardButtonRefs.current[wrapped]?.focus({ preventScroll: true })
         })
       }
@@ -375,7 +383,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       if (deckPhase !== 'open' || players.length <= 1) return
       if (Math.abs(info.offset.x) > 12) {
         wasDraggedRef.current = true
-        window.setTimeout(() => { wasDraggedRef.current = false }, 120)
+        if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current)
+        dragResetTimerRef.current = window.setTimeout(() => {
+          dragResetTimerRef.current = null
+          wasDraggedRef.current = false
+        }, 120)
       }
       if (info.offset.x < -48 || info.velocity.x < -320) handleStep(1)
       else if (info.offset.x > 48 || info.velocity.x > 320) handleStep(-1)
@@ -389,7 +401,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       if (deckPhase !== 'open' || players.length <= 1) return
       if (Math.abs(info.offset.x) > 12) {
         wasDraggedRef.current = true
-        window.setTimeout(() => { wasDraggedRef.current = false }, 160)
+        if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current)
+        dragResetTimerRef.current = window.setTimeout(() => {
+          dragResetTimerRef.current = null
+          wasDraggedRef.current = false
+        }, 160)
       }
       const swipedLeft = info.offset.x < -68 || info.velocity.x < -360
       const swipedRight = info.offset.x > 68 || info.velocity.x > 360

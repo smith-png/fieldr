@@ -30,6 +30,7 @@ export const SupportPage: React.FC = () => {
 
   const isMountedRef = useRef(true)
   const latestReqIdRef = useRef(0)
+  const lastReturnFetchAtRef = useRef(0)
 
   const fetchContacts = useCallback(async (options?: { showLoading?: boolean }) => {
     const reqId = ++latestReqIdRef.current
@@ -52,14 +53,22 @@ export const SupportPage: React.FC = () => {
 
   useEffect(() => {
     isMountedRef.current = true
+    lastReturnFetchAtRef.current = Date.now()
     void fetchContacts({ showLoading: true })
 
-    const handleFocus = () => {
+    const triggerReturnFetch = () => {
+      const now = Date.now()
+      if (now - lastReturnFetchAtRef.current < 1000) return
+      lastReturnFetchAtRef.current = now
       void fetchContacts()
+    }
+
+    const handleFocus = () => {
+      triggerReturnFetch()
     }
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void fetchContacts()
+        triggerReturnFetch()
       }
     }
 

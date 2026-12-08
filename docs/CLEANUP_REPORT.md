@@ -114,7 +114,7 @@
 | Rehearsal mode | **Clean** (0 UI leftovers) | **Clean** (accurately noted as legacy DB column only) | — |
 | Volunteer roles | **Clean** (0 references) | **Clean** | — |
 | Console shortcuts | **Clean** (0 references) | **Clean** | — |
-| PWA support | Transitional cleanup (`src/main.tsx:21-75`) + `apple-touch-icon` (`index.html:27`, `public/images/icons/icon-192.png`) — *Needs Decision* | **Clean** | **B3** |
+| PWA support | Transitional cleanup (`src/main.tsx:21-75`) — *Needs Decision* (`icon-192.png`/`icon-512.png` removed 8 Dec 2026; `index.html` links `icon-180.png` for iOS bookmarks) | **Clean** | **B3** |
 
 *(Checked `TODO` / `FIXME` / `HACK` / `XXX` and `console.log` across `src/`: **0 matches**. Only `src/lib/logger.ts:2` and `src/components/layout/ErrorBoundary.tsx:95` call `console.error`.)*
 
@@ -128,11 +128,11 @@
 - **Evidence:** Verification date was 4 Dec 2026; Section 3 and Section 9 omitted `AdminConfettiButton`, `SquadAlertsTable`, and `src/components/admin/auction/{QueueTable,BidHistoryTable,RecentSalesTable}.tsx` (plus the Squad Alerts feature). `README.md` was re-verified and matches current code.
 - **Action Taken:** Updated the verification date and Sections 3 & 9 in `docs/PROJECT_REFERENCE.md`.
 
-### B3 — PWA leftovers (`cleanupLegacyServiceWorkers` and `apple-touch-icon`) — **Needs Decision**
-- **File:Line:** `src/main.tsx:21-75`, `index.html:27`, `public/images/icons/icon-192.png`
-- **Evidence:** `src/main.tsx` runs `cleanupLegacyServiceWorkers()` on every boot (gated by `fieldr_legacy_sw_cleaned_v1`) to unregister legacy service workers; `index.html:27` still links `<link rel="apple-touch-icon" href="/images/icons/icon-192.png" />`.
-- **Confidence:** Unsure *(retaining `cleanupLegacyServiceWorkers` helps returning devices that have not visited since PWA removal, and `apple-touch-icon` still provides an iOS bookmark icon)* | **Risk:** Low
-- **Status:** Left untouched — see **Questions for Decision (#2, #3)**.
+### B3 — PWA leftover (`cleanupLegacyServiceWorkers`) — **Needs Decision**
+- **File:Line:** `src/main.tsx:21-75`
+- **Evidence:** `src/main.tsx` runs `cleanupLegacyServiceWorkers()` on every boot (gated by `fieldr_legacy_sw_cleaned_v1`) to unregister legacy service workers. (`index.html` now links `apple-touch-icon` to `icon-180.png`, and the unreferenced `public/images/icons/icon-192.png` and `icon-512.png` files were deleted on 8 Dec 2026.)
+- **Confidence:** Unsure *(retaining `cleanupLegacyServiceWorkers` helps returning devices that have not visited since PWA removal)* | **Risk:** Low
+- **Status:** Left untouched — see **Questions for Decision (#2)**.
 
 ### B4 — Defensive `players_bought` fallback & `owner_shortlist` doc note — **Needs Decision**
 - **File:Line:** `src/pages/public/SeasonTeamDetailPage.tsx:1013`, `docs/PROJECT_REFERENCE.md:118, 167, 491`
@@ -195,9 +195,9 @@
 - **Evidence:** `inlineEntryCss` embeds the entire compiled stylesheet directly inside `dist/index.html` (171 KB, `no-cache`) while also emitting `dist/assets/index-*.css` (169 KB).
 - **Confidence:** Likely | **Risk:** Medium — see **Questions for Decision (#5)**.
 
-### C9 — Remaining `.select('*')` queries in `src/lib/data/reels.ts` and `players.ts` — **Partially Done**
-- **Completed:** `getPublicPlayerSportRows(seasonId)` now filters by `season_id` in SQL.
-- **Remaining:** `src/lib/data/reels.ts:362, 389` still use `.select('*')` on `reel_submissions`; `src/lib/data/players.ts` admin queries use `.select('*, athletes(...)')`.
+### C9 — Remaining wildcard table queries in `src/lib/data/players.ts` — **Partially Done**
+- **Completed:** `getPublicPlayerSportRows(seasonId)` filters by `season_id` on the server, and `src/lib/data/reels.ts` now uses explicit `REEL_SUBMISSION_COLUMNS`.
+- **Remaining:** `src/lib/data/players.ts` admin queries (6 locations) still select all base columns alongside joined `athletes(...)`.
 - **Confidence:** Certain | **Risk:** Low
 
 ### C10 — 10 ESLint `react-hooks/exhaustive-deps` warnings — **Open**
@@ -237,7 +237,7 @@
 | Batch | Focus | Included Finding IDs | Overall Risk | Estimated Effort |
 | --- | --- | --- | --- | --- |
 | **Done (5 Dec 2026)** | Safe dead code, unused CSS/shim/function, constant objects, 94 internal-only exports, stale comments, doc sync | `A1`, `A2`, `A3`, `A4`, `A5`, `B1`, `B2` | **Low** | Complete |
-| **Next Batch 1** | ESLint 0-warning cleanup (`react-hooks/exhaustive-deps`), `SPORT_ORDER` dedup, `ResultsPage` shared 1s timer, `TeamsPage`/`SeasonTeamDetailPage` memoisation, explicit column lists in `reels.ts` | `B5`, `C9`, `C10`, `C11`, `C12` | **Low–Medium** | Medium (~150 lines) |
+| **Next Batch 1** | ESLint 0-warning cleanup (`react-hooks/exhaustive-deps`), `SPORT_ORDER` dedup, `ResultsPage` shared 1s timer, `TeamsPage`/`SeasonTeamDetailPage` memoisation, explicit column lists in `players.ts` | `B5`, `C9`, `C10`, `C11`, `C12` | **Low–Medium** | Medium (~150 lines) |
 | **Next Batch 2** | Realtime & network optimisations (Projector channel multiplexing + ticker/summary poller removal, Admin slice-specific `onRefresh`, `AdminSetup` dirty-edit guard) | `C2`, `C3`, `C4` | **Medium** | Medium–Large (~200 lines) |
 | **Next Batch 3** | Decision-dependent & structural items (unreferenced JPEGs, legacy PWA cleanup, `players_bought` fallback, `inlineEntryCss`, duplicate Confetti button, `AdminSetup` split) | `A6`*, `B3`*, `B4`*, `B6`*, `B7`, `C5`*, `C13` | **Medium** | Variable (*items with `*` require sign-off*) |
 
@@ -258,7 +258,15 @@
 
 1. **Unreferenced `/public/images` JPEGs (`A6` — 1.35 MB):** Do your live Supabase `site_settings` (`about_page` / `help_page` Markdown) or any external links reference `/images/about.jpg`, `/images/help.jpg`, `/images/desktop.jpg`, or `/images/mobile.jpg`? If not, should they be deleted?
 2. **Legacy PWA service-worker cleanup (`B3`):** Should `cleanupLegacyServiceWorkers()` in `src/main.tsx:21-75` remain for returning visitors who previously installed the PWA, or is it safe to remove now?
-3. **iOS `apple-touch-icon` (`B3`):** Should `<link rel="apple-touch-icon" href="/images/icons/icon-192.png" />` (`index.html:27`) and `public/images/icons/icon-192.png` stay for iOS home-screen bookmarks, or be removed as a PWA leftover?
+3. **iOS `apple-touch-icon` (`B3`):** Resolved for `icon-192.png` / `icon-512.png` (unreferenced files deleted 8 Dec 2026); `index.html` links `<link rel="apple-touch-icon" sizes="180x180" href="/images/icons/icon-180.png" />` for iOS home-screen bookmarks.
 4. **Owner Panel `players_bought` key fallback & `owner_shortlist` doc note (`B4`):** Does the live `owner_team_overview` RPC ever return `players_bought` (otherwise `SeasonTeamDetailPage.tsx:1013` stays untouched), and should `docs/PROJECT_REFERENCE.md` keep noting the unused `owner_shortlist` table?
 5. **CSS inlining in `vite.config.ts` (`C5`):** `inlineEntryCss` embeds 169 KB of CSS into `dist/index.html` (171 KB, `no-cache`). Keep it for single-request cold first paint, or switch to standard cached `index-*.css`?
 6. **Duplicate Confetti trigger (`B6`):** Keep the "Test Confetti" button in `AdminSetup -> Display -> Effects` alongside the floating top-right `AdminConfettiButton` in `AdminLayout`, or remove the duplicate in `AdminSetup`?
+
+---
+
+## Follow-Up Safe Fix Batch — Done (8 Dec 2026)
+
+- **Done (8 Dec 2026) — `src/pages/public/HomePage.tsx`:** Wrapped `getPublicPlayerSportRows(resolvedSeason.id)` in `try/catch`, logging via `logError` and falling back to an empty array on failure.
+- **Done (8 Dec 2026) — `src/pages/public/ReelsPage.tsx`:** Guarded gallery `item.reel_url` links to allow only trimmed `http://` or `https://` URLs and hide the anchor otherwise.
+- **Done (8 Dec 2026) — `src/pages/public/SupportPage.tsx`:** Deduplicated `window` focus and `document` visibilitychange refetches within a 1s window while preserving unmount cleanup.

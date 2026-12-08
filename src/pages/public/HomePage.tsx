@@ -32,6 +32,7 @@ import { getSports } from '../../lib/data/teams'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import { prefetchRoute } from '../../lib/queryCache'
 import { matchesSport } from '../../lib/utils'
+import { logError } from '../../lib/logger'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import type { Season, Sport } from '../../types'
 import type { SportSlug } from '../../lib/sports'
@@ -349,7 +350,12 @@ export const HomePage: React.FC = () => {
 
         // If the active season changed since the cached seasonId, fetch rows for the new active season
         if (knownSeasonId && resolvedSeason.id !== knownSeasonId) {
-          fetchedPlayerRows = await getPublicPlayerSportRows(resolvedSeason.id)
+          try {
+            fetchedPlayerRows = await getPublicPlayerSportRows(resolvedSeason.id)
+          } catch (err) {
+            logError('Failed to load player sport rows for active season:', err)
+            fetchedPlayerRows = []
+          }
           if (!mounted) return
         }
 

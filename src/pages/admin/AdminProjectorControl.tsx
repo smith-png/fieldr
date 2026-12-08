@@ -1602,6 +1602,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                         selectedImageFile.name ||
                         'Selected broadcast preview'
                       }
+                      decoding="async"
                       className="max-w-full max-h-full object-contain"
                     />
                   </div>

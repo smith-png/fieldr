@@ -13,7 +13,8 @@ fieldr-main/
 ├── public/
 │   └── images/               # Brand flame animations (dark/light/colour variants) and icons
 ├── docs/
-│   └── PROJECT_REFERENCE.md  # Domain architecture, data flow and live database reference
+│   ├── PROJECT_REFERENCE.md  # Domain architecture, data flow and live database reference
+│   └── CLEANUP_REPORT.md     # Historical code health audit and optimization tracker
 └── src/
     ├── pages/
     │   ├── public/           # Spectator & participant surfaces
@@ -23,28 +24,30 @@ fieldr-main/
     │   │   ├── TeamsPage.tsx             # Franchise overview & season squad breakdowns
     │   │   ├── ProjectorPage.tsx         # Live venue auction board & sold celebration sequences
     │   │   ├── ResultsPage.tsx           # Live & completed auction results + shareable result cards
-    │   │   ├── ReelsPage.tsx             # Tournament highlight feed & ReelSubmitPage
-    │   │   └── RulesPage.tsx / HandbookPage.tsx / CreditsPage.tsx
+    │   │   ├── ReelsPage.tsx             # Tournament highlight feed, ReelRegisterPage & ReelStatusPage
+    │   │   └── RulesPage.tsx / HandbookPage.tsx / CreditsPage.tsx / SupportPage.tsx
     │   └── admin/            # Operations console (role-gated)
     │       ├── AdminDashboard.tsx        # Season metrics & quick operational controls
     │       ├── AdminAuction.tsx          # Live bidding engine, lot queue & purse deductions
     │       ├── AdminProjectorControl.tsx # Remote stage control for ProjectorPage
     │       ├── AdminPlayers.tsx / AdminAthletes.tsx / AdminTeams.tsx / AdminPurses.tsx
     │       ├── AdminSeasons.tsx          # Season lifecycle & JSON backup/restore
+    │       ├── AdminSupport.tsx          # Public support contact directory management
     │       └── AdminSetup.tsx            # Rules, handbook, credits, reels, and photo optimization
     ├── components/
+    │   ├── common/           # MarkdownContent (lazy) & MarkdownLite (instant fallback)
     │   ├── home/             # Animated counters, sport artwork, ticker strip, theme backdrops
     │   ├── projector/        # Confetti engine & "Secured" player reveal sequence
     │   ├── roster/           # Player cards & scouting detail modal
     │   ├── admin/            # Modular setup cards, AdminRegistrationsTab & bulk registration tools
     │   ├── layout/           # Header, navigation drawer, route guards, error boundaries
-    │   └── ui/               # Reusable primitives (Dialog, Toast, Skeleton, Pagination)
+    │   └── ui/               # Reusable primitives (Dialog, Toast, Skeleton, Pagination, FitText)
     ├── lib/
-    │   ├── data/             # Domain-isolated Supabase data modules (auction, players, teams, purses, reels, site)
-    │   ├── shareCanvasUtils.ts / shareSquadImage.ts / shareResultsImage.ts / shareCreditsImage.ts  # Client-side social card generators
+    │   ├── data/             # Domain-isolated Supabase data modules (auction, athletes, players, teams, coOwners, purses, reels, support, site)
+    │   ├── shareCanvasUtils.ts / shareSquadImage.ts / shareResultsImage.ts / shareCreditsImage.ts / shareCreditsLayout.ts  # Client-side social card generators
     │   ├── imageCompression.ts   # Client-side roster photo optimizer
     │   ├── seasonBackup.ts       # Full season state export/import
-    │   ├── queryCache.ts / publicCache.ts / resultsPoller.ts  # Caching & live polling utilities
+    │   ├── pageContent.ts / queryCache.ts / publicCache.ts / resultsPoller.ts  # Caching, prefetch & live polling utilities
     │   └── AuthContext.tsx / theme.tsx / ToastContext.tsx
     ├── hooks/                # Custom hooks (useAdminRealtime, useAutoSlideshow, useBodyScrollLock, useConnectionStatus, useDocumentTitle)
     └── types/                # Shared TypeScript domain interfaces

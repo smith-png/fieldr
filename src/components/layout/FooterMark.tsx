@@ -494,6 +494,8 @@ export default function FooterMark({
               className="fmk-ff-out"
               alt=""
               src={fadeFromSrc}
+              width={size}
+              height={size}
               decoding="async"
             />
           )}
@@ -502,6 +504,8 @@ export default function FooterMark({
             className={fadeFromSrc ? 'fmk-ff-in' : undefined}
             alt=""
             src={flameSrc}
+            width={size}
+            height={size}
             decoding="async"
           />
         </span>
