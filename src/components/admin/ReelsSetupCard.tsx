@@ -794,7 +794,7 @@ export const ReelsSetupCard: React.FC = () => {
               }
               className={`${ADMIN_INPUT} font-mono tabular-nums`}
             />
-            <p className="text-xs text-muted">Includes the person filling in the form.</p>
+            <p className="text-xs text-muted">Includes the team lead. Minimum is 2.</p>
           </div>
         </div>
 

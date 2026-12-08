@@ -91,6 +91,9 @@ const ReelsPage = lazyWithRetry(() =>
 const ReelRegisterPage = lazyWithRetry(() =>
   import('./pages/public/ReelRegisterPage').then((m) => ({ default: m.ReelRegisterPage }))
 )
+const ReelStatusPage = lazyWithRetry(() =>
+  import('./pages/public/ReelStatusPage').then((m) => ({ default: m.ReelStatusPage }))
+)
 const CreditsPage = lazyWithRetry(() =>
   import('./pages/public/CreditsPage').then((m) => ({ default: m.CreditsPage }))
 )
@@ -168,6 +171,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <ReelRegisterPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/reels/status"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <ReelStatusPage />
                     </Suspense>
                   }
                 />

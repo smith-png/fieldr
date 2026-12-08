@@ -25,3 +25,74 @@ export function formatReelCountdown(targetIso: string | null | undefined, now: n
   if (hours > 0) return mins > 0 ? `${plural(hours, 'hour')} ${mins} min` : plural(hours, 'hour')
   return `${mins} min`
 }
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
+] as const
+
+function isSameLocalDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  )
+}
+
+/** "8 Dec" (or "8 Dec 2025" when not in the reference year). */
+export function formatReelDayHeader(iso?: string | null, now = Date.now()): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const ref = new Date(now)
+  const dayLabel = `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`
+  return d.getFullYear() === ref.getFullYear() ? dayLabel : `${dayLabel} ${d.getFullYear()}`
+}
+
+/** "Just now", "12 min ago", "3 hr ago", "Yesterday", "8 Dec". */
+export function formatReelRelative(iso?: string | null, now = Date.now()): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const ts = d.getTime()
+  if (Number.isNaN(ts)) return ''
+  const diffMs = now - ts
+  if (diffMs < 60_000) return 'Just now'
+  if (diffMs < 60 * 60_000) {
+    return `${Math.floor(diffMs / 60_000)} min ago`
+  }
+  const ref = new Date(now)
+  if (isSameLocalDay(d, ref)) {
+    const hrs = Math.max(1, Math.floor(diffMs / 3_600_000))
+    return `${hrs} hr ago`
+  }
+  const yesterday = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - 1)
+  if (isSameLocalDay(d, yesterday)) {
+    return 'Yesterday'
+  }
+  return formatReelDayHeader(iso, now)
+}
+
+/** Collapses repeated spaces and converts all-caps or all-lowercase names to Title Case. */
+export function normaliseReelName(value: string): string {
+  const collapsed = value.trim().replace(/\s+/g, ' ')
+  if (!collapsed) return ''
+  const hasLetters = /[A-Za-z]/.test(collapsed)
+  if (!hasLetters) return collapsed
+  if (collapsed === collapsed.toUpperCase() || collapsed === collapsed.toLowerCase()) {
+    return collapsed
+      .toLowerCase()
+      .replace(/(^|[\s'-])([a-z])/g, (_match, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`)
+  }
+  return collapsed
+}
+

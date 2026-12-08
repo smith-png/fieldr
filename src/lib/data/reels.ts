@@ -1,6 +1,7 @@
 import type {
   AcademicYear,
   PublicReelGalleryItem,
+  PublicReelRegistration,
   ReelCriterion,
   ReelFaq,
   ReelKeyDate,
@@ -243,9 +244,11 @@ export interface RegisterForReelsParams {
   rollNo: string
   academicYear: AcademicYear
   whatsapp: string
+  instagram: string
   participation: ReelParticipation
   teamName: string
   teamMembers: ReelTeamMember[]
+  concept: string
   category: string
   consentOriginal: boolean
   consentRules: boolean
@@ -254,7 +257,7 @@ export interface RegisterForReelsParams {
   elapsedMs: number
 }
 
-export async function registerForReels(params: RegisterForReelsParams): Promise<void> {
+export async function registerForReels(params: RegisterForReelsParams): Promise<string> {
   if (params.honeypot.trim().length > 0) {
     throw new AppError('Registration could not be completed.')
   }
@@ -263,14 +266,21 @@ export async function registerForReels(params: RegisterForReelsParams): Promise<
   }
   if (!supabase) throw new AppError('Supabase not configured')
 
-  const { data, error } = await supabase.rpc('submit_reel_registration', {
+  const { data, error } = await supabase.rpc('submit_reel_registration_v2', {
     p_full_name: params.fullName.trim(),
     p_roll_no: params.rollNo.trim(),
     p_academic_year: params.academicYear,
     p_whatsapp: params.whatsapp.trim(),
+    p_instagram: params.instagram.trim().replace(/^@+/, ''),
     p_participation: params.participation,
     p_team_name: params.teamName.trim(),
-    p_team_members: params.teamMembers,
+    p_team_members: params.teamMembers.map((m) => ({
+      name: m.name.trim(),
+      roll_no: m.roll_no.trim(),
+      academic_year: m.academic_year || '',
+      whatsapp: (m.whatsapp || '').trim()
+    })),
+    p_concept: params.concept.trim(),
     p_category: params.category,
     p_consent_original: params.consentOriginal,
     p_consent_rules: params.consentRules,
@@ -288,6 +298,129 @@ export async function registerForReels(params: RegisterForReelsParams): Promise<
         : 'Registration could not be completed.'
     throw new AppError(message)
   }
+  return typeof data.ref_code === 'string' ? data.ref_code : ''
+}
+
+export interface GetReelRegistrationParams {
+  ref: string
+  whatsapp: string
+}
+
+function parsePublicRegistration(raw: Record<string, unknown>): PublicReelRegistration {
+  const statusVal = str(raw.status)
+  const status: ReelSubmissionStatus =
+    statusVal === 'approved' || statusVal === 'rejected' ? statusVal : 'pending'
+  const yearVal = str(raw.academic_year)
+  const academic_year: AcademicYear =
+    yearVal === '2nd' || yearVal === '3rd' || yearVal === 'Final' ? yearVal : '1st'
+  const team_members: ReelTeamMember[] = records(raw.team_members).map((m) => ({
+    name: str(m.name),
+    roll_no: str(m.roll_no),
+    academic_year: parseMemberYear(m.academic_year),
+    whatsapp: str(m.whatsapp)
+  }))
+  return {
+    ref_code: str(raw.ref_code).trim(),
+    status,
+    full_name: str(raw.full_name),
+    roll_no: str(raw.roll_no),
+    academic_year,
+    whatsapp: str(raw.whatsapp),
+    instagram: str(raw.instagram).trim().replace(/^@+/, ''),
+    participation: raw.participation === 'team' ? 'team' : 'solo',
+    team_name: str(raw.team_name),
+    team_members,
+    category: str(raw.category),
+    concept: str(raw.concept),
+    created_at: str(raw.created_at, new Date().toISOString()),
+    reviewed_at: typeof raw.reviewed_at === 'string' ? raw.reviewed_at : null,
+    edited_at: typeof raw.edited_at === 'string' ? raw.edited_at : null,
+    can_edit: Boolean(raw.can_edit)
+  }
+}
+
+export async function getReelRegistration(
+  params: GetReelRegistrationParams
+): Promise<PublicReelRegistration> {
+  if (!supabase) throw new AppError('Supabase not configured')
+
+  const { data, error } = await supabase.rpc('get_reel_registration', {
+    p_ref: params.ref.trim(),
+    p_whatsapp: params.whatsapp.trim()
+  })
+  if (error) {
+    throw new AppError(error.message || 'Could not check your registration.', { original: error })
+  }
+  if (!isRecord(data) || data.ok !== true || !isRecord(data.registration)) {
+    const message =
+      isRecord(data) && typeof data.error === 'string'
+        ? data.error
+        : 'No registration matched those details.'
+    throw new AppError(message)
+  }
+  return parsePublicRegistration(data.registration)
+}
+
+export interface UpdateReelRegistrationParams {
+  ref: string
+  currentWhatsapp: string
+  fullName: string
+  academicYear: AcademicYear
+  newWhatsapp: string
+  instagram: string
+  participation: ReelParticipation
+  teamName: string
+  teamMembers: ReelTeamMember[]
+  concept: string
+  category: string
+  honeypot: string
+  elapsedMs: number
+}
+
+export async function updateReelRegistration(
+  params: UpdateReelRegistrationParams
+): Promise<string> {
+  if (params.honeypot.trim().length > 0) {
+    throw new AppError('Changes could not be saved.')
+  }
+  if (params.elapsedMs < 4000) {
+    throw new AppError('Please review your details before saving.')
+  }
+  if (!supabase) throw new AppError('Supabase not configured')
+
+  const { data, error } = await supabase.rpc('update_reel_registration', {
+    p_ref: params.ref.trim(),
+    p_whatsapp: params.currentWhatsapp.trim(),
+    p_full_name: params.fullName.trim(),
+    p_academic_year: params.academicYear,
+    p_new_whatsapp: params.newWhatsapp.trim(),
+    p_instagram: params.instagram.trim().replace(/^@+/, ''),
+    p_participation: params.participation,
+    p_team_name: params.teamName.trim(),
+    p_team_members: params.teamMembers.map((m) => ({
+      name: m.name.trim(),
+      roll_no: m.roll_no.trim(),
+      academic_year: m.academic_year || '',
+      whatsapp: (m.whatsapp || '').trim()
+    })),
+    p_concept: params.concept.trim(),
+    p_category: params.category,
+    p_honeypot: params.honeypot,
+    p_elapsed_ms: Math.max(0, Math.round(params.elapsedMs))
+  })
+  if (error) {
+    throw new AppError(error.message || 'Could not save changes.', { original: error })
+  }
+  if (!isRecord(data) || data.ok !== true) {
+    const message =
+      isRecord(data) && typeof data.error === 'string'
+        ? data.error
+        : 'Changes could not be saved.'
+    throw new AppError(message)
+  }
+  return typeof data.ref_code === 'string' && data.ref_code.trim()
+    ? data.ref_code.trim()
+    : params.ref.trim()
 }
 
 export async function getPublicReelGallery(): Promise<PublicReelGalleryItem[]> {
@@ -312,6 +445,12 @@ export async function getPublicReelGallery(): Promise<PublicReelGalleryItem[]> {
   }
 }
 
+function parseMemberYear(raw: unknown): AcademicYear | '' {
+  const val = str(raw).trim()
+  if (val === '1st' || val === '2nd' || val === '3rd' || val === 'Final') return val
+  return ''
+}
+
 function parseSubmission(raw: Record<string, unknown>): ReelSubmission {
   const statusVal = str(raw.status)
   const status: ReelSubmissionStatus =
@@ -321,17 +460,23 @@ function parseSubmission(raw: Record<string, unknown>): ReelSubmission {
     yearVal === '2nd' || yearVal === '3rd' || yearVal === 'Final' ? yearVal : '1st'
   const team_members: ReelTeamMember[] = records(raw.team_members).map((m) => ({
     name: str(m.name),
-    roll_no: str(m.roll_no)
+    roll_no: str(m.roll_no),
+    academic_year: parseMemberYear(m.academic_year),
+    whatsapp: str(m.whatsapp)
   }))
+  const refRaw = str(raw.ref_code).trim()
   return {
     id: str(raw.id),
     full_name: str(raw.full_name),
     roll_no: str(raw.roll_no),
     academic_year,
     whatsapp: str(raw.whatsapp),
+    instagram: str(raw.instagram).trim().replace(/^@+/, ''),
     participation: raw.participation === 'team' ? 'team' : 'solo',
     team_name: str(raw.team_name),
     team_members,
+    concept: str(raw.concept),
+    ref_code: refRaw || null,
     reel_title: str(raw.reel_title),
     reel_url: str(raw.reel_url),
     category: str(raw.category),
@@ -343,20 +488,25 @@ function parseSubmission(raw: Record<string, unknown>): ReelSubmission {
     status,
     admin_note: str(raw.admin_note),
     created_at: str(raw.created_at, new Date().toISOString()),
-    reviewed_at: typeof raw.reviewed_at === 'string' ? raw.reviewed_at : null
+    reviewed_at: typeof raw.reviewed_at === 'string' ? raw.reviewed_at : null,
+    edited_at: typeof raw.edited_at === 'string' ? raw.edited_at : null,
+    edit_count: intInRange(raw.edit_count, 0, 100000, 0)
   }
 }
+
+const REEL_SUBMISSION_COLUMNS =
+  'id, full_name, roll_no, academic_year, whatsapp, instagram, participation, team_name, team_members, concept, ref_code, reel_title, reel_url, category, description, music_credit, consent_original, consent_rules, consent_share, status, admin_note, created_at, reviewed_at, edited_at, edit_count'
 
 export async function listReelSubmissions(): Promise<ReelSubmission[]> {
   if (!supabase) return []
   const { data, error } = await supabase
     .from('reel_submissions')
-    .select('*')
+    .select(REEL_SUBMISSION_COLUMNS)
     .order('created_at', { ascending: false })
     .limit(1000)
   if (error) throw new AppError(error.message, { original: error })
   if (!Array.isArray(data)) return []
-  return data
+  return (data as unknown[])
     .filter((row): row is Record<string, unknown> => isRecord(row))
     .map(parseSubmission)
 }
@@ -378,7 +528,7 @@ export async function updateReelSubmission(
     .from('reel_submissions')
     .update(patch)
     .eq('id', id)
-    .select('*')
+    .select(REEL_SUBMISSION_COLUMNS)
     .single()
   if (error) throw new AppError(error.message, { original: error })
   broadcastAdminSync('reels', 'submission_update')
@@ -400,6 +550,20 @@ function csvCell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`
 }
 
+function formatMemberForCsv(m: ReelTeamMember): string {
+  return m.academic_year ? `${m.name} (${m.roll_no}, ${m.academic_year})` : `${m.name} (${m.roll_no})`
+}
+
+function yesNo(value: boolean): string {
+  return value ? 'yes' : 'no'
+}
+
+function formatConsentSummary(r: ReelSubmission): string {
+  return `original: ${yesNo(r.consent_original)}, rules: ${yesNo(r.consent_rules)}, share: ${yesNo(
+    r.consent_share
+  )}`
+}
+
 export function reelSubmissionsToCsv(rows: ReelSubmission[]): string {
   const header = [
     'Submitted',
@@ -416,10 +580,19 @@ export function reelSubmissionsToCsv(rows: ReelSubmission[]): string {
     'Category',
     'Description',
     'Music credit',
-    'Admin note'
+    'Admin note',
+    'Ref',
+    'Instagram',
+    'Concept',
+    'Participants',
+    'Reviewed',
+    'Consent',
+    'Edited at',
+    'Edit count'
   ]
   const lines = [header.map(csvCell).join(',')]
   for (const r of rows) {
+    const participantCount = r.participation === 'team' ? r.team_members.length + 1 : 1
     lines.push(
       [
         r.created_at,
@@ -430,17 +603,74 @@ export function reelSubmissionsToCsv(rows: ReelSubmission[]): string {
         r.whatsapp,
         r.participation,
         r.team_name,
-        r.team_members.map((m) => `${m.name} (${m.roll_no})`).join('; '),
+        r.team_members.map(formatMemberForCsv).join('; '),
         r.reel_title,
         r.reel_url,
         r.category,
         r.description,
         r.music_credit,
-        r.admin_note
+        r.admin_note,
+        r.ref_code || '',
+        r.instagram,
+        r.concept,
+        String(participantCount),
+        r.reviewed_at || '',
+        formatConsentSummary(r),
+        r.edited_at || '',
+        String(r.edit_count ?? 0)
       ]
         .map(csvCell)
         .join(',')
     )
+  }
+  return lines.join('\r\n')
+}
+
+function statusDisplayLabel(status: ReelSubmissionStatus): string {
+  if (status === 'approved') return 'Confirmed'
+  if (status === 'rejected') return 'Rejected'
+  return 'Pending'
+}
+
+export function reelParticipantsToCsv(rows: ReelSubmission[]): string {
+  const header = [
+    'Ref',
+    'Entrant',
+    'Role',
+    'Name',
+    'Roll',
+    'Year',
+    'WhatsApp',
+    'Category',
+    'Status'
+  ]
+  const lines = [header.map(csvCell).join(',')]
+  for (const r of rows) {
+    const entrant = r.participation === 'team' && r.team_name.trim() ? r.team_name : r.full_name
+    const ref = r.ref_code || ''
+    const status = statusDisplayLabel(r.status)
+    lines.push(
+      [ref, entrant, 'Lead', r.full_name, r.roll_no, r.academic_year, r.whatsapp, r.category, status]
+        .map(csvCell)
+        .join(',')
+    )
+    for (const m of r.team_members) {
+      lines.push(
+        [
+          ref,
+          entrant,
+          'Member',
+          m.name,
+          m.roll_no,
+          m.academic_year || '',
+          m.whatsapp || '',
+          r.category,
+          status
+        ]
+          .map(csvCell)
+          .join(',')
+      )
+    }
   }
   return lines.join('\r\n')
 }

@@ -413,6 +413,8 @@ export type ReelPhase = 'hidden' | 'upcoming' | 'open' | 'closed' | 'ended'
 export interface ReelTeamMember {
   name: string
   roll_no: string
+  academic_year?: AcademicYear | ''
+  whatsapp?: string
 }
 
 export interface ReelSubmission {
@@ -421,9 +423,12 @@ export interface ReelSubmission {
   roll_no: string
   academic_year: AcademicYear
   whatsapp: string
+  instagram: string
   participation: ReelParticipation
   team_name: string
   team_members: ReelTeamMember[]
+  concept: string
+  ref_code: string | null
   reel_title: string
   reel_url: string
   category: string
@@ -436,6 +441,27 @@ export interface ReelSubmission {
   admin_note: string
   created_at: string
   reviewed_at: string | null
+  edited_at: string | null
+  edit_count: number
+}
+
+export interface PublicReelRegistration {
+  ref_code: string
+  status: ReelSubmissionStatus
+  full_name: string
+  roll_no: string
+  academic_year: AcademicYear
+  whatsapp: string
+  instagram: string
+  participation: ReelParticipation
+  team_name: string
+  team_members: ReelTeamMember[]
+  category: string
+  concept: string
+  created_at: string
+  reviewed_at: string | null
+  edited_at: string | null
+  can_edit: boolean
 }
 
 export interface PublicReelGalleryItem {

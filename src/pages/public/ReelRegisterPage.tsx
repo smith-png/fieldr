@@ -1,10 +1,19 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle, Lock, Plus, Trash, WarningCircle } from '@phosphor-icons/react'
+import { ArrowLeft, Check, CheckCircle, Copy, Lock, WarningCircle } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { SiteFooter } from '../../components/layout/SiteFooter'
 import { HumanCheck } from '../../components/public/HumanCheck'
+import {
+  REEL_CONCEPT_MAX,
+  ReelRegistrationFields,
+  digitsOnly,
+  focusElementById,
+  isAcademicYear,
+  validateReelRegistrationForm,
+  type MemberDraft
+} from '../../components/public/ReelRegistrationFields'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
@@ -17,8 +26,6 @@ import {
   PUBLIC_BTN_SECONDARY,
   PUBLIC_CARD,
   PUBLIC_ERROR_BANNER,
-  PUBLIC_INPUT,
-  PUBLIC_LABEL,
   PUBLIC_MAIN_NARROW,
   PUBLIC_PAGE_HEADER,
   PUBLIC_PAGE_SHELL,
@@ -27,7 +34,6 @@ import {
   PUBLIC_WELL
 } from '../../components/public/publicStyles'
 import { SkeletonBlock, SkeletonText } from '../../components/ui'
-import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import {
   DEFAULT_REEL_CLOSED_MESSAGE,
   DEFAULT_REEL_CONFIRMATION,
@@ -41,50 +47,132 @@ import { prefetchRoute } from '../../lib/queryCache'
 import { formatReelDateTime } from '../../lib/reelFormat'
 import type { AcademicYear, ReelParticipation, ReelSettings } from '../../types'
 
-const ROLL_REGEX = /^\d{1,5}$/
-const PHONE_REGEX = /^[6-9]\d{9}$/
+const DRAFT_STORAGE_KEY = 'fieldr_reel_register_draft_v2'
 
-function digitsOnly(value: string, max: number): string {
-  return value.replace(/\D/g, '').slice(0, max)
+interface StoredDraft {
+  fullName: string
+  rollNo: string
+  academicYear: AcademicYear | ''
+  instagram: string
+  participation: ReelParticipation
+  teamName: string
+  members: Array<Omit<MemberDraft, 'whatsapp'>>
+  category: string
+  concept: string
 }
 
-function normalisePhone(value: string): string {
-  const digits = value.replace(/\D/g, '')
-  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2)
-  return digits.slice(0, 10)
+function loadDraft(): StoredDraft | null {
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredDraft>
+    if (!parsed || typeof parsed !== 'object') return null
+    const safeYear =
+      typeof parsed.academicYear === 'string' && isAcademicYear(parsed.academicYear)
+        ? parsed.academicYear
+        : ''
+    const safeMembers: Array<Omit<MemberDraft, 'whatsapp'>> = Array.isArray(parsed.members)
+      ? parsed.members
+          .filter((m): m is Omit<MemberDraft, 'whatsapp'> => Boolean(m && typeof m === 'object'))
+          .slice(0, 11)
+          .map((m, idx) => ({
+            key: typeof m.key === 'string' && m.key ? m.key : `m-restored-${idx + 1}`,
+            name: typeof m.name === 'string' ? m.name : '',
+            roll_no: typeof m.roll_no === 'string' ? digitsOnly(m.roll_no, 5) : '',
+            academic_year:
+              typeof m.academic_year === 'string' && isAcademicYear(m.academic_year)
+                ? m.academic_year
+                : ''
+          }))
+      : []
+    return {
+      fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
+      rollNo: typeof parsed.rollNo === 'string' ? digitsOnly(parsed.rollNo, 5) : '',
+      academicYear: safeYear,
+      instagram: typeof parsed.instagram === 'string' ? parsed.instagram : '',
+      participation: parsed.participation === 'team' ? 'team' : 'solo',
+      teamName: typeof parsed.teamName === 'string' ? parsed.teamName : '',
+      members: safeMembers,
+      category: typeof parsed.category === 'string' ? parsed.category : '',
+      concept: typeof parsed.concept === 'string' ? parsed.concept.slice(0, REEL_CONCEPT_MAX) : ''
+    }
+  } catch {
+    return null
+  }
 }
 
-interface MemberDraft {
-  key: string
-  name: string
-  roll_no: string
+function clearDraft(): void {
+  try {
+    window.sessionStorage.removeItem(DRAFT_STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+interface SubmittedSummary {
+  refCode: string
+  entrant: string
+  category: string
+  participation: ReelParticipation
+  memberNames: string[]
 }
 
 export const ReelRegisterPage: React.FC = () => {
+  const initialDraftRef = useRef<StoredDraft | null | undefined>(undefined)
+  if (initialDraftRef.current === undefined) {
+    initialDraftRef.current = loadDraft()
+  }
+  const initial = initialDraftRef.current
+
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [settings, setSettings] = useState<ReelSettings | null>(() => getCachedReelSettings())
   const [isLoading, setIsLoading] = useState<boolean>(() => !getCachedReelSettings())
 
   const loadedAtRef = useRef<number>(Date.now())
-  const memberCounterRef = useRef(0)
+  const memberCounterRef = useRef(initial?.members.length ?? 0)
   const [honeypot, setHoneypot] = useState('')
   const [humanVerified, setHumanVerified] = useState<boolean>(false)
 
-  const [fullName, setFullName] = useState('')
-  const [rollNo, setRollNo] = useState('')
-  const [academicYear, setAcademicYear] = useState<AcademicYear>('1st')
+  const [fullName, setFullName] = useState(initial?.fullName ?? '')
+  const [rollNo, setRollNo] = useState(initial?.rollNo ?? '')
+  const [academicYear, setAcademicYear] = useState<AcademicYear | ''>(initial?.academicYear ?? '')
   const [whatsapp, setWhatsapp] = useState('')
-  const [participation, setParticipation] = useState<ReelParticipation>('solo')
-  const [teamName, setTeamName] = useState('')
-  const [members, setMembers] = useState<MemberDraft[]>([])
-  const [category, setCategory] = useState('')
+  const [instagram, setInstagram] = useState(initial?.instagram ?? '')
+  const [participation, setParticipation] = useState<ReelParticipation>(
+    initial?.participation ?? 'solo'
+  )
+  const [teamName, setTeamName] = useState(initial?.teamName ?? '')
+  const [members, setMembers] = useState<MemberDraft[]>(() => {
+    const restored: MemberDraft[] = (initial?.members ?? []).map((m) => ({
+      ...m,
+      whatsapp: ''
+    }))
+    if (initial?.participation === 'team') {
+      if (restored.length > 0) return restored
+      memberCounterRef.current += 1
+      return [
+        {
+          key: `m-${memberCounterRef.current}`,
+          name: '',
+          roll_no: '',
+          academic_year: '',
+          whatsapp: ''
+        }
+      ]
+    }
+    return restored
+  })
+  const [category, setCategory] = useState(initial?.category ?? '')
+  const [concept, setConcept] = useState(initial?.concept ?? '')
   const [consentOriginal, setConsentOriginal] = useState(false)
   const [consentRules, setConsentRules] = useState(false)
   const [consentShare, setConsentShare] = useState(false)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [submitted, setSubmitted] = useState<{ entrant: string; category: string } | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [submitted, setSubmitted] = useState<SubmittedSummary | null>(null)
+  const [copiedRef, setCopiedRef] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -98,20 +186,94 @@ export const ReelRegisterPage: React.FC = () => {
     }
   }, [])
 
+  // Persist non-phone draft fields in sessionStorage (never phone numbers, consents, or human check)
+  useEffect(() => {
+    if (submitted) return
+    try {
+      const payload: StoredDraft = {
+        fullName,
+        rollNo,
+        academicYear,
+        instagram,
+        participation,
+        teamName,
+        members: members.map(({ key, name, roll_no, academic_year }) => ({
+          key,
+          name,
+          roll_no,
+          academic_year
+        })),
+        category,
+        concept
+      }
+      window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload))
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [
+    submitted,
+    fullName,
+    rollNo,
+    academicYear,
+    instagram,
+    participation,
+    teamName,
+    members,
+    category,
+    concept
+  ])
+
   const effectiveCategory =
     category && settings?.categories.includes(category) ? category : settings?.categories[0] ?? ''
 
   const phase = settings ? getReelPhase(settings) : 'hidden'
   const isOpen = phase === 'open'
-  const maxExtraMembers = Math.max(1, (settings?.max_team_size ?? 4) - 1)
+  const maxTeamSize = Math.max(2, settings?.max_team_size ?? 4)
+  const maxExtraMembers = maxTeamSize - 1
 
-  const addMember = () => {
-    if (members.length >= maxExtraMembers) return
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!(key in prev)) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  const handleSelectParticipation = (next: ReelParticipation) => {
+    setParticipation(next)
+    clearFieldError('teamName')
+    clearFieldError('members')
+    if (next === 'team' && members.length === 0) {
+      memberCounterRef.current += 1
+      setMembers([
+        {
+          key: `m-${memberCounterRef.current}`,
+          name: '',
+          roll_no: '',
+          academic_year: '',
+          whatsapp: ''
+        }
+      ])
+    }
+  }
+
+  const addMember = (): string | null => {
+    if (members.length >= maxExtraMembers) return null
     memberCounterRef.current += 1
+    const newKey = `m-${memberCounterRef.current}`
     setMembers((prev) => [
       ...prev,
-      { key: `m-${memberCounterRef.current}`, name: '', roll_no: '' }
+      {
+        key: newKey,
+        name: '',
+        roll_no: '',
+        academic_year: '',
+        whatsapp: ''
+      }
     ])
+    clearFieldError('members')
+    return newKey
   }
 
   const updateMember = (key: string, patch: Partial<MemberDraft>) => {
@@ -119,91 +281,103 @@ export const ReelRegisterPage: React.FC = () => {
   }
 
   const removeMember = (key: string) => {
+    if (members.length <= 1) return
     setMembers((prev) => prev.filter((m) => m.key !== key))
+    setFieldErrors((prev) => {
+      const next: Record<string, string> = {}
+      const prefix = `member:${key}:`
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith(prefix)) next[k] = v
+      }
+      return next
+    })
+  }
+
+  const handleCopyRef = async (refCode: string) => {
+    try {
+      await navigator.clipboard.writeText(refCode)
+      setCopiedRef(true)
+      window.setTimeout(() => setCopiedRef(false), 2000)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isSubmitting || !settings) return
-    setFormError(null)
+    setServerError(null)
 
-    const name = fullName.trim()
-    const roll = rollNo.trim()
-    const phone = normalisePhone(whatsapp)
+    const result = validateReelRegistrationForm({
+      mode: 'register',
+      values: {
+        fullName,
+        rollNo,
+        academicYear,
+        whatsapp,
+        instagram,
+        participation,
+        teamName,
+        members,
+        category,
+        concept
+      },
+      maxTeamSize,
+      effectiveCategory,
+      consentsOk: consentOriginal && consentRules && consentShare,
+      humanVerified
+    })
 
-    if (name.length < 2 || name.length > 100) {
-      setFormError('Enter your full name (2 to 100 characters).')
-      return
-    }
-    if (!ROLL_REGEX.test(roll)) {
-      setFormError('Enter your roll number using digits only (for example 23131).')
-      return
-    }
-    if (!PHONE_REGEX.test(phone)) {
-      setFormError('Enter a valid 10 digit WhatsApp number.')
-      return
-    }
+    if (result.normalisedFullName !== fullName) setFullName(result.normalisedFullName)
+    if (participation === 'team') setMembers(result.normalisedMembers)
 
-    let cleanMembers: { name: string; roll_no: string }[] = []
-    if (participation === 'team') {
-      if (teamName.trim().length < 2 || teamName.trim().length > 60) {
-        setFormError('Enter a team name (2 to 60 characters).')
-        return
-      }
-      cleanMembers = members.map((m) => ({ name: m.name.trim(), roll_no: m.roll_no.trim() }))
-      for (const m of cleanMembers) {
-        if (m.name.length < 2 || !ROLL_REGEX.test(m.roll_no)) {
-          setFormError('Each team member needs a name and a roll number (digits only).')
-          return
-        }
-      }
-    }
-
-    if (!effectiveCategory) {
-      setFormError('Choose a category.')
-      return
-    }
-    if (!(consentOriginal && consentRules && consentShare)) {
-      setFormError('Tick all three confirmations to register.')
+    if (Object.keys(result.errors).length > 0) {
+      setFieldErrors(result.errors)
+      if (result.firstInvalidId) focusElementById(result.firstInvalidId)
       return
     }
 
-    if (!humanVerified) {
-      setFormError('Please complete the quick check above before registering.')
-      return
-    }
+    setFieldErrors({})
 
     const elapsedMs = Date.now() - loadedAtRef.current
     if (elapsedMs < 4000) {
-      setFormError('Please wait a moment and review your details before registering.')
+      setServerError('Please wait a moment and review your details before registering.')
       return
     }
 
-    const cleanTeamName = participation === 'team' ? teamName.trim() : ''
-
     try {
       setIsSubmitting(true)
-      await registerForReels({
-        fullName: name,
-        rollNo: roll,
-        academicYear,
-        whatsapp: phone,
-        participation,
-        teamName: cleanTeamName,
-        teamMembers: cleanMembers,
-        category: effectiveCategory,
+      const refCode = await registerForReels({
+        fullName: result.clean.fullName,
+        rollNo: result.clean.rollNo,
+        academicYear: result.clean.academicYear,
+        whatsapp: result.clean.whatsapp,
+        instagram: result.clean.instagram,
+        participation: result.clean.participation,
+        teamName: result.clean.teamName,
+        teamMembers: result.clean.teamMembers,
+        concept: result.clean.concept,
+        category: result.clean.category,
         consentOriginal,
         consentRules,
         consentShare,
         honeypot,
         elapsedMs
       })
+      clearDraft()
       setSubmitted({
-        entrant: participation === 'team' ? cleanTeamName : name,
-        category: effectiveCategory
+        refCode,
+        entrant:
+          result.clean.participation === 'team' ? result.clean.teamName : result.clean.fullName,
+        category: result.clean.category,
+        participation: result.clean.participation,
+        memberNames:
+          result.clean.participation === 'team'
+            ? [result.clean.fullName, ...result.clean.teamMembers.map((m) => m.name)]
+            : [result.clean.fullName]
       })
     } catch (err: unknown) {
-      setFormError(
+      setServerError(
         getErrorMessage(err, 'Your registration could not be completed. Please try again.')
       )
     } finally {
@@ -213,6 +387,8 @@ export const ReelRegisterPage: React.FC = () => {
 
   const closesText = formatReelDateTime(settings?.closes_at)
   const opensText = formatReelDateTime(settings?.opens_at)
+  const hasInstructions = Boolean(settings?.instructions_md.trim())
+  const showInfoCard = hasInstructions || Boolean(closesText)
 
   return (
     <div className={PUBLIC_PAGE_SHELL}>
@@ -264,12 +440,74 @@ export const ReelRegisterPage: React.FC = () => {
                 </Suspense>
               </div>
             </div>
-            <div className={`${PUBLIC_WELL} p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2`}>
-              <span className="font-medium text-sm text-text break-words min-w-0">
-                {submitted.entrant}
-              </span>
-              <span className="text-xs font-mono text-muted">{submitted.category}</span>
+
+            {submitted.refCode && (
+              <div className={`${PUBLIC_WELL} p-4 sm:p-5 space-y-3`}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-mono uppercase tracking-widest text-muted">
+                      Reference code
+                    </p>
+                    <p className="font-mono text-lg sm:text-xl font-medium text-text tabular-nums mt-0.5">
+                      {submitted.refCode}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRef(submitted.refCode)}
+                    className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs shrink-0`}
+                  >
+                    {copiedRef ? (
+                      <Check size={15} weight="bold" />
+                    ) : (
+                      <Copy size={15} weight="regular" />
+                    )}
+                    <span>{copiedRef ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <p className="text-xs text-muted leading-relaxed">
+                  Use this code and your WhatsApp number to check your status or edit your
+                  registration later
+                </p>
+                <div>
+                  <Link
+                    to={`/reels/status?ref=${encodeURIComponent(submitted.refCode)}`}
+                    onMouseEnter={() => prefetchRoute('/reels/status')}
+                    onFocus={() => prefetchRoute('/reels/status')}
+                    onTouchStart={() => prefetchRoute('/reels/status')}
+                    className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs`}
+                  >
+                    Check my registration
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            <div className={`${PUBLIC_WELL} p-4 sm:p-5 space-y-3`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-sm text-text break-words min-w-0">
+                  {submitted.entrant}
+                </span>
+                <span className="text-xs font-mono text-muted">{submitted.category}</span>
+              </div>
+              {submitted.participation === 'team' && submitted.memberNames.length > 0 && (
+                <div className="pt-3 border-t border-border space-y-1.5">
+                  <p className="text-xs text-muted">Team members</p>
+                  <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-text">
+                    {submitted.memberNames.map((memberName, idx) => (
+                      <li key={`${memberName}-${idx}`} className="break-words">
+                        {memberName}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
+
+            <p className="text-xs text-muted">
+              Take a screenshot of this screen for your records.
+            </p>
+
             <div className="flex flex-wrap items-center gap-3">
               <Link to="/reels" className={`${PUBLIC_BTN_PRIMARY} min-h-[44px] px-6 text-sm`}>
                 Back to competition
@@ -296,27 +534,37 @@ export const ReelRegisterPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            <Link to="/reels" className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}>
-              Competition details
-            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link to="/reels" className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}>
+                Competition details
+              </Link>
+              {settings?.is_visible && (
+                <Link
+                  to="/reels/status"
+                  onMouseEnter={() => prefetchRoute('/reels/status')}
+                  onFocus={() => prefetchRoute('/reels/status')}
+                  onTouchStart={() => prefetchRoute('/reels/status')}
+                  className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}
+                >
+                  Check my registration
+                </Link>
+              )}
+            </div>
           </section>
         ) : (
           <div className="space-y-6">
-            <section className={`${PUBLIC_CARD} space-y-4`}>
-              {settings.instructions_md.trim() ? (
-                <Suspense fallback={<SkeletonText width="w-full" className="h-4" />}>
-                  <MarkdownContent content={settings.instructions_md} />
-                </Suspense>
-              ) : (
-                <p className="text-sm text-muted leading-relaxed">
-                  Register your solo or team entry below. After registering, send your reel file
-                  directly to the coordinators.
-                </p>
-              )}
-              {closesText && (
-                <p className="text-xs font-mono text-muted">Closes {closesText}</p>
-              )}
-            </section>
+            {showInfoCard && (
+              <section className={`${PUBLIC_CARD} space-y-4`}>
+                {hasInstructions && (
+                  <Suspense fallback={<SkeletonText width="w-full" className="h-4" />}>
+                    <MarkdownContent content={settings.instructions_md} />
+                  </Suspense>
+                )}
+                {closesText && (
+                  <p className="text-xs font-mono text-muted">Closes {closesText}</p>
+                )}
+              </section>
+            )}
 
             <form onSubmit={handleSubmit} className={`${PUBLIC_CARD} space-y-6`} noValidate>
               <div
@@ -335,243 +583,38 @@ export const ReelRegisterPage: React.FC = () => {
                 />
               </div>
 
-              {/* About you */}
-              <div className="space-y-4">
-                <h2 className={PUBLIC_SECTION_TITLE}>About you</h2>
-
-                <div>
-                  <label htmlFor="reel-name" className={PUBLIC_LABEL}>
-                    Full name *
-                  </label>
-                  <input
-                    id="reel-name"
-                    type="text"
-                    required
-                    maxLength={100}
-                    autoComplete="name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    disabled={isSubmitting}
-                    className={PUBLIC_INPUT}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="reel-roll" className={PUBLIC_LABEL}>
-                      Roll number *
-                    </label>
-                    <input
-                      id="reel-roll"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      required
-                      maxLength={5}
-                      autoComplete="off"
-                      value={rollNo}
-                      onChange={(e) => setRollNo(digitsOnly(e.target.value, 5))}
-                      placeholder="e.g. 23131"
-                      disabled={isSubmitting}
-                      className={`${PUBLIC_INPUT} font-mono`}
-                    />
-                    <p className="mt-1.5 text-xs text-muted">
-                      Digits only. Used for verification, never shown publicly.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reel-year" className={PUBLIC_LABEL}>
-                      Academic year *
-                    </label>
-                    <select
-                      id="reel-year"
-                      value={academicYear}
-                      onChange={(e) => setAcademicYear(e.target.value as AcademicYear)}
-                      disabled={isSubmitting}
-                      className={PUBLIC_INPUT}
-                    >
-                      {ACADEMIC_YEARS.map((yr) => (
-                        <option key={yr.value} value={yr.value}>
-                          {getAcademicYearLabel(yr.value)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="max-w-sm">
-                  <label htmlFor="reel-phone" className={PUBLIC_LABEL}>
-                    WhatsApp number *
-                  </label>
-                  <input
-                    id="reel-phone"
-                    type="tel"
-                    inputMode="numeric"
-                    required
-                    maxLength={14}
-                    autoComplete="tel-national"
-                    value={whatsapp}
-                    onChange={(e) => setWhatsapp(e.target.value.replace(/[^\d+\s]/g, ''))}
-                    placeholder="10 digit number"
-                    disabled={isSubmitting}
-                    className={`${PUBLIC_INPUT} font-mono`}
-                  />
-                  <p className="mt-1.5 text-xs text-muted">
-                    Only the organizers use this, to contact you about your entry. Never shown
-                    publicly.
-                  </p>
-                </div>
-              </div>
-
-              {/* Entry type */}
-              <div className="pt-5 border-t border-border space-y-4">
-                <h2 className={PUBLIC_SECTION_TITLE}>Entry type</h2>
-
-                <div
-                  role="radiogroup"
-                  aria-label="Entry type"
-                  className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-surface-2 border border-border w-max"
-                >
-                  {(['solo', 'team'] as const).map((opt) => {
-                    const selected = participation === opt
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        disabled={isSubmitting}
-                        onClick={() => setParticipation(opt)}
-                        className={`min-h-[36px] px-5 py-1 rounded-full text-sm transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-btn-bg text-btn-fg font-medium'
-                            : 'text-muted hover:text-text font-normal'
-                        }`}
-                      >
-                        {opt === 'solo' ? 'Solo' : 'Team'}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {participation === 'team' && (
-                  <div className="space-y-4">
-                    <div className="max-w-sm">
-                      <label htmlFor="reel-team" className={PUBLIC_LABEL}>
-                        Team name *
-                      </label>
-                      <input
-                        id="reel-team"
-                        type="text"
-                        maxLength={60}
-                        value={teamName}
-                        onChange={(e) => setTeamName(e.target.value)}
-                        disabled={isSubmitting}
-                        className={PUBLIC_INPUT}
-                      />
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-xs text-muted">
-                          You are the team lead. Add up to {maxExtraMembers} more{' '}
-                          {maxExtraMembers === 1 ? 'member' : 'members'}.
-                        </p>
-                        {members.length < maxExtraMembers && (
-                          <button
-                            type="button"
-                            onClick={addMember}
-                            disabled={isSubmitting}
-                            className={`${PUBLIC_BTN_SECONDARY} min-h-[36px] px-3.5 text-xs shrink-0`}
-                          >
-                            <Plus size={14} weight="bold" />
-                            <span>Add member</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {members.map((m, idx) => (
-                        <div
-                          key={m.key}
-                          className={`${PUBLIC_WELL} p-4 grid grid-cols-1 sm:grid-cols-[1fr_140px_auto] gap-3 items-end`}
-                        >
-                          <div>
-                            <label
-                              htmlFor={`reel-member-name-${idx}`}
-                              className="block text-xs font-medium text-muted mb-1.5"
-                            >
-                              Member name
-                            </label>
-                            <input
-                              id={`reel-member-name-${idx}`}
-                              type="text"
-                              maxLength={100}
-                              value={m.name}
-                              onChange={(e) => updateMember(m.key, { name: e.target.value })}
-                              disabled={isSubmitting}
-                              className={PUBLIC_INPUT}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`reel-member-roll-${idx}`}
-                              className="block text-xs font-medium text-muted mb-1.5"
-                            >
-                              Roll number
-                            </label>
-                            <input
-                              id={`reel-member-roll-${idx}`}
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={5}
-                              value={m.roll_no}
-                              onChange={(e) =>
-                                updateMember(m.key, { roll_no: digitsOnly(e.target.value, 5) })
-                              }
-                              disabled={isSubmitting}
-                              className={`${PUBLIC_INPUT} font-mono`}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeMember(m.key)}
-                            disabled={isSubmitting}
-                            aria-label={`Remove team member ${idx + 1}`}
-                            className="relative hit-44 w-10 h-10 rounded-full border border-border bg-surface-2 flex items-center justify-center text-muted hover:text-error hover:border-error/40 transition-colors cursor-pointer justify-self-end"
-                          >
-                            <Trash size={16} weight="regular" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Category */}
-              <div className="pt-5 border-t border-border space-y-4">
-                <h2 className={PUBLIC_SECTION_TITLE}>Category</h2>
-
-                <div className="max-w-sm">
-                  <label htmlFor="reel-category" className={PUBLIC_LABEL}>
-                    Category *
-                  </label>
-                  <select
-                    id="reel-category"
-                    value={effectiveCategory}
-                    onChange={(e) => setCategory(e.target.value)}
-                    disabled={isSubmitting}
-                    className={PUBLIC_INPUT}
-                  >
-                    {settings.categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+              <ReelRegistrationFields
+                mode="register"
+                values={{
+                  fullName,
+                  rollNo,
+                  academicYear,
+                  whatsapp,
+                  instagram,
+                  participation,
+                  teamName,
+                  members,
+                  category,
+                  concept
+                }}
+                settings={settings}
+                effectiveCategory={effectiveCategory}
+                fieldErrors={fieldErrors}
+                disabled={isSubmitting}
+                onFullNameChange={setFullName}
+                onRollNoChange={setRollNo}
+                onAcademicYearChange={setAcademicYear}
+                onWhatsappChange={setWhatsapp}
+                onInstagramChange={setInstagram}
+                onSelectParticipation={handleSelectParticipation}
+                onTeamNameChange={setTeamName}
+                onAddMember={addMember}
+                onUpdateMember={updateMember}
+                onRemoveMember={removeMember}
+                onCategoryChange={setCategory}
+                onConceptChange={setConcept}
+                clearFieldError={clearFieldError}
+              />
 
               {/* Confirmations */}
               <div className="pt-5 border-t border-border space-y-3">
@@ -579,9 +622,14 @@ export const ReelRegisterPage: React.FC = () => {
 
                 <label className="flex items-start gap-3 cursor-pointer select-none">
                   <input
+                    id="reel-consent-original"
                     type="checkbox"
                     checked={consentOriginal}
-                    onChange={(e) => setConsentOriginal(e.target.checked)}
+                    aria-describedby={fieldErrors.consents ? 'reel-consents-err' : undefined}
+                    onChange={(e) => {
+                      setConsentOriginal(e.target.checked)
+                      clearFieldError('consents')
+                    }}
                     disabled={isSubmitting}
                     className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
                   />
@@ -592,7 +640,10 @@ export const ReelRegisterPage: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={consentRules}
-                    onChange={(e) => setConsentRules(e.target.checked)}
+                    onChange={(e) => {
+                      setConsentRules(e.target.checked)
+                      clearFieldError('consents')
+                    }}
                     disabled={isSubmitting}
                     className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
                   />
@@ -614,7 +665,10 @@ export const ReelRegisterPage: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={consentShare}
-                    onChange={(e) => setConsentShare(e.target.checked)}
+                    onChange={(e) => {
+                      setConsentShare(e.target.checked)
+                      clearFieldError('consents')
+                    }}
                     disabled={isSubmitting}
                     className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
                   />
@@ -632,14 +686,33 @@ export const ReelRegisterPage: React.FC = () => {
                     .
                   </span>
                 </label>
+
+                {fieldErrors.consents && (
+                  <p id="reel-consents-err" role="alert" className="text-xs text-error">
+                    {fieldErrors.consents}
+                  </p>
+                )}
               </div>
 
-              <HumanCheck onVerified={() => setHumanVerified(true)} disabled={isSubmitting} />
+              <div id="reel-human-check" tabIndex={-1} className="space-y-1.5">
+                <HumanCheck
+                  onVerified={() => {
+                    setHumanVerified(true)
+                    clearFieldError('human')
+                  }}
+                  disabled={isSubmitting}
+                />
+                {fieldErrors.human && (
+                  <p role="alert" className="text-xs text-error">
+                    {fieldErrors.human}
+                  </p>
+                )}
+              </div>
 
-              {formError && (
+              {serverError && (
                 <div role="alert" className={PUBLIC_ERROR_BANNER}>
                   <WarningCircle size={16} weight="regular" className="text-error shrink-0" />
-                  <span>{formError}</span>
+                  <span>{serverError}</span>
                 </div>
               )}
 

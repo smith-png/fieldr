@@ -243,25 +243,36 @@ export const ReelsPage: React.FC = () => {
                   )}
                 </div>
 
-                {phase === 'open' ? (
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {phase === 'open' ? (
+                    <Link
+                      to="/reels/register"
+                      onMouseEnter={() => prefetchRoute('/reels/register')}
+                      onFocus={() => prefetchRoute('/reels/register')}
+                      onTouchStart={() => prefetchRoute('/reels/register')}
+                      className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
+                    >
+                      <FilmSlate size={18} weight="regular" />
+                      <span>Register</span>
+                    </Link>
+                  ) : (
+                    <span
+                      aria-disabled="true"
+                      className={`${PUBLIC_BTN_SECONDARY} min-h-[46px] px-6 text-sm shrink-0 opacity-50 pointer-events-none`}
+                    >
+                      Registrations unavailable
+                    </span>
+                  )}
                   <Link
-                    to="/reels/register"
-                    onMouseEnter={() => prefetchRoute('/reels/register')}
-                    onFocus={() => prefetchRoute('/reels/register')}
-                    onTouchStart={() => prefetchRoute('/reels/register')}
-                    className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
+                    to="/reels/status"
+                    onMouseEnter={() => prefetchRoute('/reels/status')}
+                    onFocus={() => prefetchRoute('/reels/status')}
+                    onTouchStart={() => prefetchRoute('/reels/status')}
+                    className={`${PUBLIC_BTN_SECONDARY} min-h-[46px] px-5 text-sm shrink-0`}
                   >
-                    <FilmSlate size={18} weight="regular" />
-                    <span>Register</span>
+                    Check my registration
                   </Link>
-                ) : (
-                  <span
-                    aria-disabled="true"
-                    className={`${PUBLIC_BTN_SECONDARY} min-h-[46px] px-7 text-sm shrink-0 opacity-50 pointer-events-none`}
-                  >
-                    Registrations unavailable
-                  </span>
-                )}
+                </div>
               </div>
             </section>
 
