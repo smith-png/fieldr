@@ -70,10 +70,11 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   const wordmarkRef = useRef<HTMLSpanElement>(null)
   const ballsRef = useRef<HTMLDivElement>(null)
 
-  // Fit the tone-on-tone Fieldr wordmark:
-  // - On phones (<= 640px): size by height to fill from ~20px below the Shuffle button to the hero bottom edge,
-  //   capped at 118% of hero width so "ield" stays fully visible with a slight artistic side crop on "F" and "r".
-  // - On tablet/desktop (> 640px): keep the uncropped ~92% width foundation with >= 20px below controls.
+  // Fit the tone-on-tone Fieldr wordmark across all widths:
+  // - Uses the scaleY-aware visible-height ratio and ~118% width cap (about 9% crop per side).
+  // - On phones (<= 640px): fills the existing bottom band (>= 20px below Shuffle) without adding extra padding.
+  // - On tablet/desktop (> 640px): caps visible wordmark height at 32% of viewport height and fits hero + header
+  //   within one screen at common desktop sizes while keeping tallest glyph tops >= 16px below the controls row.
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
@@ -84,6 +85,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     let pendingForce = false
     let cancelled = false
     let lastHeroWidth = 0
+    let lastViewportHeight = 0
     let lastBandMetric = -1
     let lastAppliedFs = ''
 
@@ -92,6 +94,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const heroWidth = heroEl.clientWidth
       if (heroWidth <= 0) return
 
+      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0
       const isPhoneWidth = heroWidth <= 640
       const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
       const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
@@ -112,9 +115,21 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         controlsRect && actionsRect
           ? Math.round(Math.max(0, actionsRect.bottom - controlsRect.bottom))
           : -1
+      const controlsBottomInHero = controlsRect
+        ? Math.round(Math.max(0, controlsRect.bottom - heroRect.top))
+        : -1
 
-      const bandMetric = isPhoneWidth ? bandBelowControls : controlsGap
-      if (!force && lastAppliedFs && heroWidth === lastHeroWidth && bandMetric === lastBandMetric) {
+      const bandMetric = isPhoneWidth
+        ? bandBelowControls
+        : controlsGap * 10000 + controlsBottomInHero
+
+      if (
+        !force &&
+        lastAppliedFs &&
+        heroWidth === lastHeroWidth &&
+        viewportHeight === lastViewportHeight &&
+        bandMetric === lastBandMetric
+      ) {
         return
       }
 
@@ -123,91 +138,95 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const currentWidth = wordEl.scrollWidth
       if (!Number.isFinite(currentFs) || currentFs <= 0 || currentWidth <= 0) return
 
-      let nextFs: number
+      // Syne ExtraBold (line-height: 0.78, margin-bottom: -0.16em, transform-origin: bottom center):
+      // tallest glyph ("i" dot at 0.747em above baseline, 0.812em above span bottom) scales with --loop-wordmark-scaley
+      const defaultScaleY = isPhoneWidth ? 1.3 : 1.22
+      const rawScaleY = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-scaley'))
+      const scaleY =
+        Number.isFinite(rawScaleY) && rawScaleY > 0 ? Math.min(1.4, rawScaleY) : defaultScaleY
+      const visibleHeightRatio = (0.747 + 0.065) * scaleY - 0.16
+
+      const clearanceBelowControls = isPhoneWidth ? 20 : 16
+      const maxWidthRatio = 1.18
+      const maxFsByWidth = Math.max(
+        24,
+        Math.floor(currentFs * ((heroWidth * maxWidthRatio) / currentWidth) * 2) / 2
+      )
+
+      let nextFs = maxFsByWidth
       let extraPb = 0
 
       if (isPhoneWidth) {
-        // Syne ExtraBold (line-height: 0.78, margin-bottom: -0.16em, transform-origin: bottom center):
-        // tallest glyph ("i" dot at 0.747em above baseline, 0.812em above span bottom) scales with --loop-wordmark-scaley
-        const rawScaleY = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-scaley'))
-        const scaleY = Number.isFinite(rawScaleY) && rawScaleY > 0 ? Math.min(1.4, rawScaleY) : 1.3
-        const phoneVisibleHeightRatio = (0.747 + 0.065) * scaleY - 0.16
-        const clearanceBelowControls = 20
-        const maxWidthRatio = 1.18
-        const maxFsByCap = Math.max(
-          24,
-          Math.floor(currentFs * ((heroWidth * maxWidthRatio) / currentWidth) * 2) / 2
-        )
-
         if (bandBelowControls > clearanceBelowControls) {
           const fsByHeight = Math.max(
             24,
-            Math.floor(((bandBelowControls - clearanceBelowControls) / phoneVisibleHeightRatio) * 2) / 2
+            Math.floor(((bandBelowControls - clearanceBelowControls) / visibleHeightRatio) * 2) / 2
           )
-          nextFs = Math.min(fsByHeight, maxFsByCap)
-        } else {
-          nextFs = maxFsByCap
-        }
-
-        // Also guard against unusually short viewports so wordmark never crowds sport balls
-        const ballsEl = ballsRef.current
-        if (ballsEl) {
-          const ballsRect = ballsEl.getBoundingClientRect()
-          const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
-          if (availBelowBalls > 0) {
-            const maxFsByBalls = Math.max(
-              24,
-              Math.floor((availBelowBalls / phoneVisibleHeightRatio) * 2) / 2
-            )
-            if (maxFsByBalls < nextFs) nextFs = maxFsByBalls
-          }
-        }
-
-        const candidateFsValue = `${nextFs}px`
-        if (heroEl.style.getPropertyValue('--loop-wordmark-fs') !== candidateFsValue) {
-          heroEl.style.setProperty('--loop-wordmark-fs', candidateFsValue)
-          // Guard against kerning/rounding overshoot past the ~118% side-crop cap
-          const afterWidth = wordEl.scrollWidth
-          if (afterWidth > heroWidth * 1.185 && afterWidth > 0) {
-            nextFs = Math.max(
-              24,
-              Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2
-            )
-          }
+          nextFs = Math.min(fsByHeight, maxFsByWidth)
         }
       } else {
-        const targetWidth = heroWidth * 0.92
-        let fsAt92 = Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
-        if (Math.abs(fsAt92 - currentFs) >= 0.5) {
-          heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
-          // Guard against kerning/rounding overshoot so desktop wordmark stays uncropped
-          const afterWidth = wordEl.scrollWidth
-          if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
-            fsAt92 = Math.max(24, Math.floor(fsAt92 * (targetWidth / afterWidth) * 2) / 2)
-          }
+        const basePb = 32
+        const baseD = controlsGap >= 0 ? controlsGap + basePb : 96
+        const maxVisibleByViewportRatio = viewportHeight > 0 ? viewportHeight * 0.32 : Infinity
+
+        let maxVisibleByScreenFit = Infinity
+        if (viewportHeight > 0 && controlsBottomInHero >= 0) {
+          const heroTopAtRest = Math.max(0, Math.round(heroRect.top + window.scrollY))
+          const availBelowControlsInViewport =
+            viewportHeight - (heroTopAtRest + controlsBottomInHero)
+          const maxDForOneScreen = Math.max(baseD, availBelowControlsInViewport)
+          maxVisibleByScreenFit = Math.max(24, Math.floor(maxDForOneScreen - clearanceBelowControls - 1))
         }
 
-        const minFsFor80Pct = Math.max(24, Math.floor(fsAt92 * (0.8 / 0.92) * 2) / 2)
-        nextFs = fsAt92
+        const maxVisibleHeight = Math.min(maxVisibleByViewportRatio, maxVisibleByScreenFit)
+        if (Number.isFinite(maxVisibleHeight) && maxVisibleHeight > 0) {
+          const maxFsByHeight = Math.max(
+            24,
+            Math.floor((maxVisibleHeight / visibleHeightRatio) * 2) / 2
+          )
+          nextFs = Math.min(nextFs, maxFsByHeight)
+        }
 
         if (controlsGap >= 0) {
-          const basePb = 32
-          const baseD = controlsGap + basePb
-          const visibleHeightRatio = 0.74
-          const neededD = Math.ceil(nextFs * visibleHeightRatio + 20)
+          const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
           extraPb = Math.max(0, Math.ceil(neededD - baseD))
         }
+      }
 
-        // Also guarantee >= 24px below the sport balls even on unusually short viewports
-        const ballsEl = ballsRef.current
-        if (ballsEl) {
-          const ballsRect = ballsEl.getBoundingClientRect()
-          const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
-          if (availBelowBalls > 0) {
-            const maxFsByBalls = availBelowBalls / 0.74
-            if (maxFsByBalls < nextFs) {
-              nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsByBalls * 2) / 2)
-            }
+      // Guard against unusually short viewports so the wordmark never crowds the sport balls
+      const ballsEl = ballsRef.current
+      if (ballsEl) {
+        const ballsRect = ballsEl.getBoundingClientRect()
+        const projectedHeroBottom = isPhoneWidth
+          ? heroRect.bottom
+          : heroRect.top +
+            (controlsBottomInHero >= 0
+              ? controlsBottomInHero + (controlsGap >= 0 ? controlsGap + 32 : 96) + extraPb
+              : heroRect.height)
+        const availBelowBalls = projectedHeroBottom - (ballsRect.bottom + 24)
+        if (availBelowBalls > 0) {
+          const maxFsByBalls = Math.max(
+            24,
+            Math.floor((availBelowBalls / visibleHeightRatio) * 2) / 2
+          )
+          if (maxFsByBalls < nextFs) nextFs = maxFsByBalls
+        }
+      }
+
+      // Guard against kerning/rounding overshoot past the ~118% side-crop cap
+      const candidateFsValue = `${nextFs}px`
+      if (heroEl.style.getPropertyValue('--loop-wordmark-fs') !== candidateFsValue) {
+        heroEl.style.setProperty('--loop-wordmark-fs', candidateFsValue)
+        const afterWidth = wordEl.scrollWidth
+        if (afterWidth > heroWidth * 1.185 && afterWidth > 0) {
+          nextFs = Math.max(
+            24,
+            Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2
+          )
+          if (!isPhoneWidth && controlsGap >= 0) {
+            const baseD = controlsGap + 32
+            const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
+            extraPb = Math.max(0, Math.ceil(neededD - baseD))
           }
         }
       }
@@ -222,6 +241,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       }
 
       lastHeroWidth = heroWidth
+      lastViewportHeight = viewportHeight
       lastBandMetric = bandMetric
       lastAppliedFs = nextFsValue
     }
@@ -324,7 +344,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
               </div>
 
               <ErrorBoundary name="AthleteDeckHero" fallback={null}>
-                <div className="home-loop-deck mt-[clamp(32px,6vh,52px)] w-full mx-auto">
+                <div className="home-loop-deck mt-[clamp(20px,3.5dvh,44px)] w-full mx-auto">
                   <Suspense fallback={<LoopDeckPlaceholder />}>
                     <LazyAthleteDeck
                       activeSeasonId={activeSeason?.id ?? null}

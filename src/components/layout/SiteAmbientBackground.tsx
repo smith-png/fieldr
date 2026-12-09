@@ -13,10 +13,12 @@ export const SiteAmbientBackground: React.FC = () => {
     return null
   }
 
+  const isProjector = pathname === '/projector' || pathname.startsWith('/projector/')
+
   return (
     <div
       aria-hidden="true"
-      className="site-ambient-glow pointer-events-none select-none fixed inset-0 h-dvh w-full z-[-1]"
+      className={`site-ambient-glow${isProjector ? ' site-ambient-glow-projector' : ''} pointer-events-none select-none fixed inset-0 h-dvh w-full z-[-1]`}
     />
   )
 }

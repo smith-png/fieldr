@@ -4,7 +4,7 @@ import { prefetchRoute } from '../../lib/queryCache'
 import FooterMark from './FooterMark'
 
 const FOOTER_PILL_CLASS =
-  'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
+  'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--footer-surface)] cursor-pointer'
 
 const FOOTER_PILL_ACTIVE_CLASS = 'text-accent-bright dark:text-white'
 
@@ -24,10 +24,14 @@ export const SiteFooter: React.FC = () => {
   const isCreditsActive = normalizedPath === '/credits'
 
   return (
-    <footer className="home-loop-footer relative z-10 mt-auto overflow-hidden isolate border-t border-border pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
+    <footer className="home-loop-footer relative z-[1] mt-auto isolate pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 text-muted">
       <div
         aria-hidden="true"
-        className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0"
+        className="home-loop-footer-seam pointer-events-none select-none absolute inset-x-0 bottom-[calc(100%-1px)] h-16 md:h-20 z-0"
+      />
+      <div
+        aria-hidden="true"
+        className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0 overflow-hidden"
       />
       <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
         <div className="flex flex-col items-center gap-2">
