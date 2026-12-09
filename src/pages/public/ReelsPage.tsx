@@ -156,7 +156,7 @@ export const ReelsPage: React.FC = () => {
             title="This page is not available"
             description="The reel competition is not live right now. Check back with the organizers."
             action={
-              <Link to="/" className={`${PUBLIC_BTN_SECONDARY} px-5 py-2.5 text-xs`}>
+              <Link to="/" className={`${PUBLIC_BACK_LINK} glass-pill-surface px-5 py-2.5`}>
                 Back to Home
               </Link>
             }

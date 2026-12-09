@@ -526,7 +526,7 @@ export const ReelRegisterPage: React.FC = () => {
               <Link to="/reels" className={`${PUBLIC_BTN_PRIMARY} min-h-[44px] px-6 text-sm`}>
                 Back to competition
               </Link>
-              <Link to="/" className={`${PUBLIC_BTN_SECONDARY} min-h-[44px] px-6 text-sm`}>
+              <Link to="/" className={`${PUBLIC_BACK_LINK} glass-pill-surface px-6 text-sm`}>
                 Return Home
               </Link>
             </div>
@@ -549,7 +549,7 @@ export const ReelRegisterPage: React.FC = () => {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Link to="/reels" className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}>
+              <Link to="/reels" className={`${PUBLIC_BACK_LINK} glass-pill-surface px-5 text-sm`}>
                 Competition details
               </Link>
               {settings?.is_visible && (
@@ -558,7 +558,7 @@ export const ReelRegisterPage: React.FC = () => {
                   onMouseEnter={() => prefetchRoute('/reels/status')}
                   onFocus={() => prefetchRoute('/reels/status')}
                   onTouchStart={() => prefetchRoute('/reels/status')}
-                  className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}
+                  className={`${PUBLIC_BACK_LINK} glass-pill-surface px-5 text-sm`}
                 >
                   Check my registration
                 </Link>

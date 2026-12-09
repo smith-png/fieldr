@@ -545,7 +545,7 @@ export const RegisterPage: React.FC = () => {
             <div className="pt-2">
               <Link
                 to="/"
-                className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-5 text-sm`}
+                className={`${PUBLIC_BACK_LINK} glass-pill-surface px-5 text-sm`}
               >
                 Back to Home
               </Link>
