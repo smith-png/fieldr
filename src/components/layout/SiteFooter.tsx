@@ -16,9 +16,7 @@ export const SiteFooter: React.FC = () => {
     normalizedPath === '/admin' ||
     normalizedPath.startsWith('/admin/') ||
     normalizedPath === '/projector' ||
-    normalizedPath.startsWith('/projector/') ||
-    normalizedPath === '/system-map' ||
-    normalizedPath.startsWith('/system-map/')
+    normalizedPath.startsWith('/projector/')
   ) {
     return null
   }

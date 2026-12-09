@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 
 /**
  * Route-level static ambient glow for inner public routes.
- * Excluded on / (home renders its own hero glow), /admin*, /projector*, and /system-map.
+ * Excluded on / (home renders its own hero glow), /admin*, and /projector*.
  */
 export const SiteAmbientBackground: React.FC = () => {
   const { pathname } = useLocation()
@@ -14,9 +14,7 @@ export const SiteAmbientBackground: React.FC = () => {
     normalizedPath === '/admin' ||
     normalizedPath.startsWith('/admin/') ||
     normalizedPath === '/projector' ||
-    normalizedPath.startsWith('/projector/') ||
-    normalizedPath === '/system-map' ||
-    normalizedPath.startsWith('/system-map/')
+    normalizedPath.startsWith('/projector/')
   ) {
     return null
   }

@@ -1,7 +1,7 @@
 import { logError } from '../../lib/logger'
 import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft } from '@phosphor-icons/react'
+import { ArrowLeft, TreeStructure } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import FooterMark, { type FlameColor } from '../../components/layout/FooterMark'
@@ -157,10 +157,28 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
         </div>
 
         <div className={PUBLIC_CARD}>
-          <div className="pb-5 mb-6 border-b border-border">
-            <h1 className={PUBLIC_PAGE_TITLE}>
+          <div
+            className={
+              pageKey === 'about_page'
+                ? 'pb-5 mb-6 border-b border-border flex flex-wrap items-center justify-between gap-3'
+                : 'pb-5 mb-6 border-b border-border'
+            }
+          >
+            <h1 className={`${PUBLIC_PAGE_TITLE} min-w-0`}>
               {content?.title || fallbackTitle}
             </h1>
+            {pageKey === 'about_page' && (
+              <Link
+                to="/system-map"
+                onMouseEnter={() => prefetchRoute('/system-map')}
+                onFocus={() => prefetchRoute('/system-map')}
+                onTouchStart={() => prefetchRoute('/system-map')}
+                className={`${PUBLIC_BACK_LINK} glass-pill-surface whitespace-nowrap shrink-0 focus-visible:ring-offset-surface`}
+              >
+                <TreeStructure size={14} weight="regular" />
+                <span>System map</span>
+              </Link>
+            )}
           </div>
 
           {isLoading ? (

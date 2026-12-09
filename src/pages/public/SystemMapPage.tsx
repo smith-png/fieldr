@@ -1,607 +1,1471 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowsInSimple,
+  CaretDown,
+  CaretRight,
+  GitBranch,
+  MagnifyingGlass,
+  Minus,
+  Plus,
+  Printer,
+  X
+} from '@phosphor-icons/react'
+import { HeaderBar } from '../../components/layout/HeaderBar'
+import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
+import {
+  PUBLIC_BACK_LINK,
+  PUBLIC_KICKER,
+  PUBLIC_MAIN,
+  PUBLIC_META_ROW,
+  PUBLIC_PAGE_HEADER,
+  PUBLIC_PAGE_SHELL
+} from '../../components/public/publicStyles'
+import { Button } from '../../components/ui'
+import { prefetchRoute } from '../../lib/queryCache'
+import {
+  CANVAS_H,
+  CANVAS_W,
+  FILTER_GROUPS,
+  GROUPS,
+  NODES,
+  NODES_BY_ID,
+  computeEdgeGeometries,
+  findNearestNodeInDirection,
+  getGroupLabel,
+  getNodeFilterGroup,
+  getTransitiveChain,
+  resolveVisibleLabels,
+  type ComputedEdge,
+  type FilterGroupId,
+  type MapNode
+} from './systemMapData'
 import './SystemMapPage.css'
 
-const CANVAS_W = 1360
-const CANVAS_H = 1080
+type TraceMode = 'direct' | 'chain'
 
-type GroupId = 'shared' | 'live' | 'public' | 'admin' | 'data'
-type NodeKind = 'actor' | 'db'
-type Side = 't' | 'b' | 'l' | 'r'
+const MIN_ZOOM = 0.55
+const MAX_ZOOM = 2.2
+const ZOOM_STEP = 0.2
 
-interface MapGroup {
-  id: GroupId
-  label: string
-  code: string
-  x: number
-  y: number
-  w: number
-  h: number
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-interface MapNode {
-  id: string
-  label: string
-  file: string
-  g: GroupId | null
-  x: number
-  y: number
-  w: number
-  h: number
-  kind?: NodeKind
+interface NodeButtonProps {
+  node: MapNode
+  isActive: boolean
+  isNeighbor: boolean
+  isPreview: boolean
+  isDimmed: boolean
+  onSelect: (id: string) => void
+  onHover: (id: string | null) => void
+  onKeyNavigate: (id: string, key: string) => void
+  registerRef: (id: string, el: HTMLButtonElement | null) => void
 }
 
-interface ComputedEdge {
-  i: number
-  f: string
-  t: string
-  label: string
-  dash: boolean
-  a: MapNode
-  b: MapNode
-  d: string
-  mx: number
-  my: number
-  labelWidth: number
+const CanvasNodeButton: React.FC<NodeButtonProps> = React.memo(
+  ({
+    node,
+    isActive,
+    isNeighbor,
+    isPreview,
+    isDimmed,
+    onSelect,
+    onHover,
+    onKeyNavigate,
+    registerRef
+  }) => {
+    const cls = [
+      'sm-node',
+      node.kind === 'actor' ? 'is-actor' : '',
+      node.kind === 'db' ? 'is-db' : '',
+      isActive ? 'is-active' : '',
+      !isActive && isNeighbor ? 'is-neighbor' : '',
+      !isActive && !isNeighbor && isPreview ? 'is-preview' : '',
+      isDimmed ? 'is-dim' : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
+
+    return (
+      <button
+        ref={(el) => registerRef(node.id, el)}
+        type="button"
+        className={cls}
+        style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
+        aria-pressed={isActive}
+        aria-label={`${node.label}, ${getGroupLabel(node.g)}, ${node.file}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelect(node.id)
+        }}
+        onMouseEnter={() => onHover(node.id)}
+        onMouseLeave={() => onHover(null)}
+        onFocus={() => onHover(node.id)}
+        onBlur={() => onHover(null)}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'ArrowUp' ||
+            e.key === 'ArrowDown' ||
+            e.key === 'ArrowLeft' ||
+            e.key === 'ArrowRight' ||
+            e.key === 'Escape'
+          ) {
+            e.preventDefault()
+            onKeyNavigate(node.id, e.key)
+          }
+        }}
+      >
+        <span className="sm-node-title">{node.label}</span>
+        <span className="sm-node-file">{node.file}</span>
+      </button>
+    )
+  }
+)
+
+CanvasNodeButton.displayName = 'CanvasNodeButton'
+
+interface InspectorContentProps {
+  selectedNode: MapNode | null
+  outgoing: ComputedEdge[]
+  incoming: ComputedEdge[]
+  traceMode: TraceMode
+  chainNodeCount: number
+  onJumpToNode: (id: string) => void
+  onClear: () => void
+  compact?: boolean
 }
 
-const GROUPS: readonly MapGroup[] = [
-  { id: 'shared', label: 'Shared Platform', code: '01', x: 20, y: 120, w: 1320, h: 150 },
-  { id: 'live', label: 'Live Broadcast', code: '02', x: 20, y: 340, w: 420, h: 360 },
-  { id: 'public', label: 'Public Surfaces', code: '03', x: 460, y: 340, w: 440, h: 360 },
-  { id: 'admin', label: 'Admin Console', code: '04', x: 920, y: 340, w: 420, h: 360 },
-  { id: 'data', label: 'Data Layer', code: '05', x: 20, y: 780, w: 1320, h: 280 }
-]
-
-const makeNode = (
-  id: string,
-  label: string,
-  file: string,
-  g: GroupId | null,
-  x: number,
-  y: number,
-  w = 190,
-  kind?: NodeKind
-): MapNode => ({ id, label, file, g, x, y, w, h: 56, kind })
-
-const NODES: readonly MapNode[] = [
-  makeNode('spectator', 'Spectator', 'Person', null, 255, 24, 190, 'actor'),
-  makeNode('participant', 'Participant', 'Person', null, 690, 24, 190, 'actor'),
-  makeNode('adminuser', 'Admin User', 'Person', null, 1140, 24, 180, 'actor'),
-
-  makeNode('theme', 'Theme & Toast Contexts', 'theme.tsx', 'shared', 40, 170),
-  makeNode('app', 'App Shell & Routing', 'App.tsx', 'shared', 255, 170),
-  makeNode('auth', 'Auth Context', 'AuthContext.tsx', 'shared', 470, 170),
-  makeNode('img', 'Image Compression', '', 'shared', 685, 170),
-  makeNode('cache', 'Caching, Polling, Prefetch', 'queryCache.ts', 'shared', 900, 170),
-  makeNode('share', 'Share Card Generators', '', 'shared', 1115, 170, 205),
-
-  makeNode('pctl', 'Projector Control', '', 'live', 140, 395, 180),
-  makeNode('pboard', 'Projector Board', 'ProjectorPage.tsx', 'live', 140, 505, 180),
-  makeNode('engine', 'Live Auction Engine', 'AdminAuction.tsx', 'live', 40, 615, 180),
-  makeNode('scenes', 'Projector Scenes', 'CreditsScene.tsx', 'live', 240, 615, 180),
-
-  makeNode('home', 'Home Overview', 'HomePage.tsx', 'public', 480, 395),
-  makeNode('register', 'Athlete Registration', 'RegisterPage.tsx', 'public', 690, 395),
-  makeNode('reel', 'Reel Status', 'ReelStatusPage.tsx', 'public', 480, 505),
-  makeNode('results', 'Live Results', 'ResultsPage.tsx', 'public', 690, 505),
-  makeNode('roster', 'Roster & Team Detail', '', 'public', 585, 615),
-
-  makeNode('review', 'Registrations Review', '', 'admin', 940, 395, 180),
-  makeNode('setup', 'Admin Setup Console', 'AdminSetup.tsx', 'admin', 1140, 395, 180),
-  makeNode('sync', 'Admin Realtime Sync', '', 'admin', 1040, 505, 180),
-  makeNode('backup', 'Season Backup & Restore', 'seasonBackup.ts', 'admin', 1140, 615, 180),
-
-  makeNode('site', 'Site Content Data', 'site.ts', 'data', 180, 830, 180),
-  makeNode('auction', 'Auction Data', 'auction.ts', 'data', 420, 830, 180),
-  makeNode('players', 'Players & Athletes Data', 'players.ts', 'data', 660, 830, 180),
-  makeNode('seasons', 'Seasons & Teams Data', 'seasons.ts', 'data', 1000, 830, 190),
-  makeNode('client', 'Supabase Client', 'client.ts', 'data', 420, 970, 180),
-  makeNode('db', 'Supabase Database', 'Postgres', 'data', 660, 970, 180, 'db')
-]
-
-// [from, to, label, dashed]
-const RAW_EDGES: ReadonlyArray<readonly [string, string, string, boolean?]> = [
-  ['spectator', 'app', 'opens app', true],
-  ['participant', 'register', 'submits registration', true],
-  ['adminuser', 'setup', 'operates console', true],
-  ['app', 'auth', 'provides auth'],
-  ['app', 'pboard', 'renders routes'],
-  ['app', 'home', 'renders routes'],
-  ['auth', 'client', 'authenticates via'],
-  ['pctl', 'img', 'compresses images'],
-  ['register', 'img', 'compresses photos'],
-  ['register', 'cache', 'uses cache'],
-  ['cache', 'register', 'prefetches routes'],
-  ['results', 'share', 'generates cards', true],
-  ['roster', 'share', 'generates cards', true],
-  ['pctl', 'pboard', 'drives stage', true],
-  ['pctl', 'site', 'loads site'],
-  ['pboard', 'scenes', 'renders scenes'],
-  ['pboard', 'auction', 'loads auction'],
-  ['pboard', 'players', 'loads players'],
-  ['pboard', 'seasons', 'loads seasons'],
-  ['engine', 'auction', 'mutates auction', true],
-  ['roster', 'players', 'loads players'],
-  ['roster', 'seasons', 'loads seasons'],
-  ['review', 'sync', 'subscribes via'],
-  ['setup', 'sync', 'subscribes via'],
-  ['sync', 'client', 'syncs via'],
-  ['backup', 'seasons', 'exports season', true],
-  ['site', 'client', 'queries via'],
-  ['players', 'client', 'queries via'],
-  ['players', 'seasons', 'reads seasons'],
-  ['client', 'db', 'queries']
-]
-
-const NODES_BY_ID: Record<string, MapNode> = Object.fromEntries(NODES.map((n) => [n.id, n]))
-
-const cx = (n: MapNode) => n.x + n.w / 2
-const cy = (n: MapNode) => n.y + n.h / 2
-const bez = (p0: number, p1: number, p2: number, p3: number, t: number) => {
-  const u = 1 - t
-  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
-}
-
-function buildComputedEdges(): ComputedEdge[] {
-  interface DraftEdge {
-    i: number
-    f: string
-    t: string
-    label: string
-    dash: boolean
-    a: MapNode
-    b: MapNode
-    sa: Side
-    sb: Side
-    apt: [number, number]
-    bpt: [number, number]
+const InspectorContent: React.FC<InspectorContentProps> = ({
+  selectedNode,
+  outgoing,
+  incoming,
+  traceMode,
+  chainNodeCount,
+  onJumpToNode,
+  onClear,
+  compact = false
+}) => {
+  if (!selectedNode) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-text">
+            Select any module on the diagram to trace its connections
+          </p>
+          <p className="text-xs text-muted mt-0.5">
+            Hover or focus to preview links, use arrow keys to move between nodes, or switch to Full chain to trace upstream and downstream dependencies.
+          </p>
+        </div>
+        <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted shrink-0">
+          No selection
+        </span>
+      </div>
+    )
   }
 
-  const ports: Record<string, Array<{ e: DraftEdge; end: 'a' | 'b'; other: MapNode }>> = {}
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
+            <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-accent-bright">
+              {getGroupLabel(selectedNode.g)}
+            </span>
+            <span className="text-border" aria-hidden="true">
+              /
+            </span>
+            <span className="font-mono text-[11px] text-muted break-all">
+              {selectedNode.file}
+            </span>
+            {traceMode === 'chain' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-2 border border-border font-mono text-[10px] text-muted">
+                <GitBranch size={11} weight="regular" />
+                {chainNodeCount} in chain
+              </span>
+            )}
+          </div>
+          <h2 className="font-syne font-semibold text-lg sm:text-xl text-text tracking-tight leading-snug">
+            {selectedNode.label}
+          </h2>
+          <p className="text-sm text-muted mt-1 leading-relaxed">
+            {selectedNode.description}
+          </p>
+        </div>
 
-  const drafts: DraftEdge[] = RAW_EDGES.map(([f, t, label, dash], i) => {
-    const a = NODES_BY_ID[f]
-    const b = NODES_BY_ID[t]
-    const dy = cy(b) - cy(a)
-    let sa: Side
-    let sb: Side
-    if (Math.abs(dy) < 70) {
-      sa = cx(b) > cx(a) ? 'r' : 'l'
-      sb = sa === 'r' ? 'l' : 'r'
-    } else if (dy > 0) {
-      sa = 'b'
-      sb = 't'
-    } else {
-      sa = 't'
-      sb = 'b'
-    }
-    const e: DraftEdge = {
-      i,
-      f,
-      t,
-      label,
-      dash: Boolean(dash),
-      a,
-      b,
-      sa,
-      sb,
-      apt: [0, 0],
-      bpt: [0, 0]
-    }
-    const aKey = f + sa
-    const bKey = t + sb
-    if (!ports[aKey]) ports[aKey] = []
-    if (!ports[bKey]) ports[bKey] = []
-    ports[aKey].push({ e, end: 'a', other: b })
-    ports[bKey].push({ e, end: 'b', other: a })
-    return e
-  })
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={X}
+          onClick={onClear}
+          className="shrink-0 min-h-[44px] sm:min-h-[36px] rounded-full px-3.5"
+          aria-label="Clear selected module"
+        >
+          Clear
+        </Button>
+      </div>
 
-  Object.entries(ports).forEach(([key, list]) => {
-    const side = key.slice(-1) as Side
-    const horiz = side === 't' || side === 'b'
-    list.sort((p, q) => (horiz ? cx(p.other) - cx(q.other) : cy(p.other) - cy(q.other)))
-    list.forEach((p, j) => {
-      const n = p.end === 'a' ? p.e.a : p.e.b
-      const fr = (j + 1) / (list.length + 1)
-      let x: number
-      let y: number
-      if (side === 't') {
-        x = n.x + n.w * fr
-        y = n.y
-      } else if (side === 'b') {
-        x = n.x + n.w * fr
-        y = n.y + n.h
-      } else if (side === 'l') {
-        x = n.x
-        y = n.y + n.h * fr
-      } else {
-        x = n.x + n.w
-        y = n.y + n.h * fr
-      }
-      if (p.end === 'a') {
-        p.e.apt = [x, y]
-      } else {
-        p.e.bpt = [x, y]
-      }
-    })
-  })
+      <div className={`grid gap-4 pt-3 border-t border-border ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
+        <div className="min-w-0">
+          <div className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted mb-2">
+            Uses ({outgoing.length})
+          </div>
+          {outgoing.length === 0 ? (
+            <p className="text-xs text-muted">No outgoing connections</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {outgoing.map((edge) => (
+                <li key={edge.i}>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToNode(edge.t)}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-3 py-1 rounded-full bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left"
+                  >
+                    <span className="font-medium text-text">{edge.b.label}</span>
+                    <span className="text-muted">({edge.label})</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
-  return drafts.map((e) => {
-    const [x1, y1] = e.apt
-    const [x2, y2] = e.bpt
-    let c1: [number, number]
-    let c2: [number, number]
-    if (e.sa === 'b' || e.sa === 't') {
-      const k = Math.max(36, Math.abs(y2 - y1) * 0.5) * (e.sa === 'b' ? 1 : -1)
-      c1 = [x1, y1 + k]
-      c2 = [x2, y2 - k]
-    } else {
-      const k = Math.max(30, Math.abs(x2 - x1) * 0.4) * (e.sa === 'r' ? 1 : -1)
-      c1 = [x1 + k, y1]
-      c2 = [x2 - k, y2]
-    }
-    const mx = bez(x1, c1[0], c2[0], x2, 0.5)
-    const my = bez(y1, c1[1], c2[1], y2, 0.5)
-    return {
-      i: e.i,
-      f: e.f,
-      t: e.t,
-      label: e.label,
-      dash: e.dash,
-      a: e.a,
-      b: e.b,
-      d: `M${x1} ${y1} C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`,
-      mx,
-      my,
-      labelWidth: e.label.length * 6.6 + 14
-    }
-  })
-}
-
-const COMPUTED_EDGES = buildComputedEdges()
-
-const INDEX_GROUPS: ReadonlyArray<{ id: GroupId | null; label: string; rows: ComputedEdge[] }> = [
-  { id: null, label: 'People' },
-  ...GROUPS.map((g) => ({ id: g.id as GroupId | null, label: g.label }))
-]
-  .map((g) => ({
-    ...g,
-    rows: COMPUTED_EDGES.filter((e) => (e.a.g ?? null) === g.id)
-  }))
-  .filter((g) => g.rows.length > 0)
-
-function getGroupName(id: GroupId | null): string {
-  const found = GROUPS.find((g) => g.id === id)
-  return found ? found.label : 'People'
+        <div className="min-w-0">
+          <div className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted mb-2">
+            Used by ({incoming.length})
+          </div>
+          {incoming.length === 0 ? (
+            <p className="text-xs text-muted">No incoming connections</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {incoming.map((edge) => (
+                <li key={edge.i}>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToNode(edge.f)}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-3 py-1 rounded-full bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left"
+                  >
+                    <span className="font-medium text-text">{edge.a.label}</span>
+                    <span className="text-muted">({edge.label})</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export const SystemMapPage: React.FC = () => {
-  const stageRef = useRef<HTMLDivElement>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [scale, setScale] = useState<number>(1)
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const urlNodeId = searchParams.get('node')
+  const selectedId = urlNodeId && NODES_BY_ID[urlNodeId] ? urlNodeId : null
+
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [traceMode, setTraceMode] = useState<TraceMode>('direct')
+  const [hiddenGroups, setHiddenGroups] = useState<Set<FilterGroupId>>(() => new Set())
+  const [searchQuery, setSearchQuery] = useState('')
+  const [isSearchOpen, setIsSearchOpen] = useState(false)
+
+  // Canvas viewport sizing, zoom, and pan
+  const diagramSectionRef = useRef<HTMLElement | null>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const [stageWidth, setStageWidth] = useState<number>(CANVAS_W)
+  const [zoom, setZoom] = useState<number>(1)
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [isPanning, setIsPanning] = useState(false)
+  const panStartRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    originX: number
+    originY: number
+    moved: boolean
+  } | null>(null)
+  const suppressBackgroundClickRef = useRef(false)
+
+  // Mobile collapsible group states
+  const [openMobileGroups, setOpenMobileGroups] = useState<Set<FilterGroupId>>(() => {
+    const initial = new Set<FilterGroupId>(['people', 'shared', 'live', 'public'])
+    if (selectedId && NODES_BY_ID[selectedId]) {
+      initial.add(getNodeFilterGroup(NODES_BY_ID[selectedId]))
+    }
+    return initial
+  })
+  const [openIndexGroups, setOpenIndexGroups] = useState<Set<FilterGroupId>>(
+    () => new Set<FilterGroupId>(['people', 'shared'])
+  )
 
   // Keep /system-map out of search indexes while mounted
   useEffect(() => {
-    if (typeof document === 'undefined') return
-    const existing = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]')
-    if (existing) {
-      const previous = existing.getAttribute('content')
-      existing.setAttribute('content', 'noindex, nofollow')
-      return () => {
-        if (previous === null) {
-          existing.removeAttribute('content')
-        } else {
-          existing.setAttribute('content', previous)
-        }
-      }
-    }
     const meta = document.createElement('meta')
     meta.name = 'robots'
     meta.content = 'noindex, nofollow'
     document.head.appendChild(meta)
     return () => {
-      meta.remove()
+      document.head.removeChild(meta)
     }
   }, [])
 
-  // Scale the 1360x1080 canvas to fit stage width, down to 0.55 (scroll horizontally below that)
+  // Precompute all edge geometries once
+  const allEdges = useMemo(() => computeEdgeGeometries(), [])
+
+  // Measure available desktop stage width without layout thrash
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const fit = () => {
-      const stage = stageRef.current
-      if (!stage) return
-      const next = Math.max(0.55, Math.min(1, (stage.clientWidth - 2) / CANVAS_W))
-      setScale(next)
+    const el = stageRef.current
+    if (!el) return
+
+    const updateWidth = (w: number) => {
+      if (w > 0) {
+        setStageWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev))
+      }
     }
-    fit()
-    window.addEventListener('resize', fit, { passive: true })
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null
-    if (stageRef.current) ro?.observe(stageRef.current)
+
+    updateWidth(el.clientWidth)
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        updateWidth(entry.contentRect.width)
+      }
+    })
+    ro.observe(el)
     return () => {
-      window.removeEventListener('resize', fit)
-      ro?.disconnect()
+      ro.disconnect()
     }
   }, [])
 
-  const { relatedIds, outgoingEdges, incomingEdges } = useMemo(() => {
-    if (!selectedId) {
-      return {
-        relatedIds: new Set<string>(),
-        outgoingEdges: [] as ComputedEdge[],
-        incomingEdges: [] as ComputedEdge[]
+  const fitScale = useMemo(() => {
+    const raw = stageWidth / CANVAS_W
+    return Math.max(0.42, Math.min(1, raw))
+  }, [stageWidth])
+
+  const effectiveScale = fitScale * zoom
+  const stageHeight = Math.round(CANVAS_H * fitScale)
+
+  const registerNodeRef = useCallback((id: string, el: HTMLButtonElement | null) => {
+    nodeRefs.current[id] = el
+  }, [])
+
+  const setSelectedNodeId = useCallback(
+    (id: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          if (id && NODES_BY_ID[id]) {
+            next.set('node', id)
+          } else {
+            next.delete('node')
+          }
+          return next
+        },
+        { replace: true }
+      )
+    },
+    [setSearchParams]
+  )
+
+  // Visible groups, nodes, and edges based on filter chips
+  const visibleGroups = useMemo(
+    () => GROUPS.filter((g) => !hiddenGroups.has(g.id)),
+    [hiddenGroups]
+  )
+
+  const visibleNodes = useMemo(
+    () => NODES.filter((n) => !hiddenGroups.has(getNodeFilterGroup(n))),
+    [hiddenGroups]
+  )
+
+  const visibleNodeIdSet = useMemo(
+    () => new Set(visibleNodes.map((n) => n.id)),
+    [visibleNodes]
+  )
+
+  const visibleEdges = useMemo(
+    () => allEdges.filter((e) => visibleNodeIdSet.has(e.f) && visibleNodeIdSet.has(e.t)),
+    [allEdges, visibleNodeIdSet]
+  )
+
+  // Active trace (selection) and hover preview calculations
+  const activeTrace = useMemo(() => {
+    if (!selectedId || !visibleNodeIdSet.has(selectedId)) {
+      return { nodeIds: new Set<string>(), edgeIndices: new Set<number>() }
+    }
+    if (traceMode === 'chain') {
+      return getTransitiveChain(selectedId, visibleEdges)
+    }
+    const nodeIds = new Set<string>([selectedId])
+    const edgeIndices = new Set<number>()
+    for (const e of visibleEdges) {
+      if (e.f === selectedId || e.t === selectedId) {
+        edgeIndices.add(e.i)
+        nodeIds.add(e.f)
+        nodeIds.add(e.t)
       }
     }
-    const rel = new Set<string>()
-    const out: ComputedEdge[] = []
-    const inn: ComputedEdge[] = []
-    for (const e of COMPUTED_EDGES) {
-      if (e.f === selectedId) {
-        out.push(e)
-        rel.add(e.f)
-        rel.add(e.t)
-      }
-      if (e.t === selectedId) {
-        inn.push(e)
-        rel.add(e.f)
-        rel.add(e.t)
+    return { nodeIds, edgeIndices }
+  }, [selectedId, traceMode, visibleEdges, visibleNodeIdSet])
+
+  const previewTrace = useMemo(() => {
+    if (!hoveredId || hoveredId === selectedId || !visibleNodeIdSet.has(hoveredId)) {
+      return { nodeIds: new Set<string>(), edgeIndices: new Set<number>() }
+    }
+    const nodeIds = new Set<string>([hoveredId])
+    const edgeIndices = new Set<number>()
+    for (const e of visibleEdges) {
+      if (e.f === hoveredId || e.t === hoveredId) {
+        edgeIndices.add(e.i)
+        nodeIds.add(e.f)
+        nodeIds.add(e.t)
       }
     }
-    return { relatedIds: rel, outgoingEdges: out, incomingEdges: inn }
-  }, [selectedId])
+    return { nodeIds, edgeIndices }
+  }, [hoveredId, selectedId, visibleEdges, visibleNodeIdSet])
+
+  const visibleLabels = useMemo(() => {
+    const edgeSet = selectedId ? activeTrace.edgeIndices : previewTrace.edgeIndices
+    if (edgeSet.size === 0) return []
+    const edgesToLabel = visibleEdges.filter((e) => edgeSet.has(e.i))
+    return resolveVisibleLabels(edgesToLabel)
+  }, [selectedId, activeTrace.edgeIndices, previewTrace.edgeIndices, visibleEdges])
 
   const selectedNode = selectedId ? NODES_BY_ID[selectedId] : null
 
+  const { outgoingEdges, incomingEdges } = useMemo(() => {
+    if (!selectedId) return { outgoingEdges: [] as ComputedEdge[], incomingEdges: [] as ComputedEdge[] }
+    return {
+      outgoingEdges: allEdges.filter((e) => e.f === selectedId),
+      incomingEdges: allEdges.filter((e) => e.t === selectedId)
+    }
+  }, [allEdges, selectedId])
+
+  // Search matches
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return []
+    return NODES.filter(
+      (n) =>
+        n.label.toLowerCase().includes(q) ||
+        n.file.toLowerCase().includes(q) ||
+        n.description.toLowerCase().includes(q)
+    ).slice(0, 8)
+  }, [searchQuery])
+
+  // Pan viewport to bring a node into view when zoomed in
+  const panNodeIntoView = useCallback(
+    (nodeId: string) => {
+      const node = NODES_BY_ID[nodeId]
+      if (!node || !stageRef.current) return
+      const currentScale = fitScale * zoom
+      const viewW = stageRef.current.clientWidth || stageWidth
+      const viewH = stageHeight
+      if (zoom <= 1.01) {
+        setPan({ x: 0, y: 0 })
+        return
+      }
+      const centerX = (node.x + node.w / 2) * currentScale
+      const centerY = (node.y + node.h / 2) * currentScale
+      const targetX = viewW / 2 - centerX
+      const targetY = viewH / 2 - centerY
+      const minX = Math.min(0, viewW - CANVAS_W * currentScale)
+      const minY = Math.min(0, viewH - CANVAS_H * currentScale)
+      setPan({
+        x: Math.max(minX, Math.min(0, targetX)),
+        y: Math.max(minY, Math.min(0, targetY))
+      })
+    },
+    [fitScale, zoom, stageWidth, stageHeight]
+  )
+
+  const focusAndRevealNode = useCallback(
+    (nodeId: string, scrollToDiagram = false) => {
+      const node = NODES_BY_ID[nodeId]
+      if (!node) return
+      const groupId = getNodeFilterGroup(node)
+      setHiddenGroups((prev) => {
+        if (!prev.has(groupId)) return prev
+        const next = new Set(prev)
+        next.delete(groupId)
+        return next
+      })
+      setOpenMobileGroups((prev) => {
+        if (prev.has(groupId)) return prev
+        const next = new Set(prev)
+        next.add(groupId)
+        return next
+      })
+      setSelectedNodeId(nodeId)
+      panNodeIntoView(nodeId)
+
+      if (scrollToDiagram && diagramSectionRef.current) {
+        diagramSectionRef.current.scrollIntoView({
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          block: 'start'
+        })
+      }
+    },
+    [panNodeIntoView, setSelectedNodeId]
+  )
+
+  const handleToggleSelect = useCallback(
+    (id: string) => {
+      setSelectedNodeId(selectedId === id ? null : id)
+    },
+    [selectedId, setSelectedNodeId]
+  )
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedNodeId(null)
+  }, [setSelectedNodeId])
+
+  const handleKeyNavigate = useCallback(
+    (currentId: string, key: string) => {
+      if (key === 'Escape') {
+        setSelectedNodeId(null)
+        return
+      }
+      if (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight'
+      ) {
+        const next = findNearestNodeInDirection(currentId, key, visibleNodes)
+        if (next) {
+          nodeRefs.current[next.id]?.focus()
+          panNodeIntoView(next.id)
+        }
+      }
+    },
+    [panNodeIntoView, setSelectedNodeId, visibleNodes]
+  )
+
+  // Global Escape key clears selection
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isSearchOpen) {
+          setIsSearchOpen(false)
+        } else if (selectedId) {
+          setSelectedNodeId(null)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isSearchOpen, selectedId, setSelectedNodeId])
+
+  // Clamp zoom and pan cleanly
+  const applyZoom = useCallback(
+    (nextZoomRaw: number, focalClient?: { x: number; y: number }) => {
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(nextZoomRaw.toFixed(2))))
+      const el = stageRef.current
+      if (!el || nextZoom <= 1) {
+        setZoom(nextZoom)
+        if (nextZoom <= 1) {
+          setPan({ x: 0, y: 0 })
+        }
+        return
+      }
+
+      const rect = el.getBoundingClientRect()
+      const anchorX = focalClient ? focalClient.x - rect.left : rect.width / 2
+      const anchorY = focalClient ? focalClient.y - rect.top : rect.height / 2
+      const oldScale = fitScale * zoom
+      const newScale = fitScale * nextZoom
+
+      const canvasX = (anchorX - pan.x) / oldScale
+      const canvasY = (anchorY - pan.y) / oldScale
+      const rawX = anchorX - canvasX * newScale
+      const rawY = anchorY - canvasY * newScale
+      const minX = Math.min(0, rect.width - CANVAS_W * newScale)
+      const minY = Math.min(0, rect.height - CANVAS_H * newScale)
+
+      setZoom(nextZoom)
+      setPan({
+        x: Math.max(minX, Math.min(0, rawX)),
+        y: Math.max(minY, Math.min(0, rawY))
+      })
+    },
+    [fitScale, pan.x, pan.y, zoom]
+  )
+
+  const handleResetView = useCallback(() => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }, [])
+
+  // Ctrl / Cmd + wheel zoom on desktop stage
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP
+      applyZoom(zoom + delta, { x: e.clientX, y: e.clientY })
+    }
+
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+    }
+  }, [applyZoom, zoom])
+
+  // Pointer drag-to-pan on desktop stage
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const target = e.target as HTMLElement
+    if (target.closest('button')) return
+
+    panStartRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: pan.x,
+      originY: pan.y,
+      moved: false
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setIsPanning(true)
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = panStartRef.current
+    if (!start || start.pointerId !== e.pointerId) return
+    const dx = e.clientX - start.startX
+    const dy = e.clientY - start.startY
+    if (!start.moved && Math.hypot(dx, dy) > 4) {
+      start.moved = true
+    }
+    if (!start.moved) return
+
+    const viewW = stageRef.current?.clientWidth ?? stageWidth
+    const viewH = stageHeight
+    const scaledW = CANVAS_W * effectiveScale
+    const scaledH = CANVAS_H * effectiveScale
+    const minX = Math.min(0, viewW - scaledW)
+    const maxX = Math.max(0, (viewW - scaledW) / 2)
+    const minY = Math.min(0, viewH - scaledH)
+    const maxY = Math.max(0, (viewH - scaledH) / 2)
+
+    setPan({
+      x: Math.max(minX, Math.min(maxX, start.originX + dx)),
+      y: Math.max(minY, Math.min(maxY, start.originY + dy))
+    })
+  }
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = panStartRef.current
+    if (!start || start.pointerId !== e.pointerId) return
+    if (start.moved) {
+      suppressBackgroundClickRef.current = true
+    }
+    panStartRef.current = null
+    setIsPanning(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+  }
+
+  const handleStageBackgroundClick = () => {
+    if (suppressBackgroundClickRef.current) {
+      suppressBackgroundClickRef.current = false
+      return
+    }
+    if (selectedId) {
+      setSelectedNodeId(null)
+    }
+  }
+
+  const toggleGroupFilter = (groupId: FilterGroupId) => {
+    setHiddenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupId)) {
+        next.delete(groupId)
+      } else {
+        // Keep at least one group visible
+        if (next.size >= FILTER_GROUPS.length - 1) return prev
+        next.add(groupId)
+      }
+      return next
+    })
+  }
+
+  const toggleMobileGroup = (groupId: FilterGroupId) => {
+    setOpenMobileGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupId)) {
+        next.delete(groupId)
+      } else {
+        next.add(groupId)
+      }
+      return next
+    })
+  }
+
+  const toggleIndexGroup = (groupId: FilterGroupId) => {
+    setOpenIndexGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupId)) {
+        next.delete(groupId)
+      } else {
+        next.add(groupId)
+      }
+      return next
+    })
+  }
+
+  // Group nodes for mobile accordion and edges for connection index
+  const nodesByFilterGroup = useMemo(() => {
+    const map: Record<FilterGroupId, MapNode[]> = {
+      people: [],
+      shared: [],
+      live: [],
+      public: [],
+      admin: [],
+      data: []
+    }
+    for (const node of NODES) {
+      map[getNodeFilterGroup(node)].push(node)
+    }
+    return map
+  }, [])
+
+  const edgesByFilterGroup = useMemo(() => {
+    const map: Record<FilterGroupId, ComputedEdge[]> = {
+      people: [],
+      shared: [],
+      live: [],
+      public: [],
+      admin: [],
+      data: []
+    }
+    for (const edge of allEdges) {
+      map[getNodeFilterGroup(edge.a)].push(edge)
+    }
+    return map
+  }, [allEdges])
+
+  const nodeConnectionCounts = useMemo(() => {
+    const counts: Record<string, { out: number; inc: number }> = {}
+    for (const n of NODES) {
+      counts[n.id] = { out: 0, inc: 0 }
+    }
+    for (const e of allEdges) {
+      counts[e.f].out += 1
+      counts[e.t].inc += 1
+    }
+    return counts
+  }, [allEdges])
+
+  const hasSelected = Boolean(selectedId && visibleNodeIdSet.has(selectedId))
+  const hasPreview = Boolean(!hasSelected && hoveredId && visibleNodeIdSet.has(hoveredId))
+
   return (
-    <div className="system-map">
-      <div className="sm-wrap">
-        <header className="sm-intro">
-          <div className="sm-eyebrow">Architecture &middot; smith-png/fieldr</div>
-          <h1>System Map</h1>
-          <div className="sm-legend">
-            <span>
-              <svg width="34" height="8" aria-hidden="true">
-                <line x1="0" y1="4" x2="34" y2="4" stroke="#9aa097" strokeWidth="1.4" />
-              </svg>
-              Reads or uses
-            </span>
-            <span>
-              <svg width="34" height="8" aria-hidden="true">
-                <line
-                  x1="0"
-                  y1="4"
-                  x2="34"
-                  y2="4"
-                  stroke="#9aa097"
-                  strokeWidth="1.4"
-                  strokeDasharray="4 4"
-                />
-              </svg>
-              User action or write
-            </span>
-            <span>
-              <svg width="14" height="14" aria-hidden="true">
-                <rect
-                  x="1"
-                  y="1"
-                  width="12"
-                  height="12"
-                  rx="6"
-                  fill="rgba(4,117,84,.25)"
-                  stroke="#047554"
-                />
-              </svg>
-              Person
-            </span>
+    <div className={`${PUBLIC_PAGE_SHELL} system-map-page`}>
+      <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
+      <LazyNavigationMenu
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+      />
+
+      <main className={PUBLIC_MAIN}>
+        <div className="mb-6 sm-no-print">
+          <Link
+            to="/"
+            onMouseEnter={() => prefetchRoute('/')}
+            onFocus={() => prefetchRoute('/')}
+            onTouchStart={() => prefetchRoute('/')}
+            className={PUBLIC_BACK_LINK}
+          >
+            <ArrowLeft size={14} weight="regular" />
+            <span>Return Home</span>
+          </Link>
+        </div>
+
+        <header className={PUBLIC_PAGE_HEADER}>
+          <div className="min-w-0">
+            <span className={PUBLIC_KICKER}>Architecture</span>
+            <h1 className="font-syne font-semibold text-3xl sm:text-4xl tracking-tight text-text break-words">
+              System Map
+            </h1>
+            <p className="text-sm text-muted mt-2 max-w-2xl">
+              How Fieldr&apos;s routes, live auction engine, projector broadcast, admin console, and Supabase services connect.
+            </p>
+          </div>
+          <div className={PUBLIC_META_ROW}>
+            <span>{NODES.length} modules</span>
+            <span aria-hidden="true">/</span>
+            <span>{allEdges.length} connections</span>
           </div>
         </header>
 
-        <section className="sm-inspector" aria-live="polite">
-          {!selectedNode ? (
-            <span className="sm-hint">
-              Nothing selected. Tap a block in the map to see its connections.
-            </span>
-          ) : (
-            <>
-              <div className="sm-col sm-main">
-                <div className="sm-eyebrow">{getGroupName(selectedNode.g)}</div>
-                <h3>{selectedNode.label}</h3>
-                {selectedNode.file && selectedNode.kind !== 'actor' && (
-                  <div className="sm-file">{selectedNode.file}</div>
-                )}
-              </div>
-              <div className="sm-col">
-                <div className="sm-eyebrow">Uses</div>
-                <ul>
-                  {outgoingEdges.length > 0 ? (
-                    outgoingEdges.map((e) => (
-                      <li key={e.i}>
-                        <i>{e.label}</i>
-                        <b>{NODES_BY_ID[e.t].label}</b>
-                      </li>
-                    ))
+        {/* Search, trace mode, and group filter bar */}
+        <section
+          aria-label="Diagram filters and search"
+          className="sm-no-print mb-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Search input */}
+            <div className="relative flex-1 min-w-[220px] sm:max-w-xs">
+              <MagnifyingGlass
+                size={15}
+                weight="regular"
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onFocus={() => setIsSearchOpen(true)}
+                onBlur={() => {
+                  window.setTimeout(() => setIsSearchOpen(false), 160)
+                }}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value)
+                  setIsSearchOpen(true)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchMatches.length > 0) {
+                    e.preventDefault()
+                    focusAndRevealNode(searchMatches[0].id, false)
+                    setIsSearchOpen(false)
+                  }
+                }}
+                placeholder="Find module, file, or feature..."
+                aria-label="Search system map modules"
+                className="w-full min-h-[44px] sm:min-h-[38px] bg-surface border border-border rounded-full pl-9 pr-9 py-1.5 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    setIsSearchOpen(false)
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 md:w-8 md:h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <X size={14} weight="regular" />
+                </button>
+              )}
+
+              {isSearchOpen && searchQuery.trim().length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label="Matching modules"
+                  className="frost-strong absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-2xl border border-border shadow-lg overflow-hidden"
+                >
+                  {searchMatches.length === 0 ? (
+                    <div className="px-4 py-3 text-xs text-muted">
+                      No modules match &ldquo;{searchQuery.trim()}&rdquo;
+                    </div>
                   ) : (
-                    <li className="sm-hint">None</li>
+                    <ul className="divide-y divide-border/70 max-h-72 overflow-y-auto">
+                      {searchMatches.map((node) => (
+                        <li key={node.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault()
+                              focusAndRevealNode(node.id, false)
+                              setSearchQuery(node.label)
+                              setIsSearchOpen(false)
+                            }}
+                            className="w-full min-h-[44px] px-3.5 py-2.5 text-left hover:bg-surface-2/80 transition-colors flex flex-col gap-0.5 cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-medium text-text truncate">
+                                {node.label}
+                              </span>
+                              <span className="font-dot text-[10px] uppercase tracking-[0.14em] text-accent-bright shrink-0">
+                                {getGroupLabel(node.g)}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[11px] text-muted truncate">
+                              {node.file}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </ul>
-              </div>
-              <div className="sm-col">
-                <div className="sm-eyebrow">Used by</div>
-                <ul>
-                  {incomingEdges.length > 0 ? (
-                    incomingEdges.map((e) => (
-                      <li key={e.i}>
-                        <i>{e.label}</i>
-                        <b>{NODES_BY_ID[e.f].label}</b>
-                      </li>
-                    ))
-                  ) : (
-                    <li className="sm-hint">None</li>
-                  )}
-                </ul>
-              </div>
+                </div>
+              )}
+            </div>
+
+            {/* Direct vs Full chain toggle */}
+            <div
+              role="group"
+              aria-label="Trace depth"
+              className="inline-flex items-center p-1 rounded-full bg-surface-2 border border-border"
+            >
               <button
-                className="sm-clear"
                 type="button"
-                onClick={() => setSelectedId(null)}
+                aria-pressed={traceMode === 'direct'}
+                onClick={() => setTraceMode('direct')}
+                className={`min-h-[44px] md:min-h-[30px] px-3.5 md:px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                  traceMode === 'direct'
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-muted hover:text-text'
+                }`}
               >
-                Clear
+                Direct
               </button>
-            </>
-          )}
+              <button
+                type="button"
+                aria-pressed={traceMode === 'chain'}
+                onClick={() => setTraceMode('chain')}
+                className={`min-h-[44px] md:min-h-[30px] px-3.5 md:px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                  traceMode === 'chain'
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                Full chain
+              </button>
+            </div>
+
+            {/* Group filter chips */}
+            <div
+              role="group"
+              aria-label="Toggle module groups"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {FILTER_GROUPS.map((group) => {
+                const isVisible = !hiddenGroups.has(group.id)
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    aria-pressed={isVisible}
+                    onClick={() => toggleGroupFilter(group.id)}
+                    className={`min-h-[44px] sm:min-h-[34px] px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                      isVisible
+                        ? 'bg-surface border-border text-text hover:border-accent-bright/60'
+                        : 'bg-transparent border-border/60 text-muted/65 line-through hover:text-text'
+                    }`}
+                  >
+                    {group.code ? `${group.code} ` : ''}
+                    {group.label}
+                  </button>
+                )
+              })}
+              {hiddenGroups.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHiddenGroups(new Set())}
+                  className="min-h-[44px] sm:min-h-[34px] px-2.5 text-xs font-medium text-accent-bright hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-full"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Legend pills */}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
+              <span className="sm-legend-line" aria-hidden="true" />
+              <span>Reads or uses</span>
+            </span>
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
+              <span className="sm-legend-line sm-legend-line--dashed" aria-hidden="true" />
+              <span>User action or write</span>
+            </span>
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
+              <span className="sm-legend-person" aria-hidden="true" />
+              <span>Person</span>
+            </span>
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
+              <span className="sm-legend-db" aria-hidden="true" />
+              <span>Database</span>
+            </span>
+          </div>
         </section>
 
-        <div
-          className="sm-stage"
-          ref={stageRef}
-          style={{ height: `${CANVAS_H * scale + 2}px` }}
-          onClick={() => setSelectedId(null)}
+        {/* Desktop Inspector */}
+        <section
+          aria-label="Selected module details"
+          aria-live="polite"
+          className="hidden md:block sm-no-print rounded-2xl border border-border bg-surface p-5 mb-5"
         >
-          <div
-            className={`sm-canvas${selectedId ? ' sm-focus' : ''}`}
-            style={{
-              transform: `scale(${scale})`,
-              marginRight: `${CANVAS_W * scale - CANVAS_W}px`,
-              marginBottom: `${CANVAS_H * scale - CANVAS_H}px`
-            }}
-          >
-            {GROUPS.map((g) => (
+          <InspectorContent
+            selectedNode={selectedNode}
+            outgoing={outgoingEdges}
+            incoming={incomingEdges}
+            traceMode={traceMode}
+            chainNodeCount={activeTrace.nodeIds.size}
+            onJumpToNode={(id) => focusAndRevealNode(id, false)}
+            onClear={handleClearSelection}
+          />
+        </section>
+
+        {/* Diagram container (Desktop SVG + React canvas, Mobile collapsible list) */}
+        <section ref={diagramSectionRef} className="scroll-mt-24">
+          {/* Desktop interactive canvas */}
+          <div className="hidden md:block sm-desktop-canvas">
+            <div className="relative">
+              {/* Floating zoom & print controls */}
+              <div className="sm-no-print frost absolute top-3 right-3 z-20 inline-flex items-center gap-1 p-1 rounded-full border border-border shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => applyZoom(zoom - ZOOM_STEP)}
+                  disabled={zoom <= MIN_ZOOM}
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <Minus size={14} weight="regular" />
+                </button>
+                <span className="font-mono text-[11px] tabular-nums text-muted px-1.5 min-w-[42px] text-center select-none">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyZoom(zoom + ZOOM_STEP)}
+                  disabled={zoom >= MAX_ZOOM}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <Plus size={14} weight="regular" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetView}
+                  disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
+                  aria-label="Reset view"
+                  title="Reset zoom and pan"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <ArrowsInSimple size={14} weight="regular" />
+                </button>
+                <span className="w-px h-4 bg-border mx-0.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  aria-label="Print system map"
+                  title="Print system map"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <Printer size={14} weight="regular" />
+                </button>
+              </div>
+
               <div
-                key={g.id}
-                className="sm-group"
-                style={{ left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.h}px` }}
+                ref={stageRef}
+                role="region"
+                aria-label="Fieldr system architecture diagram"
+                className={`sm-stage-viewport ${isPanning ? 'is-panning' : ''}`}
+                style={{ height: stageHeight }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onClick={handleStageBackgroundClick}
               >
-                <div className="sm-gl">
-                  <em>{g.code}</em>
-                  {g.label}
+                <div
+                  className="sm-canvas-inner"
+                  style={{
+                    width: CANVAS_W,
+                    height: CANVAS_H,
+                    transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${effectiveScale})`
+                  }}
+                >
+                  {/* Group frames */}
+                  {visibleGroups.map((group) => (
+                    <div
+                      key={group.id}
+                      className="sm-group"
+                      style={{
+                        left: group.x,
+                        top: group.y,
+                        width: group.w,
+                        height: group.h
+                      }}
+                    >
+                      <div className="sm-group-head">
+                        <span className="sm-group-code">{group.code}</span>
+                        <span className="sm-group-title">{group.label}</span>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Edge paths SVG */}
+                  <svg
+                    className="sm-svg-edges"
+                    width={CANVAS_W}
+                    height={CANVAS_H}
+                    viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <marker
+                        id="sm-arr-idle"
+                        viewBox="0 0 10 10"
+                        refX="8.5"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto"
+                      >
+                        <path d="M0 1.5 L9 5 L0 8.5 Z" fill="var(--sm-edge-idle)" />
+                      </marker>
+                      <marker
+                        id="sm-arr-preview"
+                        viewBox="0 0 10 10"
+                        refX="8.5"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto"
+                      >
+                        <path d="M0 1.5 L9 5 L0 8.5 Z" fill="var(--sm-edge-preview)" />
+                      </marker>
+                      <marker
+                        id="sm-arr-active"
+                        viewBox="0 0 10 10"
+                        refX="8.5"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto"
+                      >
+                        <path d="M0 1.5 L9 5 L0 8.5 Z" fill="var(--sm-edge-active)" />
+                      </marker>
+                    </defs>
+
+                    {visibleEdges.map((edge) => {
+                      const isActiveEdge = hasSelected && activeTrace.edgeIndices.has(edge.i)
+                      const isPreviewEdge = !isActiveEdge && previewTrace.edgeIndices.has(edge.i)
+                      const isDimmedEdge =
+                        (hasSelected && !isActiveEdge && !isPreviewEdge) ||
+                        (hasPreview && !isPreviewEdge)
+
+                      const cls = [
+                        'sm-edge',
+                        edge.dash ? 'is-dashed' : '',
+                        isActiveEdge ? 'is-hi' : '',
+                        isPreviewEdge ? 'is-preview' : '',
+                        isDimmedEdge ? 'is-dim' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')
+
+                      const markerEnd = isActiveEdge
+                        ? 'url(#sm-arr-active)'
+                        : isPreviewEdge
+                          ? 'url(#sm-arr-preview)'
+                          : 'url(#sm-arr-idle)'
+
+                      return (
+                        <path
+                          key={edge.i}
+                          d={edge.d}
+                          className={cls}
+                          markerEnd={markerEnd}
+                        />
+                      )
+                    })}
+                  </svg>
+
+                  {/* Node buttons */}
+                  {visibleNodes.map((node) => {
+                    const isActive = selectedId === node.id
+                    const isNeighbor = hasSelected && !isActive && activeTrace.nodeIds.has(node.id)
+                    const isPreview = previewTrace.nodeIds.has(node.id)
+                    const isDimmed =
+                      (hasSelected && !activeTrace.nodeIds.has(node.id) && !isPreview) ||
+                      (hasPreview && !isPreview)
+
+                    return (
+                      <CanvasNodeButton
+                        key={node.id}
+                        node={node}
+                        isActive={isActive}
+                        isNeighbor={isNeighbor}
+                        isPreview={isPreview}
+                        isDimmed={isDimmed}
+                        onSelect={handleToggleSelect}
+                        onHover={setHoveredId}
+                        onKeyNavigate={handleKeyNavigate}
+                        registerRef={registerNodeRef}
+                      />
+                    )
+                  })}
+
+                  {/* De-overlapped edge labels for active or previewed trace */}
+                  {visibleLabels.length > 0 && (
+                    <svg
+                      className="sm-svg-labels"
+                      width={CANVAS_W}
+                      height={CANVAS_H}
+                      viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                      aria-hidden="true"
+                    >
+                      {visibleLabels.map((lbl) => (
+                        <g key={lbl.i}>
+                          <rect
+                            x={lbl.x - lbl.width / 2}
+                            y={lbl.y - 10}
+                            width={lbl.width}
+                            height={20}
+                            rx={6}
+                            className="sm-edge-label-rect"
+                          />
+                          <text
+                            x={lbl.x}
+                            y={lbl.y + 3.5}
+                            textAnchor="middle"
+                            className="sm-edge-label-text"
+                          >
+                            {lbl.label}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  )}
                 </div>
               </div>
-            ))}
 
-            <svg
-              className="sm-edges"
-              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-              aria-hidden="true"
-            >
-              <defs>
-                <marker
-                  id="sm-ah"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 1 L9 5 L0 9z" fill="#3a3e3a" />
-                </marker>
-                <marker
-                  id="sm-ah-on"
-                  viewBox="0 0 10 10"
-                  refX="9"
-                  refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M0 1 L9 5 L0 9z" fill="#2fbf8a" />
-                </marker>
-              </defs>
-              {COMPUTED_EDGES.map((e) => {
-                const isOn = Boolean(selectedId && (e.f === selectedId || e.t === selectedId))
-                return (
-                  <path
-                    key={e.i}
-                    d={e.d}
-                    className={`sm-edge${e.dash ? ' sm-dash' : ''}${isOn ? ' sm-on' : ''}`}
-                    markerEnd={isOn ? 'url(#sm-ah-on)' : 'url(#sm-ah)'}
-                  />
-                )
-              })}
-            </svg>
+              <p className="sm-no-print mt-2 text-xs text-muted flex flex-wrap items-center justify-between gap-2">
+                <span>Drag background to pan. Hold Ctrl or Cmd and scroll to zoom.</span>
+                <span>Use Arrow keys on a module to move spatially, Escape to clear.</span>
+              </p>
+            </div>
+          </div>
 
-            {NODES.map((n) => {
-              const isSelected = selectedId === n.id
-              const isRelated = relatedIds.has(n.id)
-              const kindClass = n.kind ? ` sm-${n.kind}` : ''
-              const stateClass = `${isRelated ? ' sm-rel' : ''}${isSelected ? ' sm-sel' : ''}`
+          {/* Mobile vertical collapsible group list */}
+          <div className="md:hidden sm-no-print space-y-3">
+            {FILTER_GROUPS.filter((g) => !hiddenGroups.has(g.id)).map((group) => {
+              const groupNodes = nodesByFilterGroup[group.id]
+              const isOpen = openMobileGroups.has(group.id)
+
               return (
-                <button
-                  key={n.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  className={`sm-node${kindClass}${stateClass}`}
-                  style={{
-                    left: `${n.x}px`,
-                    top: `${n.y}px`,
-                    width: `${n.w}px`,
-                    height: `${n.h}px`
-                  }}
-                  onClick={(ev) => {
-                    ev.stopPropagation()
-                    setSelectedId(n.id)
-                  }}
+                <div
+                  key={group.id}
+                  className="rounded-2xl border border-border bg-surface overflow-hidden"
                 >
-                  <span className="sm-n">{n.label}</span>
-                  {n.file && <span className="sm-f">{n.file}</span>}
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleMobileGroup(group.id)}
+                    className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-bright"
+                  >
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      {group.code && (
+                        <span className="font-dot text-[11px] tracking-[0.14em] text-accent-bright shrink-0">
+                          {group.code}
+                        </span>
+                      )}
+                      <span className="font-syne font-semibold text-base text-text truncate">
+                        {group.label}
+                      </span>
+                      <span className="font-mono text-xs text-muted shrink-0">
+                        ({groupNodes.length})
+                      </span>
+                    </div>
+                    {isOpen ? (
+                      <CaretDown size={16} weight="regular" className="text-muted shrink-0" />
+                    ) : (
+                      <CaretRight size={16} weight="regular" className="text-muted shrink-0" />
+                    )}
+                  </button>
+
+                  {isOpen && (
+                    <ul className="divide-y divide-border/70 border-t border-border">
+                      {groupNodes.map((node) => {
+                        const isSelected = selectedId === node.id
+                        const counts = nodeConnectionCounts[node.id]
+                        const total = counts.out + counts.inc
+
+                        return (
+                          <li key={node.id}>
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => handleToggleSelect(node.id)}
+                              className={`w-full min-h-[52px] px-4 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-bright ${
+                                isSelected
+                                  ? 'bg-accent-bright/10'
+                                  : 'hover:bg-surface-2/50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-medium text-text">
+                                  {node.label}
+                                </span>
+                                <span className="font-mono text-[11px] text-muted shrink-0">
+                                  {total} {total === 1 ? 'link' : 'links'}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[11px] text-muted mt-0.5 truncate">
+                                {node.file}
+                              </div>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
               )
             })}
-
-            <svg
-              className="sm-edges"
-              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-              aria-hidden="true"
-            >
-              {COMPUTED_EDGES.map((e) => {
-                const isOn = Boolean(selectedId && (e.f === selectedId || e.t === selectedId))
-                return (
-                  <g key={e.i} className={`sm-elabel${isOn ? ' sm-on' : ''}`}>
-                    <rect
-                      x={e.mx - e.labelWidth / 2}
-                      y={e.my - 10}
-                      width={e.labelWidth}
-                      height={20}
-                      rx={3}
-                    />
-                    <text x={e.mx} y={e.my + 3.5} textAnchor="middle">
-                      {e.label}
-                    </text>
-                  </g>
-                )
-              })}
-            </svg>
-          </div>
-        </div>
-
-        <section className="sm-index">
-          <div className="sm-eyebrow">Index</div>
-          <h2>Every connection</h2>
-          <div className="sm-idx-grid">
-            {INDEX_GROUPS.map((g) => (
-              <div key={g.id ?? 'people'} className="sm-idx-card">
-                <h4>{g.label}</h4>
-                <table>
-                  <tbody>
-                    {g.rows.map((e) => (
-                      <tr key={e.i}>
-                        <td>{e.a.label}</td>
-                        <td>{e.label} &rarr;</td>
-                        <td>{e.b.label}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
           </div>
         </section>
 
-        <footer className="sm-footer">
-          <span>Fieldr System Map</span>
-          <span>Redrawn from gitdiagram.com/smith-png/fieldr</span>
-        </footer>
-      </div>
+        {/* Connection Index */}
+        <section aria-label="Every connection index" className="mt-12">
+          <div className="pub-rule flex flex-wrap items-baseline justify-between gap-3 pb-3.5 mb-5">
+            <div>
+              <span className={PUBLIC_KICKER}>Reference</span>
+              <h2 className="font-syne font-semibold text-xl sm:text-2xl text-text tracking-tight">
+                Every connection
+              </h2>
+            </div>
+            <p className="text-xs text-muted">
+              Select any module in a row to inspect and highlight it above.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {FILTER_GROUPS.map((group) => {
+              const groupEdges = edgesByFilterGroup[group.id]
+              if (groupEdges.length === 0) return null
+              const isOpenMobile = openIndexGroups.has(group.id)
+
+              return (
+                <div
+                  key={group.id}
+                  className="sm-index-card rounded-2xl border border-border bg-surface overflow-hidden"
+                >
+                  {/* Collapsible header on mobile, static header on md+ */}
+                  <button
+                    type="button"
+                    aria-expanded={isOpenMobile}
+                    onClick={() => toggleIndexGroup(group.id)}
+                    className="md:hidden w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left border-b border-border/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-bright"
+                  >
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      {group.code && (
+                        <span className="font-dot text-[11px] tracking-[0.14em] text-accent-bright">
+                          {group.code}
+                        </span>
+                      )}
+                      <span className="font-syne font-semibold text-sm text-text">
+                        {group.label}
+                      </span>
+                      <span className="font-mono text-xs text-muted">
+                        ({groupEdges.length})
+                      </span>
+                    </div>
+                    {isOpenMobile ? (
+                      <CaretDown size={16} weight="regular" className="text-muted shrink-0" />
+                    ) : (
+                      <CaretRight size={16} weight="regular" className="text-muted shrink-0" />
+                    )}
+                  </button>
+
+                  <div className="hidden md:flex items-baseline justify-between gap-2 px-5 py-3.5 border-b border-border">
+                    <div className="flex items-baseline gap-2">
+                      {group.code && (
+                        <span className="font-dot text-[11px] tracking-[0.14em] text-accent-bright">
+                          {group.code}
+                        </span>
+                      )}
+                      <h3 className="font-syne font-semibold text-sm text-text">
+                        {group.label}
+                      </h3>
+                    </div>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      {groupEdges.length}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`${isOpenMobile ? 'block' : 'hidden'} md:block sm-print-index-body`}
+                  >
+                    <ul className="divide-y divide-border/70">
+                      {groupEdges.map((edge) => {
+                        const isHighlighted =
+                          selectedId === edge.f || selectedId === edge.t
+
+                        return (
+                          <li
+                            key={edge.i}
+                            className={`px-4 md:px-5 py-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs transition-colors ${
+                              isHighlighted ? 'bg-accent-bright/8' : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => focusAndRevealNode(edge.f, true)}
+                              className="min-h-[44px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                            >
+                              {edge.a.label}
+                            </button>
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-muted">
+                              <ArrowRight size={11} weight="regular" aria-hidden="true" />
+                              <span>{edge.label}</span>
+                              <ArrowRight size={11} weight="regular" aria-hidden="true" />
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => focusAndRevealNode(edge.t, true)}
+                              className="min-h-[44px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                            >
+                              {edge.b.label}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      </main>
+
+      {/* Mobile bottom-sheet Inspector */}
+      {selectedNode && (
+        <div
+          className="md:hidden sm-no-print fixed inset-0 z-50 flex items-end bg-scrim/60"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Details for ${selectedNode.label}`}
+          onClick={handleClearSelection}
+        >
+          <div
+            aria-live="polite"
+            onClick={(e) => e.stopPropagation()}
+            className="frost-strong w-full max-h-[80dvh] overflow-y-auto rounded-t-3xl border-t border-border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
+          >
+            <InspectorContent
+              selectedNode={selectedNode}
+              outgoing={outgoingEdges}
+              incoming={incomingEdges}
+              traceMode={traceMode}
+              chainNodeCount={activeTrace.nodeIds.size}
+              onJumpToNode={(id) => focusAndRevealNode(id, false)}
+              onClear={handleClearSelection}
+              compact
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
+
+export default SystemMapPage
