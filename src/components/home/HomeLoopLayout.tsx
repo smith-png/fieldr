@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../layout/HeaderBar'
@@ -36,22 +36,6 @@ export interface HomeLoopLayoutProps {
   onScrollToRosters: () => void
   LazyAthleteDeck: React.LazyExoticComponent<React.ComponentType<LazyAthleteDeckComponentProps>>
 }
-
-const SAGE_BLOB_OFFSETS: ReadonlyArray<{ x: number; y: number }> = [
-  { x: -34, y: -22 },
-  { x: -22, y: -32 },
-  { x: -16, y: -12 },
-  { x: -42, y: -14 },
-  { x: -28, y: -26 }
-]
-
-const TEAL_BLOB_OFFSETS: ReadonlyArray<{ x: number; y: number }> = [
-  { x: 36, y: 20 },
-  { x: 46, y: 10 },
-  { x: 26, y: 30 },
-  { x: 22, y: 14 },
-  { x: 40, y: 24 }
-]
 
 const LOOP_BALL_CLASS = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0'
 
@@ -195,14 +179,9 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   const heroRef = useRef<HTMLElement>(null)
   const wordmarkRef = useRef<HTMLSpanElement>(null)
   const ballsRef = useRef<HTMLDivElement>(null)
-  const [deckActiveIndex, setDeckActiveIndex] = useState(0)
-
-  const handleActiveIndexChange = useCallback((index: number) => {
-    setDeckActiveIndex(index)
-  }, [])
 
   // Fit the tone-on-tone Fieldr background wordmark to ~92% of hero width,
-  // stepping down only if needed (never below 80%) so its top stays >= 24px below the sport balls
+  // stepping down only if needed (never below 80%) so its top stays >= 20px below controls and >= 24px below sport balls
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
@@ -210,12 +189,35 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     if (!heroEl || !wordEl) return
 
     let rafId: number | null = null
+    let pendingForce = false
     let cancelled = false
+    let lastHeroWidth = 0
+    let lastControlsGap = -1
+    let lastAppliedFs = ''
 
-    const fitWordmark = () => {
+    const fitWordmark = (force = false) => {
       if (cancelled) return
       const heroWidth = heroEl.clientWidth
       if (heroWidth <= 0) return
+
+      const isPhoneWidth = heroWidth <= 640
+      const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
+      const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
+      const basePb = isPhoneWidth ? 20 : 32
+      const controlsGap =
+        controlsEl && actionsEl
+          ? Math.round(
+              Math.max(
+                0,
+                actionsEl.getBoundingClientRect().bottom -
+                  controlsEl.getBoundingClientRect().bottom
+              )
+            )
+          : -1
+
+      if (!force && lastAppliedFs && heroWidth === lastHeroWidth && controlsGap === lastControlsGap) {
+        return
+      }
 
       const targetWidth = heroWidth * 0.92
       const currentFs = parseFloat(window.getComputedStyle(wordEl).fontSize)
@@ -223,28 +225,22 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       if (!Number.isFinite(currentFs) || currentFs <= 0 || currentWidth <= 0) return
 
       let fsAt92 = Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
-      heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
-
-      // Guard against kerning/rounding overshoot so the wordmark is never clipped horizontally
-      const afterWidth = wordEl.scrollWidth
-      if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
-        fsAt92 = Math.max(24, Math.floor(fsAt92 * ((heroWidth * 0.92) / afterWidth) * 2) / 2)
+      if (Math.abs(fsAt92 - currentFs) >= 0.5) {
+        heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
+        // Guard against kerning/rounding overshoot so the wordmark is never clipped horizontally
+        const afterWidth = wordEl.scrollWidth
+        if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
+          fsAt92 = Math.max(24, Math.floor(fsAt92 * ((heroWidth * 0.92) / afterWidth) * 2) / 2)
+        }
       }
 
-      const isPhoneWidth = heroWidth <= 640
       const minFsFor80Pct = Math.max(24, Math.floor(fsAt92 * (0.8 / 0.92) * 2) / 2)
       let nextFs = fsAt92
-
-      const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
-      const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
-      const basePb = isPhoneWidth ? 20 : 32
       let extraPb = 0
 
-      if (controlsEl && actionsEl) {
-        const controlsRect = controlsEl.getBoundingClientRect()
-        const actionsRect = actionsEl.getBoundingClientRect()
+      if (controlsGap >= 0) {
         // Distance from controls bottom to hero bottom before any extra wordmark padding
-        const baseD = Math.max(0, actionsRect.bottom - controlsRect.bottom) + basePb
+        const baseD = controlsGap + basePb
         // Tallest Syne ExtraBold glyphs ("i" dot, "l"/"d" ascenders) rise ~0.74em above the clipped bottom edge
         const visibleHeightRatio = 0.74
 
@@ -275,26 +271,36 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         }
       }
 
-      heroEl.style.setProperty('--loop-wordmark-fs', `${nextFs}px`)
+      const nextFsValue = `${nextFs}px`
+      if (heroEl.style.getPropertyValue('--loop-wordmark-fs') !== nextFsValue) {
+        heroEl.style.setProperty('--loop-wordmark-fs', nextFsValue)
+      }
       const nextExtraPbValue = `${extraPb}px`
       if (heroEl.style.getPropertyValue('--loop-wordmark-extra-pb') !== nextExtraPbValue) {
         heroEl.style.setProperty('--loop-wordmark-extra-pb', nextExtraPbValue)
       }
+
+      lastHeroWidth = heroWidth
+      lastControlsGap = controlsGap
+      lastAppliedFs = nextFsValue
     }
 
-    const scheduleFit = () => {
+    const scheduleFit = (force = false) => {
+      if (force) pendingForce = true
       if (rafId !== null) return
       rafId = window.requestAnimationFrame(() => {
         rafId = null
-        fitWordmark()
+        const runForced = pendingForce
+        pendingForce = false
+        fitWordmark(runForced)
       })
     }
 
-    fitWordmark()
+    fitWordmark(true)
 
     const fontsApi = typeof document !== 'undefined' ? document.fonts : undefined
     const handleFontsDone = () => {
-      if (!cancelled) scheduleFit()
+      if (!cancelled) scheduleFit(true)
     }
     if (fontsApi) {
       void Promise.allSettled([
@@ -304,23 +310,19 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       fontsApi.addEventListener?.('loadingdone', handleFontsDone)
     }
 
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleFit) : null
+    const onResize = () => scheduleFit(false)
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null
     ro?.observe(heroEl)
-    window.addEventListener('resize', scheduleFit)
+    window.addEventListener('resize', onResize)
 
     return () => {
       cancelled = true
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       fontsApi?.removeEventListener?.('loadingdone', handleFontsDone)
       ro?.disconnect()
-      window.removeEventListener('resize', scheduleFit)
+      window.removeEventListener('resize', onResize)
     }
   }, [])
-
-  const sageOffset =
-    SAGE_BLOB_OFFSETS[deckActiveIndex % SAGE_BLOB_OFFSETS.length] ?? SAGE_BLOB_OFFSETS[0]
-  const tealOffset =
-    TEAL_BLOB_OFFSETS[deckActiveIndex % TEAL_BLOB_OFFSETS.length] ?? TEAL_BLOB_OFFSETS[0]
 
   return (
     <div className="min-h-dvh bg-bg text-text flex flex-col justify-between selection:bg-accent-bright selection:text-white relative overflow-x-clip">
@@ -331,41 +333,23 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       <LazyNavigationMenu isOpen={isMenuOpen} onClose={onCloseMenu} />
 
       <main className="flex-1 flex flex-col relative z-10">
-        {/* Hero section; background stops cleanly above the full-width ticker row */}
+        {/* Hero section: single stacking context, static gradient below wordmark below content */}
         <ErrorBoundary name="HeroSection" fallback={null}>
           <section
             ref={heroRef}
             aria-label="Fieldr hero"
-            className="home-loop-hero relative flex flex-col items-center justify-center overflow-hidden"
+            className="home-loop-hero relative isolate flex flex-col items-center justify-center overflow-hidden"
           >
-            {/* Hero sage + cool teal-blue radial gradient layer below wordmark (no blur filter, no clipped edges) */}
+            {/* Static sage + cool teal-blue radial gradient layer (no animation, no mask, no blur, no will-change) */}
             <div
               aria-hidden="true"
-              className="home-loop-hero-glow pointer-events-none select-none absolute inset-0 overflow-hidden z-0"
-            >
-              <div className="home-loop-wash-top absolute inset-0" />
-              <div
-                className="home-loop-blob-wrap home-loop-blob-wrap-sage absolute"
-                style={{
-                  transform: `translate3d(calc(-50% + ${sageOffset.x}px), calc(-50% + ${sageOffset.y}px), 0)`
-                }}
-              >
-                <div className="home-loop-blob-sage" />
-              </div>
-              <div
-                className="home-loop-blob-wrap home-loop-blob-wrap-teal absolute"
-                style={{
-                  transform: `translate3d(calc(-50% + ${tealOffset.x}px), calc(-50% + ${tealOffset.y}px), 0)`
-                }}
-              >
-                <div className="home-loop-blob-teal" />
-              </div>
-            </div>
+              className="home-loop-hero-glow pointer-events-none select-none absolute inset-0 z-0"
+            />
 
-            {/* Bottom fade into page background (68-76px) so the hero gradient ends seamlessly above the ticker */}
+            {/* Plain linear-gradient top soften and bottom fade into page background (no mask) */}
             <div
               aria-hidden="true"
-              className="home-loop-hero-fade pointer-events-none absolute inset-x-0 bottom-0 h-[68px] sm:h-[76px] z-[1]"
+              className="home-loop-hero-fade pointer-events-none select-none absolute inset-0 z-[1]"
             />
 
             {/* Giant tone-on-tone Fieldr wordmark anchored to the hero bottom edge and clipped by hero overflow-hidden */}
@@ -406,7 +390,6 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                       seasonLoaded={hasLoadedSeason}
                       variant="hero"
                       centered
-                      onActiveIndexChange={handleActiveIndexChange}
                     />
                   </Suspense>
                 </div>
