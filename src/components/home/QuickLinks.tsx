@@ -91,7 +91,7 @@ export const QuickLinks: React.FC = () => (
             onMouseEnter={() => prefetchRoute(item.path)}
             onFocus={() => prefetchRoute(item.path)}
             onTouchStart={() => prefetchRoute(item.path)}
-            className={`${item.span} pub-card-lift group flex flex-col justify-between gap-6 min-h-[132px] bg-surface border border-border rounded-2xl p-4 md:p-5 hover:border-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright`}
+            className={`${item.span} glass-pill pub-card-lift group flex flex-col justify-between gap-6 min-h-[132px] rounded-2xl p-4 md:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright`}
           >
             <div className="flex items-center justify-between gap-3">
               <IconComponent

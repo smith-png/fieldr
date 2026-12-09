@@ -947,7 +947,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(-1)}
                   aria-label="Previous athlete"
-                  className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
                 >
                   <ArrowLeft size={16} weight="bold" aria-hidden="true" />
                 </button>
@@ -981,7 +981,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(1)}
                   aria-label="Next athlete"
-                  className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
                 >
                   <ArrowRight size={16} weight="bold" aria-hidden="true" />
                 </button>
@@ -994,7 +994,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 disabled={isShuffling || isDealingPhase}
                 aria-label="Shuffle athletes"
                 aria-busy={isShuffling || undefined}
-                className="w-11 h-11 rounded-full text-muted hover:text-text active:scale-[0.96] transition-[color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
               >
                 <Shuffle
                   size={16}

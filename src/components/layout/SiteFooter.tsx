@@ -7,10 +7,10 @@ const FOOTER_GROUP_HEADING =
   'font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-muted'
 
 const FOOTER_PILL_CLASS =
-  'inline-flex items-center justify-center min-h-[40px] px-4 py-1.5 rounded-full bg-surface/75 dark:bg-white/[0.05] backdrop-blur-md backdrop-saturate-150 border border-border/90 text-[13px] font-medium text-text whitespace-nowrap touch-manipulation select-none transition-[background-color,border-color,color,transform,box-shadow] duration-150 motion-reduce:transition-none hover:bg-surface dark:hover:bg-white/[0.10] hover:border-accent-bright/60 hover:text-accent-bright dark:hover:text-white hover:shadow-sm active:scale-[0.97] active:bg-surface-2 dark:active:bg-white/[0.14] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
+  'glass-pill inline-flex items-center justify-center min-h-[40px] px-4 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
 
 const FOOTER_PILL_ACTIVE_CLASS =
-  'border-accent-bright text-accent-bright dark:text-white bg-surface dark:bg-white/[0.12]'
+  'text-accent-bright dark:text-white'
 
 export const SiteFooter: React.FC = () => {
   const { pathname } = useLocation()

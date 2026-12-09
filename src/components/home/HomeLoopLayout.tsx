@@ -39,11 +39,14 @@ export interface HomeLoopLayoutProps {
 
 const LOOP_BALL_CLASS = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0'
 
+const LOOP_HERO_ACTION_CLASS =
+  'glass-pill min-h-[44px] px-5 py-2.5 rounded-full font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation'
+
 const LOOP_FOOTER_PILL_CLASS =
-  'inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full bg-surface/85 dark:bg-[#171817]/75 backdrop-blur-md backdrop-saturate-150 border border-border/90 text-[13px] font-medium text-text whitespace-nowrap touch-manipulation select-none transition-[background-color,border-color,color,transform,box-shadow] duration-150 motion-reduce:transition-none hover:bg-surface dark:hover:bg-[#1F221F] hover:border-accent-bright/60 hover:text-accent-bright dark:hover:text-white hover:shadow-sm active:scale-[0.97] active:bg-surface-2 dark:active:bg-[#252925] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
+  'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
 
 const LOOP_FOOTER_PILL_ACTIVE_CLASS =
-  'border-accent-bright text-accent-bright dark:text-white bg-surface dark:bg-[#222622]'
+  'text-accent-bright dark:text-white'
 
 const LoopDeckPlaceholder: React.FC = () => (
   <div aria-hidden="true" className="w-full mx-auto">
@@ -449,7 +452,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 <button
                   type="button"
                   onClick={onScrollToRosters}
-                  className="frost-deep home-loop-action-primary min-h-[44px] px-5 py-2.5 rounded-full text-btn-fg font-sans font-medium text-sm hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation"
+                  className={LOOP_HERO_ACTION_CLASS}
                 >
                   <span>Rosters</span>
                   <ArrowDown size={15} weight="bold" aria-hidden="true" />
@@ -459,7 +462,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                   onMouseEnter={() => prefetchRoute('/teams')}
                   onFocus={() => prefetchRoute('/teams')}
                   onTouchStart={() => prefetchRoute('/teams')}
-                  className="frost-deep home-loop-action-secondary min-h-[44px] px-5 py-2.5 rounded-full text-text font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap cursor-pointer touch-manipulation"
+                  className={LOOP_HERO_ACTION_CLASS}
                 >
                   <span>Teams</span>
                   <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
