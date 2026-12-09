@@ -115,7 +115,7 @@ export const HeroWordmark: React.FC<HeroWordmarkProps> = ({ heroRef, sweep }) =>
         >
           <defs>
             <linearGradient id={`${uid}-fill`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0.15" stopColor="transparent" />
+              <stop offset="0" style={{ stopColor: 'var(--loop-wm-fill)', stopOpacity: 0.55 }} />
               <stop offset="1" style={{ stopColor: 'var(--loop-wm-fill)' }} />
             </linearGradient>
             <linearGradient
@@ -150,8 +150,6 @@ export const HeroWordmark: React.FC<HeroWordmarkProps> = ({ heroRef, sweep }) =>
             fontSize={100}
             letterSpacing={geo.letterSpacing}
             fill={`url(#${uid}-fill)`}
-            stroke="var(--loop-wm-stroke)"
-            strokeWidth={Math.max(1.2, 1.6) / geo.scale}
             style={{ fontFamily: "'Syne', sans-serif", fontWeight: 800 }}
           >
             {WORD}

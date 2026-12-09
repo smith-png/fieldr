@@ -1562,16 +1562,14 @@ button, input, select, textarea {
 }
 
 .home-loop-wordmark {
-  --loop-wm-fill: rgba(4, 117, 84, 0.34);
-  --loop-wm-stroke: rgba(4, 117, 84, 0.6);
-  --loop-wm-sweep: rgba(4, 117, 84, 0.1);
+  --loop-wm-fill: rgba(20, 62, 46, 0.12);
+  --loop-wm-sweep: rgba(4, 117, 84, 0.12);
   transition: opacity 150ms ease-out;
 }
 
 [data-theme="dark"] .home-loop-wordmark {
-  --loop-wm-fill: rgba(47, 191, 143, 0.3);
-  --loop-wm-stroke: rgba(47, 191, 143, 0.55);
-  --loop-wm-sweep: rgba(214, 236, 226, 0.09);
+  --loop-wm-fill: rgba(214, 236, 226, 0.12);
+  --loop-wm-sweep: rgba(214, 236, 226, 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {
