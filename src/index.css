@@ -1403,13 +1403,20 @@ button, input, select, textarea {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--accent-bright) 28%, transparent) 30%,
-    rgba(var(--hero-shine-rgb), 0.56) 50%,
-    color-mix(in srgb, var(--accent-bright) 24%, transparent) 70%,
+    rgba(0, 0, 0, 0.28) 50%,
     transparent 100%
   );
   animation: athleteFoilSweep 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
+}
+
+[data-theme="dark"] .athlete-card-foil {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
 }
 
 @keyframes athleteCardBreathe {
@@ -1626,8 +1633,27 @@ button, input, select, textarea {
   );
 }
 
-/* Home hero and Projector: preserve the original full-strength three-pool sage-to-teal gradient */
-.home-loop-hero .site-ambient-glow,
+/* Home hero: single static top-centre sage wash (no teal pool) */
+.home-loop-hero .site-ambient-glow {
+  opacity: 1;
+  background-image: radial-gradient(
+    ellipse 85% 60% at 50% 0%,
+    rgba(var(--loop-glow-sage-rgb), 0.18) 0%,
+    rgba(var(--loop-glow-sage-rgb), 0.08) 45%,
+    transparent 100%
+  );
+}
+
+[data-theme="dark"] .home-loop-hero .site-ambient-glow {
+  background-image: radial-gradient(
+    ellipse 85% 60% at 50% 0%,
+    rgba(var(--loop-glow-sage-rgb), 0.34) 0%,
+    rgba(var(--loop-glow-sage-rgb), 0.16) 45%,
+    transparent 100%
+  );
+}
+
+/* Projector: preserve the original full-strength three-pool sage-to-teal gradient */
 .site-ambient-glow.site-ambient-glow-projector {
   opacity: 1;
   background-image:
@@ -1653,7 +1679,6 @@ button, input, select, textarea {
     );
 }
 
-[data-theme="dark"] .home-loop-hero .site-ambient-glow,
 [data-theme="dark"] .site-ambient-glow.site-ambient-glow-projector {
   background-image:
     radial-gradient(
@@ -1786,8 +1811,7 @@ button, input, select, textarea {
 .home-loop-deck {
   --loop-desktop-card-w: min(64vw, 245px, max(165px, calc((100vh - 440px) / 1.4)));
   --loop-desktop-card-w: min(64vw, 245px, max(165px, calc((100svh - 440px) / 1.4)));
-  margin-top: clamp(20px, 3.5vh, 44px);
-  margin-top: clamp(20px, 3.5svh, 44px);
+  margin-top: 32px;
 }
 
 .home-loop-deck-stage {
@@ -1799,24 +1823,32 @@ button, input, select, textarea {
   width: var(--loop-desktop-card-w);
 }
 
-/* Loop deck corners only: 18px outer card, 12px inner rim and photo inset.
+.home-loop-deck .home-loop-deck-controls {
+  margin-top: 16px;
+}
+
+/* Loop deck corners: 12px outer card, 8px inner rim, 10px inner button, 6px photo inset.
    Surfaces, rims, and scrims inherit the classic deck tokens unchanged. */
 .home-loop-deck .athlete-card-rim,
 .home-loop-deck .athlete-card-back,
 .home-loop-deck button.group.rounded-2xl {
-  border-radius: 18px;
+  border-radius: 12px;
 }
 
 .home-loop-deck .athlete-card-rim::after {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
 .home-loop-deck .athlete-card-face.athlete-card-rim-framed > button {
-  border-radius: 16px;
+  border-radius: 10px;
 }
 
-.home-loop-deck .athlete-card-face.athlete-card-rim-framed > button > div {
-  border-radius: 12px;
+.home-loop-deck .athlete-card-face.athlete-card-rim-framed > button > .athlete-card-photo-frame {
+  border-radius: 6px;
+}
+
+.home-loop-deck .frost-strong {
+  border-radius: 10px;
 }
 
 /* Loop hero: phone-only overrides (max-width: 640px). */
@@ -1826,12 +1858,7 @@ button, input, select, textarea {
   }
 
   .home-loop-hero-stack {
-    padding-top: 12px;
-    padding-bottom: calc(40px + var(--loop-wordmark-extra-pb, 0px) + env(safe-area-inset-bottom, 0px));
-  }
-
-  .home-loop-balls {
-    margin-top: 12px;
+    padding-bottom: calc(32px + var(--loop-wordmark-extra-pb, 0px) + env(safe-area-inset-bottom, 0px));
   }
 
   .home-loop-deck {
@@ -1845,8 +1872,7 @@ button, input, select, textarea {
       200px,
       max(170px, calc((100svh - 332px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 1.4))
     );
-    margin-top: clamp(20px, 3.5vh, 32px);
-    margin-top: clamp(20px, 3.5svh, 32px);
+    margin-top: 32px;
   }
 
   .home-loop-deck-stage {
@@ -1861,20 +1887,20 @@ button, input, select, textarea {
   .home-loop-deck .athlete-card-rim,
   .home-loop-deck .athlete-card-back,
   .home-loop-deck button.group.rounded-2xl {
-    border-radius: 16px;
+    border-radius: 12px;
   }
 
   .home-loop-deck .athlete-card-rim::after {
-    border-radius: 10px;
+    border-radius: 8px;
   }
 
   .home-loop-deck .athlete-card-face.athlete-card-rim-framed > button {
     padding: 8px;
-    border-radius: 14px;
+    border-radius: 10px;
   }
 
-  .home-loop-deck .athlete-card-face.athlete-card-rim-framed > button > div {
-    border-radius: 8px;
+  .home-loop-deck .athlete-card-face.athlete-card-rim-framed > button > .athlete-card-photo-frame {
+    border-radius: 6px;
   }
 
   .home-loop-deck .athlete-card-photo {
@@ -1882,22 +1908,21 @@ button, input, select, textarea {
     object-position: center 25%;
   }
 
-  .home-loop-deck .athlete-card-top-meta {
-    left: 10px;
-    right: 10px;
+  .home-loop-deck .athlete-card-top-row {
+    left: 8px;
+    right: 8px;
     top: 8px;
-    gap: 6px;
   }
 
-  .home-loop-deck .athlete-card-top-meta > span {
-    font-size: 10px;
-    letter-spacing: 0.08em;
-  }
-
-  .home-loop-deck .athlete-card-bottom-meta {
+  .home-loop-deck .athlete-card-bottom-block {
     left: 10px;
     right: 10px;
-    bottom: 10px;
+    bottom: 8px;
+  }
+
+  .home-loop-deck .athlete-card-footer {
+    margin-top: 6px;
+    padding-top: 6px;
   }
 
   .home-loop-deck .athlete-card-name {
@@ -1907,22 +1932,39 @@ button, input, select, textarea {
 
   .home-loop-deck .frost-strong {
     padding: 12px;
-    border-radius: 14px;
+    border-radius: 10px;
   }
 
   .home-loop-deck .home-loop-deck-controls {
-    margin-top: 20px;
+    margin-top: 16px;
     gap: 12px;
   }
 
   .home-loop-actions {
-    margin-top: 26px;
+    margin-top: 24px;
     max-width: 100%;
-    padding-inline: 24px;
-    gap: 12px;
+    gap: 16px;
   }
 
-  .home-loop-hero .site-ambient-glow,
+  .home-loop-hero .site-ambient-glow {
+    opacity: 1;
+    background-image: radial-gradient(
+      ellipse 85% 60% at 50% 0%,
+      rgba(var(--loop-glow-sage-rgb), 0.18) 0%,
+      rgba(var(--loop-glow-sage-rgb), 0.08) 45%,
+      transparent 100%
+    );
+  }
+
+  [data-theme="dark"] .home-loop-hero .site-ambient-glow {
+    background-image: radial-gradient(
+      ellipse 85% 60% at 50% 0%,
+      rgba(var(--loop-glow-sage-rgb), 0.34) 0%,
+      rgba(var(--loop-glow-sage-rgb), 0.16) 45%,
+      transparent 100%
+    );
+  }
+
   .site-ambient-glow.site-ambient-glow-projector {
     background-image:
       radial-gradient(
@@ -1947,7 +1989,6 @@ button, input, select, textarea {
       );
   }
 
-  [data-theme="dark"] .home-loop-hero .site-ambient-glow,
   [data-theme="dark"] .site-ambient-glow.site-ambient-glow-projector {
     background-image:
       radial-gradient(

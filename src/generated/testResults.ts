@@ -3,9 +3,9 @@ import type { TestReport } from '../lib/testReport'
 
 export const testReport: TestReport = {
   "status": "ok",
-  "generatedAt": "2026-12-09T17:54:58.735Z",
+  "generatedAt": "2026-12-09T18:17:10.321Z",
   "commit": null,
-  "durationMs": 17593,
+  "durationMs": 15790,
   "total": 135,
   "passed": 135,
   "failed": 0,
@@ -17,17 +17,17 @@ export const testReport: TestReport = {
         {
           "name": "getRelativeFanOffset returns 0 for zero or one card",
           "status": "passed",
-          "durationMs": 69
+          "durationMs": 3
         },
         {
           "name": "getRelativeFanOffset returns 0 for the active card",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 0
         },
         {
           "name": "getRelativeFanOffset wraps around the ends of the hand",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getRelativeFanOffset handles an even number of cards",
@@ -42,12 +42,12 @@ export const testReport: TestReport = {
         {
           "name": "getStackStartPose uses the stack edges for lower cards and clamps past the last edge",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "getFanPose centres the active card",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getFanPose mirrors left and right neighbours",
@@ -57,7 +57,7 @@ export const testReport: TestReport = {
         {
           "name": "getFanPose shrinks and lowers cards further from the centre",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 56
         },
         {
           "name": "getFanPose handles zero spacing",
@@ -87,12 +87,12 @@ export const testReport: TestReport = {
         {
           "name": "hand selection normalises the player code from athlete_code or player_code",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 3
         },
         {
           "name": "hand selection starts with no session state",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 3
         },
         {
           "name": "hand selection picks at most MAX_HAND_SIZE unique players",
@@ -102,7 +102,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection returns every player when there are fewer than MAX_HAND_SIZE",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "hand selection returns an empty hand for no players",
@@ -112,7 +112,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection ignores duplicate codes",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 2
         },
         {
           "name": "hand selection keeps the same hand on a second call without reshuffling",
@@ -122,27 +122,27 @@ export const testReport: TestReport = {
         {
           "name": "hand selection drops chosen players that no longer exist",
           "status": "passed",
-          "durationMs": 58
+          "durationMs": 4
         },
         {
           "name": "hand selection reshuffle avoids excluded players when enough others exist",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 5
         },
         {
           "name": "hand selection reshuffle falls back to excluded players when there are too few others",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "hand selection reshuffle handles an empty player list and empty exclusions",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "hand selection setDeckEmpty clears the hand and the season",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         }
       ]
     },
@@ -177,7 +177,7 @@ export const testReport: TestReport = {
         {
           "name": "getAcademicYearLabel returns the label for each known year",
           "status": "passed",
-          "durationMs": 61
+          "durationMs": 3
         },
         {
           "name": "getAcademicYearLabel returns unknown and empty values unchanged",
@@ -187,7 +187,7 @@ export const testReport: TestReport = {
         {
           "name": "academic year constants keeps the values list in sync with the definitions",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         }
       ]
     },
@@ -212,7 +212,7 @@ export const testReport: TestReport = {
         {
           "name": "reelSubmissionsToCsv keeps all original columns in order and appends the new registration columns",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 5
         },
         {
           "name": "reelSubmissionsToCsv neutralises spreadsheet formulas in user-supplied fields",
@@ -222,7 +222,7 @@ export const testReport: TestReport = {
         {
           "name": "reelParticipantsToCsv outputs one row per person with Lead and Member roles",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         }
       ]
     },
@@ -242,12 +242,12 @@ export const testReport: TestReport = {
         {
           "name": "support contact formatting and validation validates phone and WhatsApp numbers allowing digits, spaces, plus, and dashes only",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 3
         },
         {
           "name": "support contact formatting and validation formats tel: links preserving leading plus and stripping separators",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 58
         },
         {
           "name": "support contact formatting and validation formats wa.me links with digits only and prepends 91 for 10-digit numbers",
@@ -262,7 +262,7 @@ export const testReport: TestReport = {
         {
           "name": "friendlyRpcMessage maps the admin-required message to the permission message",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 5
         },
         {
           "name": "friendlyRpcMessage matches exact messages regardless of case and surrounding spaces",
@@ -287,7 +287,7 @@ export const testReport: TestReport = {
         {
           "name": "friendlyRpcMessage returns unknown messages unchanged",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "friendlyRpcMessage returns an empty or blank string unchanged",
@@ -297,7 +297,7 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError is true for an Error whose message starts with Stale:",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for the conflict database codes",
@@ -307,12 +307,12 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError reads the code from originalError",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for a plain string or message object starting with Stale:",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is false for other messages and codes",
@@ -322,7 +322,7 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError is false for null, undefined, empty and non-error values",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getErrorMessage uses the message of an Error and makes it friendly",
@@ -347,12 +347,12 @@ export const testReport: TestReport = {
         {
           "name": "AppError keeps the message, name, code and original error",
           "status": "passed",
-          "durationMs": 62
+          "durationMs": 1
         },
         {
           "name": "AppError works without options",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "AppError exports the conflict toast text",
@@ -417,7 +417,7 @@ export const testReport: TestReport = {
         {
           "name": "prefetch helpers returns a cleanup function that cancels the scheduled prefetch",
           "status": "passed",
-          "durationMs": 65
+          "durationMs": 2
         }
       ]
     },
@@ -427,12 +427,12 @@ export const testReport: TestReport = {
         {
           "name": "formatReelDateTime returns null for null, undefined, empty and invalid input",
           "status": "passed",
-          "durationMs": 61
+          "durationMs": 5
         },
         {
           "name": "formatReelDateTime formats a valid date",
           "status": "passed",
-          "durationMs": 37
+          "durationMs": 84
         },
         {
           "name": "formatReelCountdown formats days and hours",
@@ -457,7 +457,7 @@ export const testReport: TestReport = {
         {
           "name": "formatReelCountdown returns null when the time has passed or is exactly now",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatReelCountdown returns null for null, undefined, empty and invalid input",
@@ -467,27 +467,27 @@ export const testReport: TestReport = {
         {
           "name": "formatReelRelative returns empty string for missing or invalid dates",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "formatReelRelative formats under a minute as Just now",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatReelRelative formats minutes ago within an hour",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatReelRelative formats hours ago on the same local day",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 0
         },
         {
           "name": "formatReelRelative formats the previous local day as Yesterday",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "formatReelRelative formats older dates in the same year as day + short month",
@@ -502,7 +502,7 @@ export const testReport: TestReport = {
         {
           "name": "formatReelDayHeader formats same-year dates without year and other years with year",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "normaliseReelName converts all-uppercase and all-lowercase names to Title Case and collapses spaces",
@@ -527,7 +527,7 @@ export const testReport: TestReport = {
         {
           "name": "shareCreditsLayout uses light mode palette and excludes Syne ExtraBold (800)",
           "status": "passed",
-          "durationMs": 7
+          "durationMs": 6
         },
         {
           "name": "shareCreditsLayout builds single-part and multi-part filenames for all export modes",
@@ -542,22 +542,22 @@ export const testReport: TestReport = {
         {
           "name": "shareCreditsLayout wraps long names and roles without truncating",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "shareCreditsLayout lays out full graphic as 1-col core, 2-col organizers, 3-col contributors and omits empty sections",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 9
         },
         {
           "name": "shareCreditsLayout uses section title as main heading and 2 columns for solo Contributors export",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "shareCreditsLayout scales height with content and splits into numbered parts when exceeding 8000 px",
           "status": "passed",
-          "durationMs": 104
+          "durationMs": 161
         }
       ]
     },
@@ -572,12 +572,12 @@ export const testReport: TestReport = {
         {
           "name": "matchesSport matches a Sport object by name or id",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "matchesSport returns false for different sports",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "matchesSport returns false for null, undefined and empty input",
@@ -597,7 +597,7 @@ export const testReport: TestReport = {
         {
           "name": "formatPoints formats numbers with the locale formatter",
           "status": "passed",
-          "durationMs": 90
+          "durationMs": 79
         },
         {
           "name": "formatPoints treats null and undefined as 0",
@@ -612,17 +612,17 @@ export const testReport: TestReport = {
         {
           "name": "getValidTeamColor accepts hex colours of valid lengths",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "getValidTeamColor rejects bad hex values",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getValidTeamColor rejects css keywords",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getValidTeamColor rejects injection characters",
@@ -632,12 +632,12 @@ export const testReport: TestReport = {
         {
           "name": "getValidTeamColor returns null for empty, whitespace, null and undefined",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isRecord accepts plain objects only",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "toFiniteNumber passes finite numbers through",
@@ -652,7 +652,7 @@ export const testReport: TestReport = {
         {
           "name": "toFiniteNumber falls back for NaN, Infinity, blanks, null and other types",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "toNullableFiniteNumber converts valid input",
@@ -687,12 +687,12 @@ export const testReport: TestReport = {
         {
           "name": "formatDocumentDate returns an empty string for null, undefined, empty and invalid dates",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatDocumentDate formats a valid date with the year",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 12
         },
         {
           "name": "parseNonNegativeNumber keeps 0 as a real value",
@@ -712,17 +712,17 @@ export const testReport: TestReport = {
         {
           "name": "normalizeSecondaryRole returns trimmed secondary role when distinct from primary",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "normalizeSecondaryRole returns null when empty, whitespace, null, undefined, or same as primary (case-insensitive)",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatPlayingRoles returns primary role when secondary is empty, null, undefined, or duplicate",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatPlayingRoles joins distinct primary and secondary roles with a middle dot",
@@ -732,7 +732,7 @@ export const testReport: TestReport = {
         {
           "name": "formatPlayingRoles handles missing primary gracefully",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "escapePostgresLikeLiteral & quotePostgrestFilterValue escapes SQL LIKE wildcards and backslashes",
@@ -742,7 +742,7 @@ export const testReport: TestReport = {
         {
           "name": "escapePostgresLikeLiteral & quotePostgrestFilterValue wraps PostgREST filter values in double quotes and escapes quotes/backslashes",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         }
       ]
     }

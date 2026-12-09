@@ -45,9 +45,9 @@ const LOOP_HERO_ACTION_CLASS =
 const LoopDeckPlaceholder: React.FC = () => (
   <div aria-hidden="true" className="w-full mx-auto">
     <div className="home-loop-deck-stage relative flex items-center justify-center">
-      <div className="home-loop-deck-card aspect-[5/7] rounded-[18px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
+      <div className="home-loop-deck-card aspect-[5/7] rounded-[12px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
     </div>
-    <div className="home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center justify-center gap-4">
+    <div className="home-loop-deck-controls mt-4 h-11 min-h-[44px] flex items-center justify-center gap-4">
       <div className="w-11 h-11 rounded-full bg-surface-2/60 shrink-0" />
     </div>
   </div>
@@ -184,8 +184,8 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           nextFs = Math.min(fsByHeight, maxFsByWidth)
         }
       } else {
-        const basePb = 32
-        const baseD = controlsGap >= 0 ? controlsGap + basePb : 96
+        const basePb = 48
+        const baseD = controlsGap >= 0 ? controlsGap + basePb : 112
         const maxVisibleByViewportRatio = viewportHeight > 0 ? viewportHeight * 0.32 : Infinity
 
         let maxVisibleByScreenFit = Infinity
@@ -220,7 +220,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           ? heroRect.bottom
           : heroRect.top +
             (controlsBottomInHero >= 0
-              ? controlsBottomInHero + (controlsGap >= 0 ? controlsGap + 32 : 96) + extraPb
+              ? controlsBottomInHero + (controlsGap >= 0 ? controlsGap + 48 : 112) + extraPb
               : heroRect.height)
         const availBelowBalls = projectedHeroBottom - (ballsRect.bottom + 24)
         if (availBelowBalls > 0) {
@@ -243,7 +243,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2
           )
           if (!isPhoneWidth && controlsGap >= 0) {
-            const baseD = controlsGap + 32
+            const baseD = controlsGap + 48
             const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
             extraPb = Math.max(0, Math.ceil(neededD - baseD))
           }
@@ -380,16 +380,16 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             </div>
 
             {/* Foreground centered hero stack */}
-            <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto pt-5 sm:pt-7 pb-6 sm:pb-8">
+            <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto px-6 pt-6 sm:pt-8 pb-8">
               <h1 className="sr-only">Fieldr Auctions</h1>
 
-              <p className="home-loop-tagline min-h-[28px] leading-[28px] px-4 whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] text-center">
+              <p className="home-loop-tagline min-h-[28px] leading-[28px] whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] text-center">
                 Draft. Bid. Win.
               </p>
 
               <div
                 ref={ballsRef}
-                className="home-loop-balls mt-4 min-h-[28px] sm:min-h-[32px] px-4 flex items-center justify-center gap-4 select-none"
+                className="home-loop-balls mt-4 min-h-[28px] sm:min-h-[32px] flex items-center justify-center gap-4 select-none"
               >
                 {renderBallSvg('cricket', LOOP_BALL_CLASS)}
                 {renderBallSvg('futsal', LOOP_BALL_CLASS)}
@@ -409,7 +409,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 </div>
               </ErrorBoundary>
 
-              <div className="home-loop-actions mt-4 sm:mt-5 min-h-[44px] px-4 grid grid-cols-2 gap-3 w-full max-w-[328px] sm:max-w-[340px]">
+              <div className="home-loop-actions mt-6 mb-4 min-h-[44px] grid grid-cols-2 gap-4 w-full max-w-[328px] sm:max-w-[340px]">
                 <button
                   type="button"
                   onClick={onScrollToRosters}

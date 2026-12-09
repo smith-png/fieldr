@@ -5,7 +5,7 @@ import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react
 import type { PublicPlayer } from '../../types'
 import { formatAthleteCode } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
-import { formatPlayingRoles, getInitials } from '../../lib/utils'
+import { formatPlayingRoles, formatPoints, getInitials } from '../../lib/utils'
 import { PhotoPlaceholder } from '../roster/PhotoPlaceholder'
 import { SkeletonBlock } from '../ui/Skeleton'
 import {
@@ -150,6 +150,10 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
     )
 
     const roleText = formatPlayingRoles(player.playing_role, player.playing_role_2)
+    const hasBasePrice =
+      typeof player.base_points === 'number' &&
+      Number.isFinite(player.base_points) &&
+      player.base_points > 0
     const accessibleLabel = `${player.name}, ${player.sport}, ${roleText}`
 
     return (
@@ -204,10 +208,10 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                 onClick={onSelect}
                 aria-label={accessibleLabel}
                 aria-expanded={isCenter ? isOpen : undefined}
-                className="group relative block w-full h-full p-2 sm:p-2.5 text-left rounded-[14px] overflow-hidden bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-inset cursor-pointer disabled:cursor-default"
+                className="group relative flex flex-col w-full h-full p-2 sm:p-2.5 text-left rounded-[10px] overflow-hidden bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-inset cursor-pointer disabled:cursor-default"
               >
-                {/* Inset portrait photo or silhouette placeholder framed by the card background */}
-                <div className="relative w-full h-full rounded-[8px] sm:rounded-[6px] overflow-hidden bg-surface-2">
+                {/* Inset portrait photo or silhouette placeholder framed by the flat card surface */}
+                <div className="athlete-card-photo-frame relative flex-1 min-h-0 w-full rounded-[6px] overflow-hidden bg-surface-2">
                   <PhotoPlaceholder />
                   {showPhoto ? (
                     <img
@@ -243,33 +247,34 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                     className="athlete-card-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 h-32 z-[2]"
                   />
 
-                  {/* Top corner playing-card indices: sport (left) & role (right) in dot font */}
-                  <div className="athlete-card-top-meta pointer-events-none absolute inset-x-3 top-2.5 z-[4] flex items-start justify-between gap-2">
-                    <span className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-accent-bright leading-tight shrink-0">
-                      {player.sport}
+                  {/* Top row: Fieldr F tile (left) & academic year (right) */}
+                  <div className="athlete-card-top-row pointer-events-none absolute inset-x-2.5 top-2.5 z-[4] flex items-center justify-between gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="w-[22px] h-[22px] rounded-[22%] bg-accent text-white font-syne font-extrabold syne-display text-[13px] leading-none flex items-center justify-center shrink-0"
+                    >
+                      F
                     </span>
+                    {player.academic_year && (
+                      <span className="font-sans text-[12px] leading-tight text-muted text-right truncate">
+                        {player.academic_year} Year
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Bottom identity block: role, Syne ExtraBold name, muted sport */}
+                  <div className="athlete-card-bottom-block pointer-events-none absolute inset-x-3 bottom-2.5 z-[4] flex flex-col items-start text-left gap-0.5">
                     <span
                       title={roleText}
-                      className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.1em] text-muted leading-tight text-right min-w-0 truncate"
+                      className="font-sans font-medium text-[13px] leading-snug text-points max-w-full truncate"
                     >
                       {roleText}
                     </span>
-                  </div>
-
-                  {/* Bottom card identity: mono code + Syne bold name */}
-                  <div className="athlete-card-bottom-meta pointer-events-none absolute inset-x-3 bottom-3 z-[4] flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-accent-bright uppercase tabular-nums">
-                        #{formattedCode}
-                      </span>
-                      {isCenter && interactive && !isOpen && (
-                        <span className="font-dot text-[10px] uppercase tracking-[0.12em] text-muted">
-                          TAP
-                        </span>
-                      )}
-                    </div>
-                    <span className="athlete-card-name font-syne font-bold text-lg sm:text-xl text-text leading-tight tracking-tight line-clamp-2">
+                    <span className="athlete-card-name font-syne font-extrabold syne-display text-lg sm:text-xl text-text leading-tight tracking-tight line-clamp-2">
                       {player.name}
+                    </span>
+                    <span className="font-sans text-[13px] leading-snug text-muted max-w-full truncate">
+                      {player.sport}
                     </span>
                   </div>
 
@@ -280,7 +285,19 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                   />
                 </div>
 
-                {/* Holographic sage foil sheen sweep when card becomes centered */}
+                {/* Footer strip below the photo, separated by a 1px hairline */}
+                <div className="athlete-card-footer shrink-0 mt-2 pt-1.5 border-t border-border flex items-center justify-between gap-2 px-0.5">
+                  <span className="font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-muted uppercase tabular-nums">
+                    #{formattedCode}
+                  </span>
+                  {hasBasePrice && (
+                    <span className="font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-points uppercase tabular-nums shrink-0">
+                      {formatPoints(player.base_points)} PTS
+                    </span>
+                  )}
+                </div>
+
+                {/* Black-and-white foil sheen sweep when card becomes centered */}
                 {!reducedMotion && isCenter && isFaceUp && sheenTrigger > 0 && (
                   <span
                     key={sheenTrigger}
@@ -304,7 +321,7 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                         ? { duration: 0 }
                         : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
                     }
-                    className="frost-strong absolute inset-0 z-10 rounded-[14px] p-4 flex flex-col justify-between"
+                    className="frost-strong absolute inset-0 z-10 rounded-[10px] p-4 flex flex-col justify-between"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -456,7 +473,7 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
         aria-hidden="true"
         className={`${
           isHeroCentered
-            ? 'home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center gap-4'
+            ? 'home-loop-deck-controls mt-4 h-11 min-h-[44px] flex items-center gap-4'
             : `${DECK_CONTROLS_ROW_BASE_CLASS} min-h-[44px]`
         } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
       >
