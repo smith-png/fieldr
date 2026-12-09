@@ -179,8 +179,10 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   const wordmarkRef = useRef<HTMLSpanElement>(null)
   const ballsRef = useRef<HTMLDivElement>(null)
 
-  // Fit the tone-on-tone Fieldr background wordmark to ~92% of hero width,
-  // stepping down only if needed (never below 80%) so its top stays >= 20px below controls and >= 24px below sport balls
+  // Fit the tone-on-tone Fieldr wordmark:
+  // - On phones (<= 640px): size by height to fill from ~20px below the Shuffle button to the hero bottom edge,
+  //   capped at 118% of hero width so "ield" stays fully visible with a slight artistic side crop on "F" and "r".
+  // - On tablet/desktop (> 640px): keep the uncropped ~92% width foundation with >= 20px below controls.
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
@@ -191,7 +193,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     let pendingForce = false
     let cancelled = false
     let lastHeroWidth = 0
-    let lastControlsGap = -1
+    let lastBandMetric = -1
     let lastAppliedFs = ''
 
     const fitWordmark = (force = false) => {
@@ -202,70 +204,119 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const isPhoneWidth = heroWidth <= 640
       const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
       const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
-      const basePb = isPhoneWidth ? 20 : 32
+
+      // On phones the wordmark fills the existing bottom band without pushing layout
+      if (isPhoneWidth && heroEl.style.getPropertyValue('--loop-wordmark-extra-pb') !== '0px') {
+        heroEl.style.setProperty('--loop-wordmark-extra-pb', '0px')
+      }
+
+      const heroRect = heroEl.getBoundingClientRect()
+      const controlsRect = controlsEl?.getBoundingClientRect() ?? null
+      const actionsRect = actionsEl?.getBoundingClientRect() ?? null
+
+      const bandBelowControls = controlsRect
+        ? Math.round(Math.max(0, heroRect.bottom - controlsRect.bottom))
+        : -1
       const controlsGap =
-        controlsEl && actionsEl
-          ? Math.round(
-              Math.max(
-                0,
-                actionsEl.getBoundingClientRect().bottom -
-                  controlsEl.getBoundingClientRect().bottom
-              )
-            )
+        controlsRect && actionsRect
+          ? Math.round(Math.max(0, actionsRect.bottom - controlsRect.bottom))
           : -1
 
-      if (!force && lastAppliedFs && heroWidth === lastHeroWidth && controlsGap === lastControlsGap) {
+      const bandMetric = isPhoneWidth ? bandBelowControls : controlsGap
+      if (!force && lastAppliedFs && heroWidth === lastHeroWidth && bandMetric === lastBandMetric) {
         return
       }
 
-      const targetWidth = heroWidth * 0.92
-      const currentFs = parseFloat(window.getComputedStyle(wordEl).fontSize)
+      const wordStyle = window.getComputedStyle(wordEl)
+      const currentFs = parseFloat(wordStyle.fontSize)
       const currentWidth = wordEl.scrollWidth
       if (!Number.isFinite(currentFs) || currentFs <= 0 || currentWidth <= 0) return
 
-      let fsAt92 = Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
-      if (Math.abs(fsAt92 - currentFs) >= 0.5) {
-        heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
-        // Guard against kerning/rounding overshoot so the wordmark is never clipped horizontally
-        const afterWidth = wordEl.scrollWidth
-        if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
-          fsAt92 = Math.max(24, Math.floor(fsAt92 * ((heroWidth * 0.92) / afterWidth) * 2) / 2)
-        }
-      }
-
-      const minFsFor80Pct = Math.max(24, Math.floor(fsAt92 * (0.8 / 0.92) * 2) / 2)
-      let nextFs = fsAt92
+      let nextFs: number
       let extraPb = 0
 
-      if (controlsGap >= 0) {
-        // Distance from controls bottom to hero bottom before any extra wordmark padding
-        const baseD = controlsGap + basePb
-        // Tallest Syne ExtraBold glyphs ("i" dot, "l"/"d" ascenders) rise ~0.74em above the clipped bottom edge
-        const visibleHeightRatio = 0.74
+      if (isPhoneWidth) {
+        // Syne ExtraBold (line-height: 0.78, margin-bottom: -0.16em, transform-origin: bottom center):
+        // tallest glyph ("i" dot at 0.747em above baseline, 0.812em above span bottom) scales with --loop-wordmark-scaley
+        const rawScaleY = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-scaley'))
+        const scaleY = Number.isFinite(rawScaleY) && rawScaleY > 0 ? Math.min(1.4, rawScaleY) : 1.3
+        const phoneVisibleHeightRatio = (0.747 + 0.065) * scaleY - 0.16
+        const clearanceBelowControls = 20
+        const maxWidthRatio = 1.18
+        const maxFsByCap = Math.max(
+          24,
+          Math.floor(currentFs * ((heroWidth * maxWidthRatio) / currentWidth) * 2) / 2
+        )
 
-        // On phones, allow a gentle size step-down (never below 80% width) before adding bottom padding
-        // so everything still fits cleanly above the fold on compact screens
-        if (isPhoneWidth) {
-          const maxFsFittingBase = (baseD - 20) / visibleHeightRatio
-          if (maxFsFittingBase < nextFs) {
-            nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsFittingBase * 2) / 2)
+        if (bandBelowControls > clearanceBelowControls) {
+          const fsByHeight = Math.max(
+            24,
+            Math.floor(((bandBelowControls - clearanceBelowControls) / phoneVisibleHeightRatio) * 2) / 2
+          )
+          nextFs = Math.min(fsByHeight, maxFsByCap)
+        } else {
+          nextFs = maxFsByCap
+        }
+
+        // Also guard against unusually short viewports so wordmark never crowds sport balls
+        const ballsEl = ballsRef.current
+        if (ballsEl) {
+          const ballsRect = ballsEl.getBoundingClientRect()
+          const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
+          if (availBelowBalls > 0) {
+            const maxFsByBalls = Math.max(
+              24,
+              Math.floor((availBelowBalls / phoneVisibleHeightRatio) * 2) / 2
+            )
+            if (maxFsByBalls < nextFs) nextFs = maxFsByBalls
           }
         }
 
-        const neededD = Math.ceil(nextFs * visibleHeightRatio + 20)
-        extraPb = Math.max(0, Math.ceil(neededD - baseD))
-      }
+        const candidateFsValue = `${nextFs}px`
+        if (heroEl.style.getPropertyValue('--loop-wordmark-fs') !== candidateFsValue) {
+          heroEl.style.setProperty('--loop-wordmark-fs', candidateFsValue)
+          // Guard against kerning/rounding overshoot past the ~118% side-crop cap
+          const afterWidth = wordEl.scrollWidth
+          if (afterWidth > heroWidth * 1.185 && afterWidth > 0) {
+            nextFs = Math.max(
+              24,
+              Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2
+            )
+          }
+        }
+      } else {
+        const targetWidth = heroWidth * 0.92
+        let fsAt92 = Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
+        if (Math.abs(fsAt92 - currentFs) >= 0.5) {
+          heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
+          // Guard against kerning/rounding overshoot so desktop wordmark stays uncropped
+          const afterWidth = wordEl.scrollWidth
+          if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
+            fsAt92 = Math.max(24, Math.floor(fsAt92 * (targetWidth / afterWidth) * 2) / 2)
+          }
+        }
 
-      // Also guarantee >= 24px below the sport balls even on unusually short viewports
-      const ballsEl = ballsRef.current
-      if (ballsEl) {
-        const heroRect = heroEl.getBoundingClientRect()
-        const ballsRect = ballsEl.getBoundingClientRect()
-        const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
-        if (availBelowBalls > 0) {
-          const maxFsByBalls = availBelowBalls / 0.74
-          if (maxFsByBalls < nextFs) {
-            nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsByBalls * 2) / 2)
+        const minFsFor80Pct = Math.max(24, Math.floor(fsAt92 * (0.8 / 0.92) * 2) / 2)
+        nextFs = fsAt92
+
+        if (controlsGap >= 0) {
+          const basePb = 32
+          const baseD = controlsGap + basePb
+          const visibleHeightRatio = 0.74
+          const neededD = Math.ceil(nextFs * visibleHeightRatio + 20)
+          extraPb = Math.max(0, Math.ceil(neededD - baseD))
+        }
+
+        // Also guarantee >= 24px below the sport balls even on unusually short viewports
+        const ballsEl = ballsRef.current
+        if (ballsEl) {
+          const ballsRect = ballsEl.getBoundingClientRect()
+          const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
+          if (availBelowBalls > 0) {
+            const maxFsByBalls = availBelowBalls / 0.74
+            if (maxFsByBalls < nextFs) {
+              nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsByBalls * 2) / 2)
+            }
           }
         }
       }
@@ -280,7 +331,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       }
 
       lastHeroWidth = heroWidth
-      lastControlsGap = controlsGap
+      lastBandMetric = bandMetric
       lastAppliedFs = nextFsValue
     }
 
@@ -358,7 +409,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             >
               <span
                 ref={wordmarkRef}
-                className="home-loop-wordmark font-syne font-extrabold syne-display whitespace-nowrap block text-center"
+                className="home-loop-wordmark font-syne font-extrabold syne-display whitespace-nowrap shrink-0 block text-center"
               >
                 Fieldr
               </span>
@@ -398,7 +449,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 <button
                   type="button"
                   onClick={onScrollToRosters}
-                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-btn-bg text-btn-fg font-sans font-medium text-sm hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation"
+                  className="frost-deep home-loop-action-primary min-h-[44px] px-5 py-2.5 rounded-full text-btn-fg font-sans font-medium text-sm hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation"
                 >
                   <span>Rosters</span>
                   <ArrowDown size={15} weight="bold" aria-hidden="true" />
@@ -408,7 +459,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                   onMouseEnter={() => prefetchRoute('/teams')}
                   onFocus={() => prefetchRoute('/teams')}
                   onTouchStart={() => prefetchRoute('/teams')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-surface/80 dark:bg-surface/75 backdrop-blur-sm hover:bg-surface-2 text-text border border-border font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap cursor-pointer touch-manipulation"
+                  className="frost-deep home-loop-action-secondary min-h-[44px] px-5 py-2.5 rounded-full text-text font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap cursor-pointer touch-manipulation"
                 >
                   <span>Teams</span>
                   <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
@@ -418,13 +469,14 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           </section>
         </ErrorBoundary>
 
-        {/* Edge-to-edge ticker strip as a normal-flow sibling above a solid page-bg row with 16px top clearance */}
+        {/* Edge-to-edge ticker strip flush against the hero bottom edge (-mt-px prevents sub-pixel seam) */}
         <ErrorBoundary name="TickerSection" fallback={null}>
-          <div className="home-loop-ticker relative z-20 w-full bg-bg pt-4">
+          <div className="home-loop-ticker relative z-20 w-full bg-bg -mt-px">
             <TickerStrip
               items={carouselItems ?? undefined}
               speed={tickerSpeed}
               disableSelfFetch
+              flushTop
             />
           </div>
         </ErrorBoundary>

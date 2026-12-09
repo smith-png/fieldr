@@ -18,6 +18,7 @@ interface TickerStripProps {
   items?: string[] | null
   speed?: number | null
   disableSelfFetch?: boolean
+  flushTop?: boolean
 }
 
 // Track across the page lifecycle so the entrance plays at most once per page load
@@ -74,7 +75,8 @@ const TickerItemText: React.FC<TickerItemTextProps> = ({ text, reducedMotion }) 
 export const TickerStrip: React.FC<TickerStripProps> = ({
   items,
   speed,
-  disableSelfFetch = false
+  disableSelfFetch = false,
+  flushTop = false
 }) => {
   const [shouldReduceMotion, setShouldReduceMotion] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false
@@ -449,7 +451,7 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
   )
 
   return (
-    <div className="w-full px-2 py-6 md:py-8">
+    <div className={flushTop ? 'w-full px-2 pt-0 pb-6 md:pb-8' : 'w-full px-2 py-6 md:py-8'}>
       <div
         ref={containerRef}
         role="region"

@@ -1550,6 +1550,70 @@ button, input, select, textarea {
   background-color: var(--surface);
 }
 
+/* Stronger frosted Loop hero action buttons reusing .frost-deep with 24px blur, 1.5 saturation and glass finish */
+.frost-deep.home-loop-action-primary,
+.frost-deep.home-loop-action-secondary {
+  @apply backdrop-blur-[24px] backdrop-saturate-[1.5];
+}
+
+.frost-deep.home-loop-action-primary {
+  background-color: color-mix(in srgb, var(--btn-bg) 82%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 14px -6px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme="dark"] .frost-deep.home-loop-action-primary {
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 14px -6px rgba(0, 0, 0, 0.45);
+}
+
+.frost-deep.home-loop-action-secondary {
+  background-color: color-mix(in srgb, var(--surface) 76%, transparent);
+  border: 1px solid color-mix(in srgb, #ffffff 72%, var(--border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 14px -6px rgba(18, 22, 20, 0.14);
+}
+
+[data-theme="dark"] .frost-deep.home-loop-action-secondary {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px -6px rgba(0, 0, 0, 0.42);
+}
+
+.frost-deep.home-loop-action-secondary:hover {
+  background-color: color-mix(in srgb, var(--surface-2) 88%, transparent);
+}
+
+@supports not ((backdrop-filter: blur(24px)) or (-webkit-backdrop-filter: blur(24px))) {
+  .frost-deep.home-loop-action-primary {
+    background-color: color-mix(in srgb, var(--btn-bg) 95%, transparent);
+    @apply backdrop-filter-none;
+  }
+
+  .frost-deep.home-loop-action-secondary {
+    background-color: color-mix(in srgb, var(--surface) 94%, transparent);
+    @apply backdrop-filter-none;
+  }
+
+  .frost-deep.home-loop-action-secondary:hover {
+    background-color: var(--surface-2);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .frost-deep.home-loop-action-primary {
+    background-color: color-mix(in srgb, var(--btn-bg) 95%, transparent);
+    @apply backdrop-filter-none;
+  }
+
+  .frost-deep.home-loop-action-secondary {
+    background-color: color-mix(in srgb, var(--surface) 94%, transparent);
+    @apply backdrop-filter-none;
+  }
+
+  .frost-deep.home-loop-action-secondary:hover {
+    background-color: var(--surface-2);
+  }
+}
+
 /* Loop hero: phone-only adjustments (max-width: 640px). Tablet, desktop and Classic stay unchanged. */
 @media (max-width: 640px) {
   .home-loop-hero {
@@ -1557,12 +1621,15 @@ button, input, select, textarea {
   }
 
   .home-loop-wordmark {
+    --loop-wordmark-scaley: 1.3;
     margin-bottom: -0.16em;
+    transform: scaleY(var(--loop-wordmark-scaley, 1.3));
+    transform-origin: bottom center;
   }
 
   .home-loop-hero-stack {
     padding-top: 12px;
-    padding-bottom: calc(20px + var(--loop-wordmark-extra-pb, 0px) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(40px + var(--loop-wordmark-extra-pb, 0px) + env(safe-area-inset-bottom, 0px));
   }
 
   .home-loop-balls {
@@ -1645,7 +1712,7 @@ button, input, select, textarea {
   }
 
   .home-loop-actions {
-    margin-top: 14px;
+    margin-top: 26px;
     max-width: 100%;
     padding-inline: 24px;
     gap: 12px;
