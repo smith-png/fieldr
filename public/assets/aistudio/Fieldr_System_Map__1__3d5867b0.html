@@ -1,0 +1,295 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Fieldr System Map</title>
+<meta name="claude:search" content="An architecture diagram of the Fieldr sports auction web app, showing how the shared platform, live broadcast, public pages, admin console and Supabase data layer connect. Tap any block to trace what it uses and what uses it. Dark handbook style with green accents, like a repo map or system diagram.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700&family=DM+Sans:opsz,wght@9..40,400;9..40,500&family=DM+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: handbook-style header, then a fixed 1360x1080 canvas scaled to fit, then a full connection index. */
+:root{
+  --bg:#121212; --panel:#1a1d1a; --panel-2:#151715; --line:#2a2d2a; --line-2:#3a3e3a;
+  --fg:#f0f2ee; --muted:#9aa097; --faint:#5d625b;
+  --accent:#047554; --accent-hi:#2fbf8a; --accent-soft:rgba(4,117,84,.18);
+  --display:"Syne","Arial Black",system-ui,sans-serif;
+  --body:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"DM Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:14px;line-height:1.5;margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));overflow-x:hidden}
+.wrap{max-width:1360px;margin:0 auto;padding-block:28px 64px;position:relative}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:14px;border-bottom:1px solid var(--line);position:relative;z-index:1}
+.brand{display:flex;align-items:center;gap:10px;font-weight:500}
+.logo{width:24px;height:24px;border-radius:5px;background:var(--accent);display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:14px;color:#fff}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:var(--muted)}
+header.intro{padding-block:40px 24px;position:relative;z-index:1;max-width:68ch}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(34px,5vw,56px);line-height:1.02;margin:12px 0 14px;letter-spacing:-.01em;text-wrap:balance}
+.lede{color:var(--muted);margin:0;font-size:15px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:20px;font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.06em}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend svg{flex:none}
+
+.inspector{position:relative;z-index:1;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:14px 16px;margin-bottom:14px;min-height:68px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:flex-start}
+.inspector .hint{color:var(--muted)}
+.inspector h3{font-family:var(--display);font-weight:600;font-size:20px;margin:0;line-height:1.1}
+.inspector .file{font-family:var(--mono);font-size:12px;color:var(--accent-hi)}
+.inspector .col{min-width:0;flex:1 1 220px}
+.inspector .col.main{flex:0 1 260px}
+.inspector ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px}
+.inspector li{font-size:13px}
+.inspector li b{font-weight:500}
+.inspector li i{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--muted);margin-right:6px}
+.clear{margin-left:auto;background:none;border:1px solid var(--line-2);color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;padding:6px 10px;border-radius:4px;cursor:pointer}
+.clear:hover,.clear:focus-visible{color:var(--fg);border-color:var(--accent-hi);outline:none}
+
+.stage{position:relative;z-index:1;overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:6px;background:var(--panel-2)}
+.canvas{position:relative;width:1360px;height:1080px;transform-origin:0 0}
+.group{position:absolute;border:1px solid var(--line);border-radius:8px;background:rgba(18,18,18,.72)}
+.group .gl{position:absolute;top:-1px;left:14px;transform:translateY(-50%);background:var(--panel-2);padding:0 8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.28em;text-transform:uppercase;color:var(--muted);display:flex;gap:8px;align-items:center}
+.group .gl em{font-style:normal;color:var(--accent-hi)}
+svg.edges{position:absolute;inset:0;width:1360px;height:1080px;pointer-events:none;overflow:visible}
+.edge{fill:none;stroke:var(--line-2);stroke-width:1.3;transition:stroke .15s,opacity .15s}
+.edge.dash{stroke-dasharray:4 4}
+.elabel{opacity:0;transition:opacity .15s}
+.elabel rect{fill:var(--bg);stroke:var(--accent)}
+.elabel text{font-family:var(--mono);font-size:10.5px;fill:var(--fg);letter-spacing:.04em}
+.canvas.focus .edge{opacity:.12}
+.canvas.focus .edge.on{opacity:1;stroke:var(--accent-hi);stroke-width:1.7}
+.canvas.focus .elabel.on{opacity:1}
+
+.node{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:8px 12px;background:var(--panel);border:1px solid var(--line-2);border-radius:6px;color:var(--fg);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,opacity .15s,background .15s}
+.node .n{font-weight:500;font-size:13px;line-height:1.2}
+.node .f{font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.node:hover{border-color:var(--accent-hi)}
+.node:focus-visible{outline:2px solid var(--accent-hi);outline-offset:2px}
+.node.actor{border-radius:999px;border-color:var(--accent);background:var(--accent-soft);align-items:center;text-align:center}
+.node.actor .f{color:var(--accent-hi);letter-spacing:.2em;text-transform:uppercase;font-size:9.5px}
+.node.db{border-radius:6px 6px 22px 22px / 6px 6px 12px 12px;border-color:var(--accent);align-items:center;text-align:center}
+.canvas.focus .node{opacity:.32}
+.canvas.focus .node.rel{opacity:1}
+.canvas.focus .node.sel{opacity:1;border-color:var(--accent-hi);background:#1d2a23}
+
+.index{position:relative;z-index:1;margin-top:48px}
+.index h2{font-family:var(--display);font-weight:600;font-size:26px;margin:8px 0 18px}
+.idx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.idx-card{border-top:1px solid var(--line-2);padding-top:12px;min-width:0}
+.idx-card h4{margin:0 0 8px;font-family:var(--mono);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--accent-hi);font-weight:500}
+.idx-card table{width:100%;border-collapse:collapse;font-size:13px}
+.idx-card td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.idx-card td:nth-child(2){font-family:var(--mono);font-size:11px;color:var(--muted);padding-inline:10px;white-space:nowrap}
+.idx-card td:first-child{font-weight:400;width:40%}
+footer{margin-top:40px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--faint);position:relative;z-index:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header class="intro">
+    <div class="eyebrow">Architecture · smith-png/fieldr</div>
+    <h1>System Map</h1>
+    <div class="legend">
+      <span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#9aa097" stroke-width="1.4"/></svg>Reads or uses</span>
+      <span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="#9aa097" stroke-width="1.4" stroke-dasharray="4 4"/></svg>User action or write</span>
+      <span><svg width="14" height="14"><rect x="1" y="1" width="12" height="12" rx="6" fill="rgba(4,117,84,.25)" stroke="#047554"/></svg>Person</span>
+    </div>
+  </header>
+
+  <section class="inspector" id="inspector" aria-live="polite">
+    <span class="hint">Nothing selected. Tap a block in the map to see its connections.</span>
+  </section>
+
+  <div class="stage" id="stage">
+    <div class="canvas" id="canvas">
+      <svg class="edges" id="edges" viewBox="0 0 1360 1080" aria-hidden="true">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9z" fill="#3a3e3a"/></marker>
+          <marker id="ahOn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9z" fill="#2fbf8a"/></marker>
+        </defs>
+      </svg>
+    </div>
+  </div>
+
+  <section class="index">
+    <div class="eyebrow">Index</div>
+    <h2>Every connection</h2>
+    <div class="idx-grid" id="index"></div>
+  </section>
+
+  <footer><span>Fieldr System Map</span><span>Redrawn from gitdiagram.com/smith-png/fieldr</span></footer>
+</div>
+
+<script>
+const W=1360,H=1080;
+const groups=[
+  {id:"shared",label:"Shared Platform",code:"01",x:20,y:120,w:1320,h:150},
+  {id:"live",label:"Live Broadcast",code:"02",x:20,y:340,w:420,h:360},
+  {id:"public",label:"Public Surfaces",code:"03",x:460,y:340,w:440,h:360},
+  {id:"admin",label:"Admin Console",code:"04",x:920,y:340,w:420,h:360},
+  {id:"data",label:"Data Layer",code:"05",x:20,y:780,w:1320,h:280},
+];
+const N=(id,label,file,g,x,y,w=190,kind)=>({id,label,file,g,x,y,w,h:56,kind});
+const nodes=[
+  N("spectator","Spectator","Person",null,255,24,190,"actor"),
+  N("participant","Participant","Person",null,690,24,190,"actor"),
+  N("adminuser","Admin User","Person",null,1140,24,180,"actor"),
+
+  N("theme","Theme & Toast Contexts","theme.tsx","shared",40,170),
+  N("app","App Shell & Routing","App.tsx","shared",255,170),
+  N("auth","Auth Context","AuthContext.tsx","shared",470,170),
+  N("img","Image Compression","","shared",685,170),
+  N("cache","Caching, Polling, Prefetch","queryCache.ts","shared",900,170),
+  N("share","Share Card Generators","","shared",1115,170,205),
+
+  N("pctl","Projector Control","","live",140,395,180),
+  N("pboard","Projector Board","ProjectorPage.tsx","live",140,505,180),
+  N("engine","Live Auction Engine","AdminAuction.tsx","live",40,615,180),
+  N("scenes","Projector Scenes","CreditsScene.tsx","live",240,615,180),
+
+  N("home","Home Overview","HomePage.tsx","public",480,395),
+  N("register","Athlete Registration","RegisterPage.tsx","public",690,395),
+  N("reel","Reel Status","ReelStatusPage.tsx","public",480,505),
+  N("results","Live Results","ResultsPage.tsx","public",690,505),
+  N("roster","Roster & Team Detail","","public",585,615),
+
+  N("review","Registrations Review","","admin",940,395,180),
+  N("setup","Admin Setup Console","AdminSetup.tsx","admin",1140,395,180),
+  N("sync","Admin Realtime Sync","","admin",1040,505,180),
+  N("backup","Season Backup & Restore","seasonBackup.ts","admin",1140,615,180),
+
+  N("site","Site Content Data","site.ts","data",180,830,180),
+  N("auction","Auction Data","auction.ts","data",420,830,180),
+  N("players","Players & Athletes Data","players.ts","data",660,830,180),
+  N("seasons","Seasons & Teams Data","seasons.ts","data",1000,830,190),
+  N("client","Supabase Client","client.ts","data",420,970,180),
+  N("db","Supabase Database","Postgres","data",660,970,180,"db"),
+];
+// [from, to, label, dashed]
+const edges=[
+  ["spectator","app","opens app",1],
+  ["participant","register","submits registration",1],
+  ["adminuser","setup","operates console",1],
+  ["app","auth","provides auth"],
+  ["app","pboard","renders routes"],
+  ["app","home","renders routes"],
+  ["auth","client","authenticates via"],
+  ["pctl","img","compresses images"],
+  ["register","img","compresses photos"],
+  ["register","cache","uses cache"],
+  ["cache","register","prefetches routes"],
+  ["results","share","generates cards",1],
+  ["roster","share","generates cards",1],
+  ["pctl","pboard","drives stage",1],
+  ["pctl","site","loads site"],
+  ["pboard","scenes","renders scenes"],
+  ["pboard","auction","loads auction"],
+  ["pboard","players","loads players"],
+  ["pboard","seasons","loads seasons"],
+  ["engine","auction","mutates auction",1],
+  ["roster","players","loads players"],
+  ["roster","seasons","loads seasons"],
+  ["review","sync","subscribes via"],
+  ["setup","sync","subscribes via"],
+  ["sync","client","syncs via"],
+  ["backup","seasons","exports season",1],
+  ["site","client","queries via"],
+  ["players","client","queries via"],
+  ["players","seasons","reads seasons"],
+  ["client","db","queries"],
+];
+const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
+const canvas=document.getElementById("canvas"),svg=document.getElementById("edges"),NS="http://www.w3.org/2000/svg";
+
+groups.forEach(g=>{
+  const d=document.createElement("div");d.className="group";
+  Object.assign(d.style,{left:g.x+"px",top:g.y+"px",width:g.w+"px",height:g.h+"px"});
+  d.innerHTML=`<div class="gl"><em>${g.code}</em>${g.label}</div>`;canvas.insertBefore(d,svg);
+});
+nodes.forEach(n=>{
+  const b=document.createElement("button");b.type="button";b.id="n-"+n.id;
+  b.className="node"+(n.kind?" "+n.kind:"");
+  Object.assign(b.style,{left:n.x+"px",top:n.y+"px",width:n.w+"px",height:n.h+"px"});
+  b.innerHTML=`<span class="n">${n.label}</span>${n.file?`<span class="f">${n.file}</span>`:""}`;
+  b.addEventListener("click",e=>{e.stopPropagation();select(n.id)});
+  canvas.appendChild(b);
+});
+
+// Decide sides, then spread ports along each side.
+const cx=n=>n.x+n.w/2, cy=n=>n.y+n.h/2;
+const ports={};
+const E=edges.map(([f,t,label,dash],i)=>{
+  const a=byId[f],b=byId[t],dy=cy(b)-cy(a);
+  let sa,sb;
+  if(Math.abs(dy)<70){sa=cx(b)>cx(a)?"r":"l";sb=sa==="r"?"l":"r";}
+  else if(dy>0){sa="b";sb="t";} else {sa="t";sb="b";}
+  const e={i,f,t,label,dash,a,b,sa,sb};
+  (ports[f+sa]=ports[f+sa]||[]).push({e,end:"a",other:b});
+  (ports[t+sb]=ports[t+sb]||[]).push({e,end:"b",other:a});
+  return e;
+});
+Object.entries(ports).forEach(([k,list])=>{
+  const side=k.slice(-1),horiz=side==="t"||side==="b";
+  list.sort((p,q)=>horiz?cx(p.other)-cx(q.other):cy(p.other)-cy(q.other));
+  list.forEach((p,j)=>{
+    const n=p.end==="a"?p.e.a:p.e.b,fr=(j+1)/(list.length+1);
+    let x,y;
+    if(side==="t"){x=n.x+n.w*fr;y=n.y}
+    else if(side==="b"){x=n.x+n.w*fr;y=n.y+n.h}
+    else if(side==="l"){x=n.x;y=n.y+n.h*fr}
+    else {x=n.x+n.w;y=n.y+n.h*fr}
+    p.e[p.end+"pt"]=[x,y];
+  });
+});
+const bez=(p0,p1,p2,p3,t)=>{const u=1-t;return u*u*u*p0+3*u*u*t*p1+3*u*t*t*p2+t*t*t*p3};
+E.forEach(e=>{
+  const [x1,y1]=e.apt,[x2,y2]=e.bpt;let c1,c2;
+  if(e.sa==="b"||e.sa==="t"){const k=Math.max(36,Math.abs(y2-y1)*.5)*(e.sa==="b"?1:-1);c1=[x1,y1+k];c2=[x2,y2-k];}
+  else {const k=Math.max(30,Math.abs(x2-x1)*.4)*(e.sa==="r"?1:-1);c1=[x1+k,y1];c2=[x2-k,y2];}
+  const p=document.createElementNS(NS,"path");
+  p.setAttribute("d",`M${x1} ${y1} C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${x2} ${y2}`);
+  p.setAttribute("class","edge"+(e.dash?" dash":""));p.setAttribute("marker-end","url(#ah)");
+  svg.appendChild(p);e.path=p;
+  const mx=bez(x1,c1[0],c2[0],x2,.5),my=bez(y1,c1[1],c2[1],y2,.5);
+  const g=document.createElementNS(NS,"g");g.setAttribute("class","elabel");
+  const w=e.label.length*6.6+14;
+  g.innerHTML=`<rect x="${mx-w/2}" y="${my-10}" width="${w}" height="20" rx="3"/><text x="${mx}" y="${my+3.5}" text-anchor="middle">${e.label}</text>`;
+  e.lab=g;
+});
+const labSvg=document.createElementNS(NS,"svg");labSvg.setAttribute("class","edges");labSvg.setAttribute("viewBox","0 0 1360 1080");labSvg.setAttribute("aria-hidden","true");
+canvas.appendChild(labSvg);E.forEach(e=>labSvg.appendChild(e.lab)); // labels above nodes
+
+const insp=document.getElementById("inspector");
+const groupName=id=>(groups.find(g=>g.id===id)||{label:"People"}).label;
+function select(id){
+  canvas.classList.toggle("focus",!!id);
+  document.querySelectorAll(".node").forEach(el=>el.classList.remove("sel","rel"));
+  E.forEach(e=>{const on=id&&(e.f===id||e.t===id);e.path.classList.toggle("on",!!on);e.lab.classList.toggle("on",!!on);
+    e.path.setAttribute("marker-end",on?"url(#ahOn)":"url(#ah)");
+    if(on){document.getElementById("n-"+e.f).classList.add("rel");document.getElementById("n-"+e.t).classList.add("rel");}});
+  if(!id){insp.innerHTML=`<span class="hint">Nothing selected. Tap a block in the map to see its connections.</span>`;return;}
+  const n=byId[id];document.getElementById("n-"+id).classList.add("sel");
+  const out=E.filter(e=>e.f===id),inn=E.filter(e=>e.t===id);
+  const li=(arr,key)=>arr.length?arr.map(e=>`<li><i>${e.label}</i><b>${byId[e[key]].label}</b></li>`).join(""):`<li class="hint">None</li>`;
+  insp.innerHTML=`<div class="col main"><div class="eyebrow">${groupName(n.g)}</div><h3>${n.label}</h3>${n.file&&n.kind!=="actor"?`<div class="file">${n.file}</div>`:""}</div>
+    <div class="col"><div class="eyebrow">Uses</div><ul>${li(out,"t")}</ul></div>
+    <div class="col"><div class="eyebrow">Used by</div><ul>${li(inn,"f")}</ul></div>
+    <button class="clear" type="button" id="clearBtn">Clear</button>`;
+  document.getElementById("clearBtn").onclick=()=>select(null);
+}
+document.getElementById("stage").addEventListener("click",()=>select(null));
+
+// Index of all connections, grouped by where the source lives.
+const idx=document.getElementById("index");
+[{id:null,label:"People"},...groups].forEach(g=>{
+  const rows=E.filter(e=>(e.a.g||null)===g.id);if(!rows.length)return;
+  const c=document.createElement("div");c.className="idx-card";
+  c.innerHTML=`<h4>${g.label}</h4><table>${rows.map(e=>`<tr><td>${e.a.label}</td><td>${e.label} →</td><td>${e.b.label}</td></tr>`).join("")}</table>`;
+  idx.appendChild(c);
+});
+
+// Scale the canvas to fit the width, but not below 0.55 (scroll instead).
+const stage=document.getElementById("stage");
+function fit(){const s=Math.max(.55,Math.min(1,(stage.clientWidth-2)/W));canvas.style.transform=`scale(${s})`;stage.style.height=(H*s+2)+"px";canvas.parentElement.style.setProperty("--s",s);canvas.style.marginRight=(W*s-W)+"px";canvas.style.marginBottom=(H*s-H)+"px";}
+fit();addEventListener("resize",fit);
+</script>
+
+</body></html>

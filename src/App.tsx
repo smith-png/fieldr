@@ -102,6 +102,9 @@ const CreditsPage = lazyWithRetry(() =>
 const SupportPage = lazyWithRetry(() =>
   import('./pages/public/SupportPage').then((m) => ({ default: m.SupportPage }))
 )
+const SystemMapPage = lazyWithRetry(() =>
+  import('./pages/public/SystemMapPage').then((m) => ({ default: m.SystemMapPage }))
+)
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -291,6 +294,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <OwnerLoginPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/system-map"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <SystemMapPage />
                     </Suspense>
                   }
                 />

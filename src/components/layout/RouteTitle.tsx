@@ -20,7 +20,8 @@ const EXACT_TITLES: Record<string, string> = {
   '/handbook': 'Handbook',
   '/login': 'Sign in',
   '/owner-login': 'Owner sign in',
-  '/projector': 'Projector'
+  '/projector': 'Projector',
+  '/system-map': 'System Map'
 }
 
 const PREFIX_TITLES: Array<[string, string]> = [

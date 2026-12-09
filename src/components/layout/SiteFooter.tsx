@@ -15,11 +15,15 @@ export const SiteFooter: React.FC = () => {
   if (
     normalizedPath === '/admin' ||
     normalizedPath.startsWith('/admin/') ||
-    normalizedPath === '/projector'
+    normalizedPath === '/projector' ||
+    normalizedPath.startsWith('/projector/') ||
+    normalizedPath === '/system-map' ||
+    normalizedPath.startsWith('/system-map/')
   ) {
     return null
   }
 
+  const isPrivacyActive = normalizedPath === '/privacy'
   const isSupportActive = normalizedPath === '/support'
   const isCreditsActive = normalizedPath === '/credits'
 
@@ -72,13 +76,14 @@ export const SiteFooter: React.FC = () => {
             </li>
             <li>
               <Link
-                to="/login"
-                onMouseEnter={() => prefetchRoute('/login')}
-                onFocus={() => prefetchRoute('/login')}
-                onTouchStart={() => prefetchRoute('/login')}
-                className={FOOTER_PILL_CLASS}
+                to="/privacy"
+                aria-current={isPrivacyActive ? 'page' : undefined}
+                onMouseEnter={() => prefetchRoute('/privacy')}
+                onFocus={() => prefetchRoute('/privacy')}
+                onTouchStart={() => prefetchRoute('/privacy')}
+                className={`${FOOTER_PILL_CLASS} ${isPrivacyActive ? FOOTER_PILL_ACTIVE_CLASS : ''}`}
               >
-                Admin login
+                Privacy policy
               </Link>
             </li>
             <li>

@@ -1653,56 +1653,6 @@ button, input, select, textarea {
   );
 }
 
-/* Projector: preserve the original full-strength three-pool sage-to-teal gradient */
-.site-ambient-glow.site-ambient-glow-projector {
-  opacity: 1;
-  background-image:
-    radial-gradient(
-      58% 42% at 50% 18%,
-      rgba(var(--loop-glow-sage-rgb), 0.14) 0%,
-      rgba(var(--loop-glow-sage-rgb), 0.06) 48%,
-      transparent 100%
-    ),
-    radial-gradient(
-      55% 56% at 25% 55%,
-      rgba(var(--loop-glow-sage-rgb), 0.31) 0%,
-      rgba(var(--loop-glow-sage-rgb), 0.16) 38%,
-      rgba(var(--loop-glow-sage-rgb), 0.04) 68%,
-      transparent 100%
-    ),
-    radial-gradient(
-      50% 53% at 78% 45%,
-      rgba(var(--loop-glow-teal-rgb), 0.34) 0%,
-      rgba(var(--loop-glow-teal-rgb), 0.18) 38%,
-      rgba(var(--loop-glow-teal-rgb), 0.05) 68%,
-      transparent 100%
-    );
-}
-
-[data-theme="dark"] .site-ambient-glow.site-ambient-glow-projector {
-  background-image:
-    radial-gradient(
-      58% 42% at 50% 18%,
-      rgba(var(--loop-glow-sage-rgb), 0.16) 0%,
-      rgba(var(--loop-glow-sage-rgb), 0.07) 48%,
-      transparent 100%
-    ),
-    radial-gradient(
-      55% 56% at 25% 55%,
-      rgba(var(--loop-glow-sage-rgb), 0.45) 0%,
-      rgba(var(--loop-glow-sage-rgb), 0.24) 38%,
-      rgba(var(--loop-glow-sage-rgb), 0.07) 68%,
-      transparent 100%
-    ),
-    radial-gradient(
-      50% 53% at 78% 45%,
-      rgba(var(--loop-glow-teal-rgb), 0.38) 0%,
-      rgba(var(--loop-glow-teal-rgb), 0.2) 38%,
-      rgba(var(--loop-glow-teal-rgb), 0.06) 68%,
-      transparent 100%
-    );
-}
-
 /* Shared footer surface and soft static top seam fade into --footer-surface */
 .home-loop-footer {
   background-color: var(--footer-surface);
@@ -1963,54 +1913,6 @@ button, input, select, textarea {
       rgba(var(--loop-glow-sage-rgb), 0.16) 45%,
       transparent 100%
     );
-  }
-
-  .site-ambient-glow.site-ambient-glow-projector {
-    background-image:
-      radial-gradient(
-        58% 42% at 50% 18%,
-        rgba(var(--loop-glow-sage-rgb), 0.14) 0%,
-        rgba(var(--loop-glow-sage-rgb), 0.06) 48%,
-        transparent 100%
-      ),
-      radial-gradient(
-        75% 54% at 20% 55%,
-        rgba(var(--loop-glow-sage-rgb), 0.31) 0%,
-        rgba(var(--loop-glow-sage-rgb), 0.16) 38%,
-        rgba(var(--loop-glow-sage-rgb), 0.04) 68%,
-        transparent 100%
-      ),
-      radial-gradient(
-        75% 54% at 80% 48%,
-        rgba(var(--loop-glow-teal-rgb), 0.34) 0%,
-        rgba(var(--loop-glow-teal-rgb), 0.18) 38%,
-        rgba(var(--loop-glow-teal-rgb), 0.05) 68%,
-        transparent 100%
-      );
-  }
-
-  [data-theme="dark"] .site-ambient-glow.site-ambient-glow-projector {
-    background-image:
-      radial-gradient(
-        58% 42% at 50% 18%,
-        rgba(var(--loop-glow-sage-rgb), 0.16) 0%,
-        rgba(var(--loop-glow-sage-rgb), 0.07) 48%,
-        transparent 100%
-      ),
-      radial-gradient(
-        75% 54% at 20% 55%,
-        rgba(var(--loop-glow-sage-rgb), 0.45) 0%,
-        rgba(var(--loop-glow-sage-rgb), 0.24) 38%,
-        rgba(var(--loop-glow-sage-rgb), 0.07) 68%,
-        transparent 100%
-      ),
-      radial-gradient(
-        75% 54% at 80% 48%,
-        rgba(var(--loop-glow-teal-rgb), 0.38) 0%,
-        rgba(var(--loop-glow-teal-rgb), 0.2) 38%,
-        rgba(var(--loop-glow-teal-rgb), 0.06) 68%,
-        transparent 100%
-      );
   }
 
   .home-loop-hero-fade {

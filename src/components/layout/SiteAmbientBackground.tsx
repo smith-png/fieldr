@@ -2,23 +2,29 @@ import React from 'react'
 import { useLocation } from 'react-router-dom'
 
 /**
- * Route-level static sage-to-teal ambient background for public routes (including /projector).
- * Excluded on /admin* (admin stays unchanged) and / (home renders its own single hero gradient
- * in Loop layout or stays plain in Classic layout without doubling up).
+ * Route-level static ambient glow for inner public routes.
+ * Excluded on / (home renders its own hero glow), /admin*, /projector*, and /system-map.
  */
 export const SiteAmbientBackground: React.FC = () => {
   const { pathname } = useLocation()
+  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
 
-  if (pathname.startsWith('/admin') || pathname === '/') {
+  if (
+    normalizedPath === '/' ||
+    normalizedPath === '/admin' ||
+    normalizedPath.startsWith('/admin/') ||
+    normalizedPath === '/projector' ||
+    normalizedPath.startsWith('/projector/') ||
+    normalizedPath === '/system-map' ||
+    normalizedPath.startsWith('/system-map/')
+  ) {
     return null
   }
-
-  const isProjector = pathname === '/projector' || pathname.startsWith('/projector/')
 
   return (
     <div
       aria-hidden="true"
-      className={`site-ambient-glow${isProjector ? ' site-ambient-glow-projector' : ''} pointer-events-none select-none fixed inset-0 h-dvh w-full z-[-1]`}
+      className="site-ambient-glow pointer-events-none select-none fixed inset-0 h-dvh w-full z-[-1]"
     />
   )
 }
