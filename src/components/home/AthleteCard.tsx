@@ -455,14 +455,13 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
       <div
         aria-hidden="true"
         className={`${
-          isHeroCentered ? 'home-loop-deck-controls mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
+          isHeroCentered
+            ? 'home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center gap-4'
+            : `${DECK_CONTROLS_ROW_BASE_CLASS} min-h-[44px]`
         } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
       >
         {variant === 'hero' ? (
-          <>
-            <SkeletonBlock className="h-11 w-[168px] rounded-full" />
-            <SkeletonBlock className="w-11 h-11 rounded-full shrink-0" />
-          </>
+          <SkeletonBlock className="w-11 h-11 rounded-full shrink-0" />
         ) : (
           <SkeletonBlock className="md:hidden h-11 w-48 rounded-full" />
         )}

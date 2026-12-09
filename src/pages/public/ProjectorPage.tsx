@@ -1993,17 +1993,13 @@ export const ProjectorPage: React.FC = () => {
     <div
       data-theme={projectorTheme}
       data-projector
-      className="min-h-screen w-screen bg-bg text-text overflow-hidden flex flex-col justify-between relative select-none antialiased"
+      className="min-h-screen w-screen text-text overflow-hidden flex flex-col justify-between relative select-none antialiased"
     >
       <ProjectorConfetti
         triggerCount={confettiTriggerCount}
         fallSpeed={confettiFallSpeed}
         reducedMotion={shouldReduceMotion}
       />
-
-      {/* Subtle Ambient Auditorium Lighting */}
-      <div className="absolute top-1/4 left-1/4 w-[50vw] h-[50vw] rounded-full bg-accent-bright/10 blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-10 right-10 w-[40vw] h-[40vw] rounded-full bg-accent/10 blur-[120px] pointer-events-none" />
 
       {/* Auto-Hiding Top-Right Controls (Theme Toggle + Fullscreen) */}
       <div

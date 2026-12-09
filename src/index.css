@@ -1379,8 +1379,8 @@ button, input, select, textarea {
   --loop-glow-teal-rgb: 66, 138, 156;
 }
 
-/* Static hero radial-gradient glow (no animation, no mask-image, no blur, no will-change) */
-.home-loop-hero-glow {
+/* Shared static sage-to-teal ambient gradient (home hero + public pages; no animation, mask, blur, or will-change) */
+.site-ambient-glow {
   background-image:
     radial-gradient(
       58% 42% at 50% 18%,
@@ -1404,7 +1404,7 @@ button, input, select, textarea {
     );
 }
 
-[data-theme="dark"] .home-loop-hero-glow {
+[data-theme="dark"] .site-ambient-glow {
   background-image:
     radial-gradient(
       58% 42% at 50% 18%,
@@ -1651,7 +1651,7 @@ button, input, select, textarea {
     gap: 12px;
   }
 
-  .home-loop-hero-glow {
+  .site-ambient-glow {
     background-image:
       radial-gradient(
         58% 42% at 50% 18%,
@@ -1675,7 +1675,7 @@ button, input, select, textarea {
       );
   }
 
-  [data-theme="dark"] .home-loop-hero-glow {
+  [data-theme="dark"] .site-ambient-glow {
     background-image:
       radial-gradient(
         58% 42% at 50% 18%,

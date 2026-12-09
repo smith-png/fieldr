@@ -17,6 +17,7 @@ import {
 import { AppToaster } from './components/ui/Toast'
 import { RouteTitle } from './components/layout/RouteTitle'
 import { ScrollToTop } from './components/layout/ScrollToTop'
+import { SiteAmbientBackground } from './components/layout/SiteAmbientBackground'
 import { SkipLink } from './components/layout/SkipLink'
 
 import { DEFAULT_PRIVACY_TITLE } from './lib/privacyDefaults'
@@ -127,6 +128,7 @@ export default function App() {
     >
       <ThemeProvider>
         <BrowserRouter>
+          <SiteAmbientBackground />
           <RouteTitle />
           <ScrollToTop />
           <SkipLink />

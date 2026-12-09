@@ -50,8 +50,7 @@ const LoopDeckPlaceholder: React.FC = () => (
     <div className="home-loop-deck-stage relative flex items-center justify-center">
       <div className="home-loop-deck-card aspect-[5/7] rounded-[18px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
     </div>
-    <div className="home-loop-deck-controls mt-3.5 h-11 flex items-center justify-center gap-4">
-      <div className="h-11 w-[168px] rounded-full bg-surface-2/60" />
+    <div className="home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center justify-center gap-4">
       <div className="w-11 h-11 rounded-full bg-surface-2/60 shrink-0" />
     </div>
   </div>
@@ -340,10 +339,10 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             aria-label="Fieldr hero"
             className="home-loop-hero relative isolate flex flex-col items-center justify-center overflow-hidden"
           >
-            {/* Static sage + cool teal-blue radial gradient layer (no animation, no mask, no blur, no will-change) */}
+            {/* Static sage + cool teal-blue radial gradient layer (shared .site-ambient-glow) */}
             <div
               aria-hidden="true"
-              className="home-loop-hero-glow pointer-events-none select-none absolute inset-0 z-0"
+              className="site-ambient-glow pointer-events-none select-none absolute inset-0 z-0"
             />
 
             {/* Plain linear-gradient top soften and bottom fade into page background (no mask) */}

@@ -238,7 +238,7 @@ export const PublicPageSkeleton: React.FC<{ variant?: 'cards' | 'profile' | 'con
       : 'max-w-7xl'
 
   return (
-    <div aria-hidden="true" className="min-h-dvh bg-bg text-text flex flex-col overflow-x-clip">
+    <div aria-hidden="true" className="min-h-dvh text-text flex flex-col overflow-x-clip">
       <header className="w-full pt-[env(safe-area-inset-top,0px)]">
         <div className="w-full max-w-7xl mx-auto h-16 px-6 md:px-16 lg:px-24 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">

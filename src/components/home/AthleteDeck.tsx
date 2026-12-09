@@ -926,26 +926,19 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
           <div
             className={`${
-              isHeroCentered ? 'home-loop-deck-controls mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
+              isHeroCentered
+                ? 'home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center gap-4'
+                : `${DECK_CONTROLS_ROW_BASE_CLASS} min-h-[44px]`
             } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
           >
-            {deckPhase === 'closed' && (
+            {deckPhase === 'closed' && variant !== 'hero' && (
               <button
                 type="button"
                 onClick={handleDrawDeck}
-                className={`${variant === 'hero' ? '' : 'md:hidden '}min-h-[44px] px-5 rounded-full ${variant === 'hero' ? 'bg-transparent border border-border text-muted hover:text-text font-medium' : 'bg-accent text-on-accent font-semibold'} text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg`}
+                className="md:hidden min-h-[44px] px-5 rounded-full bg-accent text-on-accent font-semibold text-sm inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
               >
-                {variant === 'hero' ? (
-                  <>
-                    <span className="sr-only">Draw a card: </span>
-                    {deckCountLabel}
-                  </>
-                ) : (
-                  <>
-                    Draw a card
-                    <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
-                  </>
-                )}
+                Draw a card
+                <span aria-hidden="true" className="opacity-70 font-normal">· {deckCountLabel}</span>
               </button>
             )}
             {canBrowse && (
