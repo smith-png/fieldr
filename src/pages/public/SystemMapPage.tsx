@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -6,6 +6,8 @@ import {
   ArrowsInSimple,
   CaretDown,
   CaretRight,
+  CornersIn,
+  CornersOut,
   GitBranch,
   MagnifyingGlass,
   Minus,
@@ -48,8 +50,13 @@ import './SystemMapPage.css'
 type TraceMode = 'direct' | 'chain'
 
 const MIN_ZOOM = 0.5
-const MAX_ZOOM = 2.4
-const ZOOM_STEP = 0.2
+const MAX_ZOOM = 4
+const ZOOM_STEP = 0.25
+// Usable area of a landscape A4 page (96dpi, 10mm margins) for printing the diagram only
+const PRINT_W = 1040
+const PRINT_H = 700
+const STAGE_H = 'h-[72dvh] min-h-[480px] lg:h-[80dvh] lg:min-h-[680px] lg:max-h-[960px]'
+const ASIDE_H = 'lg:h-[80dvh] lg:min-h-[680px] lg:max-h-[960px]'
 const FIT_PADDING = 20
 const MAX_AUTO_EDGE_LABELS = 6
 
@@ -299,15 +306,15 @@ export const SystemMapPage: React.FC = () => {
   const [zoom, setZoom] = useState<number>(1)
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [isPanning, setIsPanning] = useState(false)
-  const panStartRef = useRef<{
-    pointerId: number
-    startX: number
-    startY: number
-    originX: number
-    originY: number
-    moved: boolean
-  } | null>(null)
-  const suppressBackgroundClickRef = useRef(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map())
+  const gestureRef = useRef<
+    | { kind: 'none' }
+    | { kind: 'pan'; startX: number; startY: number; originX: number; originY: number }
+    | { kind: 'pinch'; startDist: number; startZoom: number; canvasX: number; canvasY: number }
+  >({ kind: 'none' })
+  // True once a drag or pinch has started, so the click that follows is ignored
+  const movedRef = useRef(false)
 
   const [openIndexGroups, setOpenIndexGroups] = useState<Set<FilterGroupId>>(
     () => new Set<FilterGroupId>(['people', 'shared'])
@@ -391,6 +398,28 @@ export const SystemMapPage: React.FC = () => {
   const centeredOriginY = Math.round((stageSize.h - layout.height * effectiveScale) / 2)
   const renderX = centeredOriginX + pan.x
   const renderY = centeredOriginY + pan.y
+  const printScale = Math.min(PRINT_W / layout.width, PRINT_H / layout.height, 1)
+
+  const viewRef = useRef({
+    zoom,
+    pan,
+    fitScale,
+    stageW: stageSize.w,
+    stageH: stageSize.h,
+    layoutW: layout.width,
+    layoutH: layout.height
+  })
+  useLayoutEffect(() => {
+    viewRef.current = {
+      zoom,
+      pan,
+      fitScale,
+      stageW: stageSize.w,
+      stageH: stageSize.h,
+      layoutW: layout.width,
+      layoutH: layout.height
+    }
+  })
 
   const registerNodeRef = useCallback((id: string, el: HTMLButtonElement | null) => {
     nodeRefs.current[id] = el
@@ -664,12 +693,30 @@ export const SystemMapPage: React.FC = () => {
           setIsSearchOpen(false)
         } else if (selectedId) {
           setSelectedNodeId(null)
+        } else if (isFullscreen) {
+          setIsFullscreen(false)
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isSearchOpen, selectedId, setSelectedNodeId])
+  }, [isSearchOpen, isFullscreen, selectedId, setSelectedNodeId])
+
+  // Lock page scroll behind the full-screen diagram
+  useEffect(() => {
+    if (!isFullscreen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [isFullscreen])
+
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((v) => !v)
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }, [])
 
   const applyZoom = useCallback(
     (nextZoomRaw: number, focalClient?: { x: number; y: number }) => {
@@ -729,60 +776,144 @@ export const SystemMapPage: React.FC = () => {
     }
   }, [applyZoom, zoom])
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
-    const target = e.target as HTMLElement
-    if (target.closest('button')) return
-
-    panStartRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: pan.x,
-      originY: pan.y,
-      moved: false
+  const clampPanFor = (x: number, y: number, scale: number) => {
+    const v = viewRef.current
+    const maxX = Math.max(80, (v.layoutW * scale - v.stageW) / 2 + FIT_PADDING)
+    const maxY = Math.max(80, (v.layoutH * scale - v.stageH) / 2 + FIT_PADDING)
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y))
     }
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setIsPanning(true)
+  }
+
+  const beginPinch = () => {
+    const el = stageRef.current
+    const pts = [...pointersRef.current.values()]
+    if (!el || pts.length < 2) return
+    const rect = el.getBoundingClientRect()
+    const v = viewRef.current
+    const mx = (pts[0].x + pts[1].x) / 2 - rect.left
+    const my = (pts[0].y + pts[1].y) / 2 - rect.top
+    const scale = v.fitScale * v.zoom
+    const originX = (v.stageW - v.layoutW * scale) / 2
+    const originY = (v.stageH - v.layoutH * scale) / 2
+    gestureRef.current = {
+      kind: 'pinch',
+      startDist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)),
+      startZoom: v.zoom,
+      canvasX: (mx - (originX + v.pan.x)) / scale,
+      canvasY: (my - (originY + v.pan.y)) / scale
+    }
+    movedRef.current = true
+  }
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const el = e.currentTarget
+    if (pointersRef.current.size === 0) movedRef.current = false
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+    if (pointersRef.current.size === 1) {
+      gestureRef.current = {
+        kind: 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: viewRef.current.pan.x,
+        originY: viewRef.current.pan.y
+      }
+    } else if (pointersRef.current.size === 2) {
+      for (const id of pointersRef.current.keys()) {
+        try {
+          el.setPointerCapture(id)
+        } catch {
+          // pointer may already be gone
+        }
+      }
+      beginPinch()
+      setIsPanning(true)
+    }
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = panStartRef.current
-    if (!start || start.pointerId !== e.pointerId) return
-    const dx = e.clientX - start.startX
-    const dy = e.clientY - start.startY
-    if (!start.moved && Math.hypot(dx, dy) > 4) {
-      start.moved = true
+    const pt = pointersRef.current.get(e.pointerId)
+    if (!pt) return
+    pt.x = e.clientX
+    pt.y = e.clientY
+    const g = gestureRef.current
+    const v = viewRef.current
+
+    if (g.kind === 'pinch' && pointersRef.current.size >= 2) {
+      const el = stageRef.current
+      if (!el) return
+      const pts = [...pointersRef.current.values()]
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, g.startZoom * (dist / g.startDist)))
+      const rect = el.getBoundingClientRect()
+      const mx = (pts[0].x + pts[1].x) / 2 - rect.left
+      const my = (pts[0].y + pts[1].y) / 2 - rect.top
+      const newScale = v.fitScale * nextZoom
+      const newOriginX = (v.stageW - v.layoutW * newScale) / 2
+      const newOriginY = (v.stageH - v.layoutH * newScale) / 2
+      setZoom(nextZoom)
+      setPan(
+        clampPanFor(mx - g.canvasX * newScale - newOriginX, my - g.canvasY * newScale - newOriginY, newScale)
+      )
+      return
     }
-    if (!start.moved) return
 
-    const maxX = Math.max(80, (layout.width * effectiveScale - stageSize.w) / 2 + FIT_PADDING)
-    const maxY = Math.max(80, (layout.height * effectiveScale - stageSize.h) / 2 + FIT_PADDING)
-
-    setPan({
-      x: Math.max(-maxX, Math.min(maxX, start.originX + dx)),
-      y: Math.max(-maxY, Math.min(maxY, start.originY + dy))
-    })
+    if (g.kind === 'pan') {
+      const dx = e.clientX - g.startX
+      const dy = e.clientY - g.startY
+      if (!movedRef.current && Math.hypot(dx, dy) > (e.pointerType === 'mouse' ? 4 : 8)) {
+        movedRef.current = true
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId)
+        } catch {
+          // ignore
+        }
+        setIsPanning(true)
+      }
+      if (!movedRef.current) return
+      setPan(clampPanFor(g.originX + dx, g.originY + dy, v.fitScale * v.zoom))
+    }
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = panStartRef.current
-    if (!start || start.pointerId !== e.pointerId) return
-    if (start.moved) {
-      suppressBackgroundClickRef.current = true
-    }
-    panStartRef.current = null
-    setIsPanning(false)
+    if (!pointersRef.current.has(e.pointerId)) return
+    pointersRef.current.delete(e.pointerId)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    const remaining = [...pointersRef.current.values()]
+    if (remaining.length === 1) {
+      // Pinch finished with one finger still down: continue as a pan
+      gestureRef.current = {
+        kind: 'pan',
+        startX: remaining[0].x,
+        startY: remaining[0].y,
+        originX: viewRef.current.pan.x,
+        originY: viewRef.current.pan.y
+      }
+    } else if (remaining.length === 0) {
+      gestureRef.current = { kind: 'none' }
+      setIsPanning(false)
+      if (movedRef.current) {
+        // Keep ignoring the click that follows the drag, then reset for keyboard use
+        window.setTimeout(() => {
+          if (pointersRef.current.size === 0) movedRef.current = false
+        }, 80)
+      }
+    }
+  }
+
+  const handleStageClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (movedRef.current) {
+      e.stopPropagation()
+      e.preventDefault()
     }
   }
 
   const handleStageBackgroundClick = () => {
-    if (suppressBackgroundClickRef.current) {
-      suppressBackgroundClickRef.current = false
-      return
-    }
     if (selectedId) {
       setSelectedNodeId(null)
     }
@@ -832,6 +963,68 @@ export const SystemMapPage: React.FC = () => {
 
   const showSummaryConnectors = !hasSelected && !hasPreview
 
+  const zoomControls = (
+    <div
+      role="group"
+      aria-label="Zoom and print controls"
+      className="inline-flex items-center gap-1 p-1 rounded-full bg-surface-2 border border-border sm:ml-auto"
+    >
+      <button
+        type="button"
+        onClick={() => applyZoom(zoom - ZOOM_STEP)}
+        disabled={zoom <= MIN_ZOOM}
+        aria-label="Zoom out"
+        title="Zoom out"
+        className="w-11 h-11 pointer-fine:w-8 pointer-fine:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        <Minus size={14} weight="regular" />
+      </button>
+      <span className="font-mono text-[11px] tabular-nums text-muted px-1 min-w-[40px] text-center select-none">
+        {Math.round(zoom * 100)}%
+      </span>
+      <button
+        type="button"
+        onClick={() => applyZoom(zoom + ZOOM_STEP)}
+        disabled={zoom >= MAX_ZOOM}
+        aria-label="Zoom in"
+        title="Zoom in"
+        className="w-11 h-11 pointer-fine:w-8 pointer-fine:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        <Plus size={14} weight="regular" />
+      </button>
+      <button
+        type="button"
+        onClick={handleResetView}
+        aria-label="Fit diagram to view"
+        title="Fit diagram to view"
+        className="min-h-[44px] pointer-fine:min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1 text-xs font-medium text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        <ArrowsInSimple size={14} weight="regular" />
+        <span>Fit</span>
+      </button>
+      <button
+        type="button"
+        onClick={toggleFullscreen}
+        aria-label={isFullscreen ? 'Exit full screen' : 'Full screen diagram'}
+        title={isFullscreen ? 'Exit full screen' : 'Full screen diagram'}
+        className="w-11 h-11 pointer-fine:w-8 pointer-fine:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        {isFullscreen ? <CornersIn size={14} weight="regular" /> : <CornersOut size={14} weight="regular" />}
+      </button>
+      <span className="w-px h-4 bg-border mx-0.5" aria-hidden="true" />
+      <button
+        type="button"
+        onClick={() => window.print()}
+        aria-label="Print diagram only"
+        title="Print diagram only"
+        className="w-11 h-11 pointer-fine:w-8 pointer-fine:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        <Printer size={14} weight="regular" />
+      </button>
+    </div>
+  )
+
+
   return (
     <div className={`${PUBLIC_PAGE_SHELL} system-map-page`}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
@@ -851,7 +1044,7 @@ export const SystemMapPage: React.FC = () => {
           </Link>
         </div>
 
-        <header className={PUBLIC_PAGE_HEADER}>
+        <header className={`${PUBLIC_PAGE_HEADER} sm-no-print`}>
           <div className="min-w-0">
             <span className={PUBLIC_KICKER}>Architecture</span>
             <h1 className="font-syne font-semibold text-3xl sm:text-4xl tracking-tight text-text break-words">
@@ -902,7 +1095,7 @@ export const SystemMapPage: React.FC = () => {
                 }}
                 placeholder="Find module or file..."
                 aria-label="Search system map modules"
-                className="w-full min-h-[40px] sm:min-h-[36px] bg-bg border border-border rounded-full pl-9 pr-9 py-1.5 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 transition-colors"
+                className="w-full min-h-[44px] pointer-fine:min-h-[36px] bg-bg border border-border rounded-full pl-9 pr-9 py-1.5 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 transition-colors"
               />
               {searchQuery && (
                 <button
@@ -912,7 +1105,7 @@ export const SystemMapPage: React.FC = () => {
                     setIsSearchOpen(false)
                   }}
                   aria-label="Clear search"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 pointer-fine:w-8 pointer-fine:h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
                 >
                   <X size={14} weight="regular" />
                 </button>
@@ -972,7 +1165,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={isAllCollapsed}
                 onClick={setOverviewMode}
-                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[44px] pointer-fine:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   isAllCollapsed
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -984,7 +1177,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={isAllExpanded}
                 onClick={setDetailMode}
-                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[44px] pointer-fine:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   isAllExpanded
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -1004,7 +1197,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={traceMode === 'direct'}
                 onClick={() => setTraceMode('direct')}
-                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[44px] pointer-fine:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   traceMode === 'direct'
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -1016,7 +1209,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={traceMode === 'chain'}
                 onClick={() => setTraceMode('chain')}
-                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[44px] pointer-fine:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   traceMode === 'chain'
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -1026,56 +1219,7 @@ export const SystemMapPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Zoom, Fit, and Print controls (outside pannable area, never covering nodes) */}
-            <div
-              role="group"
-              aria-label="Zoom and print controls"
-              className="inline-flex items-center gap-1 p-1 rounded-full bg-surface-2 border border-border sm:ml-auto"
-            >
-              <button
-                type="button"
-                onClick={() => applyZoom(zoom - ZOOM_STEP)}
-                disabled={zoom <= MIN_ZOOM}
-                aria-label="Zoom out"
-                title="Zoom out"
-                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-              >
-                <Minus size={14} weight="regular" />
-              </button>
-              <span className="font-mono text-[11px] tabular-nums text-muted px-1 min-w-[40px] text-center select-none">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => applyZoom(zoom + ZOOM_STEP)}
-                disabled={zoom >= MAX_ZOOM}
-                aria-label="Zoom in"
-                title="Zoom in"
-                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-              >
-                <Plus size={14} weight="regular" />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetView}
-                aria-label="Fit diagram to view"
-                title="Fit diagram to view"
-                className="min-h-[36px] sm:min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1 text-xs font-medium text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-              >
-                <ArrowsInSimple size={14} weight="regular" />
-                <span>Fit</span>
-              </button>
-              <span className="w-px h-4 bg-border mx-0.5" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => window.print()}
-                aria-label="Print system map"
-                title="Print system map"
-                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-              >
-                <Printer size={14} weight="regular" />
-              </button>
-            </div>
+            {zoomControls}
           </div>
 
           {/* Row 2: Group filters and compact legend */}
@@ -1093,7 +1237,7 @@ export const SystemMapPage: React.FC = () => {
                     type="button"
                     aria-pressed={isVisible}
                     onClick={() => toggleGroupFilter(group.id)}
-                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                    className={`min-h-[44px] pointer-fine:min-h-[30px] px-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                       isVisible
                         ? 'bg-bg border-border text-text hover:border-accent-bright/60'
                         : 'bg-transparent border-border/60 text-muted/65 line-through hover:text-text'
@@ -1112,7 +1256,7 @@ export const SystemMapPage: React.FC = () => {
                     setZoom(1)
                     setPan({ x: 0, y: 0 })
                   }}
-                  className="min-h-[36px] sm:min-h-[30px] px-2.5 text-xs font-medium text-accent-bright hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-full"
+                  className="min-h-[44px] pointer-fine:min-h-[30px] px-2.5 text-xs font-medium text-accent-bright hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-full"
                 >
                   Show all
                 </button>
@@ -1143,14 +1287,34 @@ export const SystemMapPage: React.FC = () => {
         {/* Workspace: fixed-height diagram + fixed side panel on >= 1024px (lg:) so selection never shifts layout */}
         <section ref={diagramSectionRef} className="scroll-mt-24">
           <div className="flex flex-col lg:flex-row gap-4 items-stretch">
-            <div className="flex-1 min-w-0">
+            <div
+              className={`flex-1 min-w-0 sm-stage-wrap ${
+                isFullscreen
+                  ? 'fixed inset-0 z-40 flex flex-col gap-2 p-2 bg-bg pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))]'
+                  : ''
+              }`}
+            >
+              {isFullscreen && (
+                <div className="sm-no-print flex items-center justify-between gap-2 shrink-0">
+                  <span className="font-syne font-semibold text-base text-text px-2">System Map</span>
+                  {zoomControls}
+                </div>
+              )}
               <div
                 ref={stageRef}
                 role="region"
                 aria-label="Fieldr system architecture diagram"
-                className={`sm-stage-viewport h-[460px] sm:h-[540px] lg:h-[640px] xl:h-[700px] ${
+                className={`sm-stage-viewport ${isFullscreen ? 'flex-1 min-h-0' : STAGE_H} ${
                   isPanning ? 'is-panning' : ''
                 }`}
+                style={
+                  {
+                    '--sm-print-scale': printScale,
+                    '--sm-layout-w': `${layout.width}px`,
+                    '--sm-layout-h': `${layout.height}px`
+                  } as React.CSSProperties
+                }
+                onClickCapture={handleStageClickCapture}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -1435,8 +1599,17 @@ export const SystemMapPage: React.FC = () => {
               </div>
 
               <p className="sm-no-print mt-2 text-xs text-muted flex flex-wrap items-center justify-between gap-2">
-                <span>Drag background to pan. Hold Ctrl or Cmd and scroll to zoom.</span>
-                <span>Hover a highlighted connector to read its label. Arrow keys navigate modules.</span>
+                <span>
+                  <span className="pointer-coarse:hidden">
+                    Drag to pan. Hold Ctrl or Cmd and scroll to zoom.
+                  </span>
+                  <span className="hidden pointer-coarse:inline">
+                    Drag to pan, pinch to zoom, tap a module to trace it.
+                  </span>
+                </span>
+                <span className="pointer-coarse:hidden">
+                  Hover a highlighted connector to read its label. Arrow keys navigate modules.
+                </span>
               </p>
             </div>
 
@@ -1444,7 +1617,7 @@ export const SystemMapPage: React.FC = () => {
             <aside
               aria-label="Selected module details"
               aria-live="polite"
-              className="hidden lg:block sm-no-print w-[340px] xl:w-[368px] shrink-0 lg:h-[640px] xl:h-[700px] overflow-y-auto thin-scrollbar rounded-2xl border border-border bg-surface p-5"
+              className={`hidden lg:block sm-no-print w-[340px] xl:w-[368px] shrink-0 ${ASIDE_H} overflow-y-auto thin-scrollbar rounded-2xl border border-border bg-surface p-5`}
             >
               <InspectorContent
                 selectedNode={selectedNode}
@@ -1460,7 +1633,7 @@ export const SystemMapPage: React.FC = () => {
         </section>
 
         {/* Connection Index */}
-        <section aria-label="Every connection index" className="mt-12">
+        <section aria-label="Every connection index" className="mt-12 sm-no-print">
           <div className="pub-rule flex flex-wrap items-baseline justify-between gap-3 pb-3.5 mb-5">
             <div>
               <span className={PUBLIC_KICKER}>Reference</span>
@@ -1539,7 +1712,7 @@ export const SystemMapPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => focusAndRevealNode(edge.f, true)}
-                              className="min-h-[36px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                              className="min-h-[44px] pointer-fine:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
                             >
                               {edge.a.label}
                             </button>
@@ -1551,7 +1724,7 @@ export const SystemMapPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => focusAndRevealNode(edge.t, true)}
-                              className="min-h-[36px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                              className="min-h-[44px] pointer-fine:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
                             >
                               {edge.b.label}
                             </button>
@@ -1570,7 +1743,7 @@ export const SystemMapPage: React.FC = () => {
       {/* Small-screen (< 1024px) bottom-sheet Inspector: never moves or resizes diagram */}
       {selectedNode && (
         <div
-          className="lg:hidden sm-no-print fixed inset-0 z-50 flex items-end bg-scrim/60"
+          className={`${isFullscreen ? '' : 'lg:hidden '}sm-no-print fixed inset-0 z-50 flex items-end bg-scrim/60`}
           role="dialog"
           aria-modal="true"
           aria-label={`Details for ${selectedNode.label}`}
