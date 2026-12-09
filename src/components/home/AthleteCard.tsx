@@ -220,7 +220,7 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                       decoding="async"
                       referrerPolicy="no-referrer"
                       onError={handlePhotoError}
-                      className="relative z-[1] w-full h-full object-cover object-top"
+                      className="athlete-card-photo relative z-[1] w-full h-full object-cover object-top"
                     />
                   ) : (
                     <div
@@ -244,20 +244,20 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                   />
 
                   {/* Top corner playing-card indices: sport (left) & role (right) in dot font */}
-                  <div className="pointer-events-none absolute inset-x-3 top-2.5 z-[4] flex items-start justify-between gap-2">
+                  <div className="athlete-card-top-meta pointer-events-none absolute inset-x-3 top-2.5 z-[4] flex items-start justify-between gap-2">
                     <span className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-accent-bright leading-tight shrink-0">
                       {player.sport}
                     </span>
                     <span
                       title={roleText}
-                      className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.1em] text-muted leading-tight text-right truncate"
+                      className="font-dot text-[10px] sm:text-[11px] uppercase tracking-[0.1em] text-muted leading-tight text-right min-w-0 truncate"
                     >
                       {roleText}
                     </span>
                   </div>
 
                   {/* Bottom card identity: mono code + Syne bold name */}
-                  <div className="pointer-events-none absolute inset-x-3 bottom-3 z-[4] flex flex-col gap-1">
+                  <div className="athlete-card-bottom-meta pointer-events-none absolute inset-x-3 bottom-3 z-[4] flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-accent-bright uppercase tabular-nums">
                         #{formattedCode}
@@ -268,7 +268,7 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                         </span>
                       )}
                     </div>
-                    <span className="font-syne font-bold text-lg sm:text-xl text-text leading-tight tracking-tight line-clamp-2">
+                    <span className="athlete-card-name font-syne font-bold text-lg sm:text-xl text-text leading-tight tracking-tight line-clamp-2">
                       {player.name}
                     </span>
                   </div>
@@ -402,7 +402,7 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
       <div
         className={
           isHeroCentered
-            ? 'relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center touch-pan-y'
+            ? 'home-loop-deck-stage relative flex items-center justify-center touch-pan-y'
             : variant === 'hero'
               ? HERO_DECK_STAGE_CLASS
               : SECTION_DECK_STAGE_CLASS
@@ -411,7 +411,7 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
         <div className="flex items-center justify-center">
           <div
             className={`relative ${
-              isHeroCentered ? 'w-[min(64vw,245px)] aspect-[5/7]' : DECK_CARD_SIZE_CLASS
+              isHeroCentered ? 'home-loop-deck-card aspect-[5/7]' : DECK_CARD_SIZE_CLASS
             }`}
           >
             {CLOSED_STACK_ALL_EDGES.slice()
@@ -455,7 +455,7 @@ export const AthleteDeckSkeleton: React.FC<AthleteDeckSkeletonProps> = ({
       <div
         aria-hidden="true"
         className={`${
-          isHeroCentered ? 'mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
+          isHeroCentered ? 'home-loop-deck-controls mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
         } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
       >
         {variant === 'hero' ? (

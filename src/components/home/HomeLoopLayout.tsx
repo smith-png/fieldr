@@ -56,17 +56,17 @@ const TEAL_BLOB_OFFSETS: ReadonlyArray<{ x: number; y: number }> = [
 const LOOP_BALL_CLASS = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0'
 
 const LOOP_FOOTER_PILL_CLASS =
-  'inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full bg-surface/75 dark:bg-white/[0.05] backdrop-blur-md backdrop-saturate-150 border border-border/90 text-[13px] font-medium text-text whitespace-nowrap touch-manipulation select-none transition-[background-color,border-color,color,transform,box-shadow] duration-150 motion-reduce:transition-none hover:bg-surface dark:hover:bg-white/[0.10] hover:border-accent-bright/60 hover:text-accent-bright dark:hover:text-white hover:shadow-sm active:scale-[0.97] active:bg-surface-2 dark:active:bg-white/[0.14] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
+  'inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full bg-surface/85 dark:bg-[#171817]/75 backdrop-blur-md backdrop-saturate-150 border border-border/90 text-[13px] font-medium text-text whitespace-nowrap touch-manipulation select-none transition-[background-color,border-color,color,transform,box-shadow] duration-150 motion-reduce:transition-none hover:bg-surface dark:hover:bg-[#1F221F] hover:border-accent-bright/60 hover:text-accent-bright dark:hover:text-white hover:shadow-sm active:scale-[0.97] active:bg-surface-2 dark:active:bg-[#252925] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
 
 const LOOP_FOOTER_PILL_ACTIVE_CLASS =
-  'border-accent-bright text-accent-bright dark:text-white bg-surface dark:bg-white/[0.12]'
+  'border-accent-bright text-accent-bright dark:text-white bg-surface dark:bg-[#222622]'
 
 const LoopDeckPlaceholder: React.FC = () => (
   <div aria-hidden="true" className="w-full mx-auto">
-    <div className="relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center">
-      <div className="w-[min(64vw,245px)] aspect-[5/7] rounded-[18px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
+    <div className="home-loop-deck-stage relative flex items-center justify-center">
+      <div className="home-loop-deck-card aspect-[5/7] rounded-[18px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
     </div>
-    <div className="mt-3.5 h-11 flex items-center justify-center gap-4">
+    <div className="home-loop-deck-controls mt-3.5 h-11 flex items-center justify-center gap-4">
       <div className="h-11 w-[168px] rounded-full bg-surface-2/60" />
       <div className="w-11 h-11 rounded-full bg-surface-2/60 shrink-0" />
     </div>
@@ -80,8 +80,12 @@ const HomeLoopFooter: React.FC = () => {
   const isCreditsActive = normalizedPath === '/credits'
 
   return (
-    <footer className="border-t border-border pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
-      <div className="max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
+    <footer className="home-loop-footer relative overflow-hidden isolate border-t border-border pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
+      <div
+        aria-hidden="true"
+        className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0"
+      />
+      <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
         <div className="flex flex-col items-center gap-2">
           <div className="flex items-center justify-center gap-3">
             <FooterMark size={36} />
@@ -89,7 +93,7 @@ const HomeLoopFooter: React.FC = () => {
               Fieldr
             </span>
           </div>
-          <p className="text-xs text-muted">
+          <p className="text-xs text-[#3E453D] dark:text-[#B4BAB1]">
             Real-time athletic player auctions and squad management.
           </p>
         </div>
@@ -156,14 +160,14 @@ const HomeLoopFooter: React.FC = () => {
           </ul>
         </nav>
 
-        <p className="font-dot text-[11px] uppercase tracking-[0.14em] text-accent-bright">
+        <p className="font-dot text-[11px] uppercase tracking-[0.14em] text-[#1F5B3C] dark:text-[#4AD1A3]">
           <Link
             to="/privacy"
             title="Privacy policy"
             onMouseEnter={() => prefetchRoute('/privacy')}
             onFocus={() => prefetchRoute('/privacy')}
             onTouchStart={() => prefetchRoute('/privacy')}
-            className="inline-block py-1.5 -my-1.5 underline-offset-4 decoration-accent-bright/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
+            className="inline-block py-1.5 -my-1.5 underline-offset-4 decoration-current/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
           >
             &copy; Smit Bhute 2026
             <span className="sr-only"> (Privacy policy)</span>
@@ -289,12 +293,12 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           <section
             ref={heroRef}
             aria-label="Fieldr hero"
-            className="relative flex flex-col items-center justify-center overflow-x-clip"
+            className="home-loop-hero relative flex flex-col items-center justify-center overflow-x-clip"
           >
             {/* Soft radial-gradient(closest-side) glow blobs behind the deck (no blur filter, no clipped box) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-x-clip z-0"
             >
               <div
                 className="home-loop-blob-wrap absolute"
@@ -334,14 +338,14 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             />
 
             {/* Foreground centered hero stack */}
-            <div className="relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto pt-5 sm:pt-7 pb-6 sm:pb-8">
+            <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto pt-5 sm:pt-7 pb-6 sm:pb-8">
               <h1 className="sr-only">Fieldr Auctions</h1>
 
               <p className="home-loop-tagline px-4 whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] leading-snug text-center">
                 Draft. Bid. Win.
               </p>
 
-              <div className="mt-4 px-4 flex items-center justify-center gap-4 select-none">
+              <div className="home-loop-balls mt-4 px-4 flex items-center justify-center gap-4 select-none">
                 {renderBallSvg('cricket', LOOP_BALL_CLASS)}
                 {renderBallSvg('futsal', LOOP_BALL_CLASS)}
                 {renderBallSvg('volleyball', LOOP_BALL_CLASS)}
@@ -361,7 +365,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 </div>
               </ErrorBoundary>
 
-              <div className="mt-4 sm:mt-5 px-4 grid grid-cols-2 gap-3 w-full max-w-[328px] sm:max-w-[340px]">
+              <div className="home-loop-actions mt-4 sm:mt-5 px-4 grid grid-cols-2 gap-3 w-full max-w-[328px] sm:max-w-[340px]">
                 <button
                   type="button"
                   onClick={onScrollToRosters}

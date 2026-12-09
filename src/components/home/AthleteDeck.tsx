@@ -68,6 +68,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   )
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800
+  )
   const [hasFinePointer, setHasFinePointer] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
@@ -78,6 +81,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const closedRowRef = useRef<HTMLDivElement>(null)
   const cardButtonRefs = useRef<Array<HTMLButtonElement | null>>([])
   const wasDraggedRef = useRef<boolean>(false)
+  const reducedTouchStartRef = useRef<{ x: number; y: number } | null>(null)
   const dismissTimerRef = useRef<number | null>(null)
   const dealTimerRef = useRef<number | null>(null)
   const dragResetTimerRef = useRef<number | null>(null)
@@ -91,21 +95,70 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const mobileDragRotate = useTransform(mobileDragX, [-200, 0, 200], [-12, 0, 12])
   // Classic hero uses the compact swipe-stack; Loop centered hero reuses the full fan-out across viewports
   const isPhone = isHeroCentered ? false : variant === 'hero' || viewportWidth < 640
-  const isCompactLoopFan = isHeroCentered && viewportWidth < 640
+  const isCompactLoopFan = isHeroCentered && viewportWidth <= 640
   const fanSpacing = useMemo(() => {
-    if (isCompactLoopFan) {
-      const cardW = Math.min(viewportWidth * 0.64, 245)
-      const cardH = cardW * 1.4
-      const outerRad = (8 * Math.PI) / 180
-      const outerHalfW = (cardW * 0.86 * Math.cos(outerRad) + cardH * 0.86 * Math.sin(outerRad)) / 2
-      return Math.max(18, Math.floor((viewportWidth / 2 - 12 - outerHalfW) / 2))
-    }
     return viewportWidth >= 1024 ? 134 : viewportWidth >= 768 ? 98 : 78
-  }, [isCompactLoopFan, viewportWidth])
+  }, [viewportWidth])
+
+  // Phone-only Loop fan pose (<= 640px): front + 2 cards per side with >= 16px free on both edges
+  const getLoopPhoneFanPose = useCallback(
+    (rel: number) => {
+      const absRel = Math.abs(rel)
+      const sign = Math.sign(rel)
+      const heightCapW = viewportHeight > 0 ? Math.max(170, (viewportHeight - 332) / 1.4) : 200
+      const cardW = Math.min(viewportWidth * 0.52, 200, heightCapW)
+      const cardH = cardW * 1.4
+      const maxReach = Math.max(0, viewportWidth / 2 - 16)
+      const rad1 = (5 * Math.PI) / 180
+      const rad2 = (9 * Math.PI) / 180
+      const halfW1 = (0.95 * (cardW * Math.cos(rad1) + cardH * Math.sin(rad1))) / 2
+      const halfW2 = (0.9 * (cardW * Math.cos(rad2) + cardH * Math.sin(rad2))) / 2
+      const offsetScale = Math.max(
+        0,
+        Math.min(1, (maxReach - halfW1) / 26, (maxReach - halfW2) / 48)
+      )
+
+      if (absRel > 2) {
+        return {
+          x: Math.round(sign * 48 * offsetScale * 10) / 10,
+          y: 10,
+          rotate: sign * 9,
+          scale: 0.85,
+          opacity: 0,
+          zIndex: 1
+        }
+      }
+      if (absRel === 0) {
+        return { x: 0, y: -4, rotate: 0, scale: 1, opacity: 1, zIndex: 30 }
+      }
+      if (absRel === 1) {
+        return {
+          x: Math.round(sign * 26 * offsetScale * 10) / 10,
+          y: 2,
+          rotate: sign * 5,
+          scale: 0.95,
+          opacity: 0.9,
+          zIndex: 22
+        }
+      }
+      return {
+        x: Math.round(sign * 48 * offsetScale * 10) / 10,
+        y: 10,
+        rotate: sign * 9,
+        scale: 0.9,
+        opacity: 0.78,
+        zIndex: 14
+      }
+    },
+    [viewportWidth, viewportHeight]
+  )
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const onResize = () => setViewportWidth(window.innerWidth)
+    const onResize = () => {
+      setViewportWidth(window.innerWidth)
+      setViewportHeight(window.innerHeight)
+    }
     window.addEventListener('resize', onResize, { passive: true })
 
     const mq =
@@ -403,10 +456,40 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           wasDraggedRef.current = false
         }, 120)
       }
-      if (info.offset.x < -48 || info.velocity.x < -320) handleStep(1)
-      else if (info.offset.x > 48 || info.velocity.x > 320) handleStep(-1)
+      const distThreshold = isCompactLoopFan ? 34 : 48
+      const velThreshold = isCompactLoopFan ? 240 : 320
+      if (info.offset.x < -distThreshold || info.velocity.x < -velThreshold) handleStep(1)
+      else if (info.offset.x > distThreshold || info.velocity.x > velThreshold) handleStep(-1)
     },
-    [deckPhase, players.length, handleStep]
+    [deckPhase, players.length, handleStep, isCompactLoopFan]
+  )
+
+  const handleReducedTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0]
+    if (!touch) return
+    reducedTouchStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }, [])
+
+  const handleReducedTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const start = reducedTouchStartRef.current
+      reducedTouchStartRef.current = null
+      const touch = e.changedTouches[0]
+      if (!start || !touch || deckPhase !== 'open' || players.length <= 1 || openCode !== null) return
+      const dx = touch.clientX - start.x
+      const dy = touch.clientY - start.y
+      if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        wasDraggedRef.current = true
+        if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current)
+        dragResetTimerRef.current = window.setTimeout(() => {
+          dragResetTimerRef.current = null
+          wasDraggedRef.current = false
+        }, 120)
+        if (dx < 0) handleStep(1)
+        else handleStep(-1)
+      }
+    },
+    [deckPhase, players.length, openCode, handleStep]
   )
 
   const handleMobileDragEnd = useCallback(
@@ -503,7 +586,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               ref={closedRowRef}
               className={
                 isHeroCentered
-                  ? 'relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center touch-pan-y'
+                  ? 'home-loop-deck-stage relative flex items-center justify-center touch-pan-y'
                   : variant === 'hero'
                     ? HERO_DECK_STAGE_CLASS
                     : SECTION_DECK_STAGE_CLASS
@@ -520,7 +603,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   onClick={handleDeckClick}
                   aria-label="Tap to draw featured athletes"
                   className={`group relative block ${
-                    isHeroCentered ? 'w-[min(64vw,245px)] aspect-[5/7]' : DECK_CARD_SIZE_CLASS
+                    isHeroCentered ? 'home-loop-deck-card aspect-[5/7]' : DECK_CARD_SIZE_CLASS
                   } rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg`}
                 >
                   {/* Always 3 decorative stacked edges behind the top card (independent of player count) */}
@@ -585,23 +668,27 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           ) : reducedMotion && isHeroCentered ? (
             <div
               key={`reduced-fan-${dealNonce}`}
-              className="relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center overflow-visible"
+              onTouchStart={handleReducedTouchStart}
+              onTouchEnd={handleReducedTouchEnd}
+              className="home-loop-deck-stage relative flex items-center justify-center overflow-visible touch-pan-y"
             >
               {players.map((player, idx) => {
                 const code = getNormalizedCode(player)
                 const rel = getRelativeFanOffset(idx, safeActiveIndex, players.length)
                 const isCenter = rel === 0
-                const basePose = getFanPose(rel, fanSpacing)
-                const pose = isCompactLoopFan ? { ...basePose, rotate: rel * 4 } : basePose
+                const isHiddenOuter = isCompactLoopFan && Math.abs(rel) > 2
+                const pose = isCompactLoopFan ? getLoopPhoneFanPose(rel) : getFanPose(rel, fanSpacing)
                 return (
                   <div
                     key={`${dealNonce}-${player.id}`}
+                    aria-hidden={isHiddenOuter || undefined}
                     style={{
                       transform: `translate3d(${pose.x}px, ${pose.y}px, 0) rotate(${pose.rotate}deg) scale(${pose.scale})`,
                       opacity: pose.opacity,
-                      zIndex: pose.zIndex
+                      zIndex: pose.zIndex,
+                      pointerEvents: isHiddenOuter ? 'none' : 'auto'
                     }}
-                    className="absolute w-[min(64vw,245px)] transition-opacity duration-200"
+                    className="home-loop-deck-card absolute transition-opacity duration-200"
                   >
                     <AthleteCard
                       player={player}
@@ -755,7 +842,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               onDragEnd={handleDesktopDragEnd}
               className={`relative ${
                 isHeroCentered
-                  ? 'h-[calc(min(64vw,245px)*1.4+64px)]'
+                  ? 'home-loop-deck-stage'
                   : 'h-[364px] md:h-[388px] lg:h-[408px]'
               } flex items-center justify-center overflow-visible touch-pan-y`}
             >
@@ -763,7 +850,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute ${
-                    isHeroCentered ? 'w-[min(64vw,245px)]' : 'w-[214px] md:w-[228px] lg:w-[240px]'
+                    isHeroCentered ? 'home-loop-deck-card' : 'w-[214px] md:w-[228px] lg:w-[240px]'
                   } aspect-[5/7]`}
                   style={{ zIndex: 0, transform: `translateX(${dealOffsetX}px)` }}
                 >
@@ -784,14 +871,15 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 const code = getNormalizedCode(player)
                 const rel = getRelativeFanOffset(idx, safeActiveIndex, players.length)
                 const isCenter = rel === 0
-                const basePose = getFanPose(rel, fanSpacing)
-                const pose = isCompactLoopFan ? { ...basePose, rotate: rel * 4 } : basePose
+                const isHiddenOuter = isCompactLoopFan && Math.abs(rel) > 2
+                const pose = isCompactLoopFan ? getLoopPhoneFanPose(rel) : getFanPose(rel, fanSpacing)
                 const startPose = getStackStartPose(idx)
                 const dealStep = Math.max(0, rel - minRelOffset)
 
                 return (
                   <motion.div
                     key={`${dealNonce}-${player.id}`}
+                    aria-hidden={isHiddenOuter || undefined}
                     initial={isDealingPhase ? { ...startPose, x: startPose.x + dealOffsetX } : false}
                     animate={{ x: pose.x, y: pose.y, rotate: pose.rotate, scale: pose.scale, opacity: pose.opacity }}
                     transition={{
@@ -803,10 +891,10 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                     }}
                     style={{
                       zIndex: pose.zIndex,
-                      pointerEvents: isOpenPhase ? 'auto' : 'none'
+                      pointerEvents: isOpenPhase && !isHiddenOuter ? 'auto' : 'none'
                     }}
                     className={`absolute ${
-                      isHeroCentered ? 'w-[min(64vw,245px)]' : 'w-[214px] md:w-[228px] lg:w-[240px]'
+                      isHeroCentered ? 'home-loop-deck-card' : 'w-[214px] md:w-[228px] lg:w-[240px]'
                     }`}
                   >
                     <div
@@ -818,7 +906,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                         isCenter={isCenter}
                         isFaceUp
                         initialFaceUp={isOpenPhase}
-                        interactive={isOpenPhase}
+                        interactive={isOpenPhase && !isHiddenOuter}
                         isOpen={isCenter && openCode === code}
                         sheenTrigger={isCenter ? sheenCounter : 0}
                         enableHoverTilt={hasFinePointer && isCenter && isOpenPhase && openCode === null && !isDragging}
@@ -838,7 +926,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
           <div
             className={`${
-              isHeroCentered ? 'mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
+              isHeroCentered ? 'home-loop-deck-controls mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
             } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
           >
             {deckPhase === 'closed' && (
