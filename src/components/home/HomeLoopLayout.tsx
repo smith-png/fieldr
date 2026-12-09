@@ -194,13 +194,15 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
 }) => {
   const heroRef = useRef<HTMLElement>(null)
   const wordmarkRef = useRef<HTMLSpanElement>(null)
+  const ballsRef = useRef<HTMLDivElement>(null)
   const [deckActiveIndex, setDeckActiveIndex] = useState(0)
 
   const handleActiveIndexChange = useCallback((index: number) => {
     setDeckActiveIndex(index)
   }, [])
 
-  // Fit the tone-on-tone Fieldr background wordmark to ~92% of hero width so it stays fully visible
+  // Fit the tone-on-tone Fieldr background wordmark to ~92% of hero width,
+  // stepping down only if needed (never below 80%) so its top stays >= 24px below the sport balls
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
@@ -213,29 +215,70 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     const fitWordmark = () => {
       if (cancelled) return
       const heroWidth = heroEl.clientWidth
-      const heroHeight = heroEl.clientHeight
       if (heroWidth <= 0) return
 
       const targetWidth = heroWidth * 0.92
-      const maxFsByHeight = heroHeight > 0 ? Math.floor(heroHeight * 0.85) : Infinity
       const currentFs = parseFloat(window.getComputedStyle(wordEl).fontSize)
       const currentWidth = wordEl.scrollWidth
       if (!Number.isFinite(currentFs) || currentFs <= 0 || currentWidth <= 0) return
 
-      let nextFs = Math.min(
-        maxFsByHeight,
-        Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
-      )
-      heroEl.style.setProperty('--loop-wordmark-fs', `${nextFs}px`)
+      let fsAt92 = Math.max(24, Math.floor(currentFs * (targetWidth / currentWidth) * 2) / 2)
+      heroEl.style.setProperty('--loop-wordmark-fs', `${fsAt92}px`)
 
       // Guard against kerning/rounding overshoot so the wordmark is never clipped horizontally
       const afterWidth = wordEl.scrollWidth
       if (afterWidth > heroWidth * 0.94 && afterWidth > 0) {
-        nextFs = Math.min(
-          maxFsByHeight,
-          Math.max(24, Math.floor(nextFs * ((heroWidth * 0.92) / afterWidth) * 2) / 2)
-        )
-        heroEl.style.setProperty('--loop-wordmark-fs', `${nextFs}px`)
+        fsAt92 = Math.max(24, Math.floor(fsAt92 * ((heroWidth * 0.92) / afterWidth) * 2) / 2)
+      }
+
+      const isPhoneWidth = heroWidth <= 640
+      const minFsFor80Pct = Math.max(24, Math.floor(fsAt92 * (0.8 / 0.92) * 2) / 2)
+      let nextFs = fsAt92
+
+      const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
+      const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
+      const basePb = isPhoneWidth ? 20 : 32
+      let extraPb = 0
+
+      if (controlsEl && actionsEl) {
+        const controlsRect = controlsEl.getBoundingClientRect()
+        const actionsRect = actionsEl.getBoundingClientRect()
+        // Distance from controls bottom to hero bottom before any extra wordmark padding
+        const baseD = Math.max(0, actionsRect.bottom - controlsRect.bottom) + basePb
+        // Tallest Syne ExtraBold glyphs ("i" dot, "l"/"d" ascenders) rise ~0.74em above the clipped bottom edge
+        const visibleHeightRatio = 0.74
+
+        // On phones, allow a gentle size step-down (never below 80% width) before adding bottom padding
+        // so everything still fits cleanly above the fold on compact screens
+        if (isPhoneWidth) {
+          const maxFsFittingBase = (baseD - 20) / visibleHeightRatio
+          if (maxFsFittingBase < nextFs) {
+            nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsFittingBase * 2) / 2)
+          }
+        }
+
+        const neededD = Math.ceil(nextFs * visibleHeightRatio + 20)
+        extraPb = Math.max(0, Math.ceil(neededD - baseD))
+      }
+
+      // Also guarantee >= 24px below the sport balls even on unusually short viewports
+      const ballsEl = ballsRef.current
+      if (ballsEl) {
+        const heroRect = heroEl.getBoundingClientRect()
+        const ballsRect = ballsEl.getBoundingClientRect()
+        const availBelowBalls = heroRect.bottom - (ballsRect.bottom + 24)
+        if (availBelowBalls > 0) {
+          const maxFsByBalls = availBelowBalls / 0.74
+          if (maxFsByBalls < nextFs) {
+            nextFs = Math.max(minFsFor80Pct, Math.floor(maxFsByBalls * 2) / 2)
+          }
+        }
+      }
+
+      heroEl.style.setProperty('--loop-wordmark-fs', `${nextFs}px`)
+      const nextExtraPbValue = `${extraPb}px`
+      if (heroEl.style.getPropertyValue('--loop-wordmark-extra-pb') !== nextExtraPbValue) {
+        heroEl.style.setProperty('--loop-wordmark-extra-pb', nextExtraPbValue)
       }
     }
 
@@ -293,35 +336,42 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           <section
             ref={heroRef}
             aria-label="Fieldr hero"
-            className="home-loop-hero relative flex flex-col items-center justify-center overflow-x-clip"
+            className="home-loop-hero relative flex flex-col items-center justify-center overflow-hidden"
           >
-            {/* Soft radial-gradient(closest-side) glow blobs behind the deck (no blur filter, no clipped box) */}
+            {/* Hero sage + cool teal-blue radial gradient layer below wordmark (no blur filter, no clipped edges) */}
             <div
               aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-x-clip z-0"
+              className="home-loop-hero-glow pointer-events-none select-none absolute inset-0 overflow-hidden z-0"
             >
+              <div className="home-loop-wash-top absolute inset-0" />
               <div
-                className="home-loop-blob-wrap absolute"
+                className="home-loop-blob-wrap home-loop-blob-wrap-sage absolute"
                 style={{
-                  transform: `translate3d(${sageOffset.x}px, ${sageOffset.y}px, 0)`
+                  transform: `translate3d(calc(-50% + ${sageOffset.x}px), calc(-50% + ${sageOffset.y}px), 0)`
                 }}
               >
                 <div className="home-loop-blob-sage" />
               </div>
               <div
-                className="home-loop-blob-wrap absolute"
+                className="home-loop-blob-wrap home-loop-blob-wrap-teal absolute"
                 style={{
-                  transform: `translate3d(${tealOffset.x}px, ${tealOffset.y}px, 0)`
+                  transform: `translate3d(calc(-50% + ${tealOffset.x}px), calc(-50% + ${tealOffset.y}px), 0)`
                 }}
               >
                 <div className="home-loop-blob-teal" />
               </div>
             </div>
 
-            {/* Giant tone-on-tone Fieldr wordmark centered behind the deck, measured to ~92% hero width */}
+            {/* Bottom fade into page background (68-76px) so the hero gradient ends seamlessly above the ticker */}
             <div
               aria-hidden="true"
-              className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+              className="home-loop-hero-fade pointer-events-none absolute inset-x-0 bottom-0 h-[68px] sm:h-[76px] z-[1]"
+            />
+
+            {/* Giant tone-on-tone Fieldr wordmark anchored to the hero bottom edge and clipped by hero overflow-hidden */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none select-none absolute inset-x-0 bottom-0 flex items-end justify-center z-[2]"
             >
               <span
                 ref={wordmarkRef}
@@ -331,12 +381,6 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
               </span>
             </div>
 
-            {/* Short fade into page background at the bottom edge of the hero */}
-            <div
-              aria-hidden="true"
-              className="home-loop-hero-fade pointer-events-none absolute inset-x-0 bottom-0 h-14 sm:h-16 z-[1]"
-            />
-
             {/* Foreground centered hero stack */}
             <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto pt-5 sm:pt-7 pb-6 sm:pb-8">
               <h1 className="sr-only">Fieldr Auctions</h1>
@@ -345,7 +389,10 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 Draft. Bid. Win.
               </p>
 
-              <div className="home-loop-balls mt-4 px-4 flex items-center justify-center gap-4 select-none">
+              <div
+                ref={ballsRef}
+                className="home-loop-balls mt-4 px-4 flex items-center justify-center gap-4 select-none"
+              >
                 {renderBallSvg('cricket', LOOP_BALL_CLASS)}
                 {renderBallSvg('futsal', LOOP_BALL_CLASS)}
                 {renderBallSvg('volleyball', LOOP_BALL_CLASS)}
@@ -379,7 +426,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                   onMouseEnter={() => prefetchRoute('/teams')}
                   onFocus={() => prefetchRoute('/teams')}
                   onTouchStart={() => prefetchRoute('/teams')}
-                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-transparent hover:bg-surface-2 text-muted hover:text-text border border-border font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap cursor-pointer touch-manipulation"
+                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-surface/80 dark:bg-surface/75 backdrop-blur-sm hover:bg-surface-2 text-text border border-border font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright whitespace-nowrap cursor-pointer touch-manipulation"
                 >
                   <span>Teams</span>
                   <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
@@ -389,9 +436,9 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           </section>
         </ErrorBoundary>
 
-        {/* Edge-to-edge ticker strip in its own row directly below the hero */}
+        {/* Edge-to-edge ticker strip as a normal-flow sibling above a solid page-bg row with 16px top clearance */}
         <ErrorBoundary name="TickerSection" fallback={null}>
-          <div className="home-loop-ticker relative z-10 w-full">
+          <div className="home-loop-ticker relative z-20 w-full bg-bg pt-4">
             <TickerStrip
               items={carouselItems ?? undefined}
               speed={tickerSpeed}
