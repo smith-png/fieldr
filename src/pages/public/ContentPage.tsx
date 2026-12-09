@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import FooterMark, { type FlameColor } from '../../components/layout/FooterMark'
 import { MarkdownLite } from '../../components/common/MarkdownLite'
 import {
@@ -207,8 +206,6 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
         )}
 
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, ShareNetwork } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { CreditsSection } from '../../components/credits/CreditsSection'
 import {
   PUBLIC_BACK_LINK,
@@ -157,8 +156,6 @@ export const CreditsPage: React.FC = () => {
           )}
         />
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

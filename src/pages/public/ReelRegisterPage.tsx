@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, Check, CheckCircle, Copy, Lock, WarningCircle } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { HumanCheck } from '../../components/public/HumanCheck'
 import {
   REEL_CONCEPT_MAX,
@@ -747,8 +746,6 @@ export const ReelRegisterPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

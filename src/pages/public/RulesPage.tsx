@@ -9,7 +9,6 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
@@ -262,8 +261,6 @@ export const RulesPage: React.FC = () => {
         )}
         </div>
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

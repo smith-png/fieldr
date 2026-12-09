@@ -1,9 +1,8 @@
 import React, { Suspense, useLayoutEffect, useRef } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../layout/HeaderBar'
 import { LazyNavigationMenu } from '../layout/LazyNavigationMenu'
-import FooterMark from '../layout/FooterMark'
 import { ErrorBoundary } from '../layout/ErrorBoundary'
 import { HomeBackdrop } from './HomeBackdrop'
 import { renderBallSvg } from './HeroBalls'
@@ -42,12 +41,6 @@ const LOOP_BALL_CLASS = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0'
 const LOOP_HERO_ACTION_CLASS =
   'glass-pill min-h-[44px] px-5 py-2.5 rounded-full font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation'
 
-const LOOP_FOOTER_PILL_CLASS =
-  'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
-
-const LOOP_FOOTER_PILL_ACTIVE_CLASS =
-  'text-accent-bright dark:text-white'
-
 const LoopDeckPlaceholder: React.FC = () => (
   <div aria-hidden="true" className="w-full mx-auto">
     <div className="home-loop-deck-stage relative flex items-center justify-center">
@@ -58,111 +51,6 @@ const LoopDeckPlaceholder: React.FC = () => (
     </div>
   </div>
 )
-
-const HomeLoopFooter: React.FC = () => {
-  const { pathname } = useLocation()
-  const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
-  const isSupportActive = normalizedPath === '/support'
-  const isCreditsActive = normalizedPath === '/credits'
-
-  return (
-    <footer className="home-loop-footer relative overflow-hidden isolate border-t border-border pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
-      <div
-        aria-hidden="true"
-        className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0"
-      />
-      <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center justify-center gap-3">
-            <FooterMark size={36} />
-            <span className="font-syne font-extrabold syne-display text-[clamp(22px,4vw,28px)] text-text tracking-tight leading-none">
-              Fieldr
-            </span>
-          </div>
-          <p className="text-xs text-[#3E453D] dark:text-[#B4BAB1]">
-            Real-time athletic player auctions and squad management.
-          </p>
-        </div>
-
-        <nav aria-label="Footer links">
-          <ul className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
-            <li>
-              <Link
-                to="/help"
-                onMouseEnter={() => prefetchRoute('/help')}
-                onFocus={() => prefetchRoute('/help')}
-                onTouchStart={() => prefetchRoute('/help')}
-                className={LOOP_FOOTER_PILL_CLASS}
-              >
-                Help
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/about"
-                onMouseEnter={() => prefetchRoute('/about')}
-                onFocus={() => prefetchRoute('/about')}
-                onTouchStart={() => prefetchRoute('/about')}
-                className={LOOP_FOOTER_PILL_CLASS}
-              >
-                About
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/login"
-                onMouseEnter={() => prefetchRoute('/login')}
-                onFocus={() => prefetchRoute('/login')}
-                onTouchStart={() => prefetchRoute('/login')}
-                className={LOOP_FOOTER_PILL_CLASS}
-              >
-                Admin login
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/support"
-                aria-current={isSupportActive ? 'page' : undefined}
-                onMouseEnter={() => prefetchRoute('/support')}
-                onFocus={() => prefetchRoute('/support')}
-                onTouchStart={() => prefetchRoute('/support')}
-                className={`${LOOP_FOOTER_PILL_CLASS} ${isSupportActive ? LOOP_FOOTER_PILL_ACTIVE_CLASS : ''}`}
-              >
-                Support
-              </Link>
-            </li>
-            <li>
-              <Link
-                to="/credits"
-                aria-current={isCreditsActive ? 'page' : undefined}
-                onMouseEnter={() => prefetchRoute('/credits')}
-                onFocus={() => prefetchRoute('/credits')}
-                onTouchStart={() => prefetchRoute('/credits')}
-                className={`${LOOP_FOOTER_PILL_CLASS} ${isCreditsActive ? LOOP_FOOTER_PILL_ACTIVE_CLASS : ''}`}
-              >
-                Credits
-              </Link>
-            </li>
-          </ul>
-        </nav>
-
-        <p className="font-dot text-[11px] uppercase tracking-[0.14em] text-[#1F5B3C] dark:text-[#4AD1A3]">
-          <Link
-            to="/privacy"
-            title="Privacy policy"
-            onMouseEnter={() => prefetchRoute('/privacy')}
-            onFocus={() => prefetchRoute('/privacy')}
-            onTouchStart={() => prefetchRoute('/privacy')}
-            className="inline-block py-1.5 -my-1.5 underline-offset-4 decoration-current/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
-          >
-            &copy; Smit Bhute 2026
-            <span className="sr-only"> (Privacy policy)</span>
-          </Link>
-        </p>
-      </div>
-    </footer>
-  )
-}
 
 export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   activeSeason,
@@ -378,7 +266,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   }, [])
 
   return (
-    <div className="min-h-dvh bg-bg text-text flex flex-col justify-between selection:bg-accent-bright selection:text-white relative overflow-x-clip">
+    <div className="flex-1 bg-bg text-text flex flex-col selection:bg-accent-bright selection:text-white relative overflow-x-clip">
       <HomeBackdrop />
 
       <HeaderBar onOpenMenu={onOpenMenu} />
@@ -502,13 +390,6 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
           </div>
         </ErrorBoundary>
       </main>
-
-      {/* Compact centered Loop footer */}
-      <ErrorBoundary name="FooterSection" fallback={null}>
-        <div className="relative z-10">
-          <HomeLoopFooter />
-        </div>
-      </ErrorBoundary>
     </div>
   )
 }

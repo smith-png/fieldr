@@ -18,6 +18,7 @@ import { AppToaster } from './components/ui/Toast'
 import { RouteTitle } from './components/layout/RouteTitle'
 import { ScrollToTop } from './components/layout/ScrollToTop'
 import { SiteAmbientBackground } from './components/layout/SiteAmbientBackground'
+import { SiteFooter } from './components/layout/SiteFooter'
 import { SkipLink } from './components/layout/SkipLink'
 
 import { DEFAULT_PRIVACY_TITLE } from './lib/privacyDefaults'
@@ -134,7 +135,9 @@ export default function App() {
           <SkipLink />
           <AuthProvider>
             <ToastProvider>
-              <Routes>
+              <div className="min-h-dvh flex flex-col">
+                <div className="flex-1 flex flex-col">
+                  <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route
                   path="/teams"
@@ -343,7 +346,12 @@ export default function App() {
                   }
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+                  </Routes>
+                </div>
+                <ErrorBoundary name="FooterSection" fallback={null}>
+                  <SiteFooter />
+                </ErrorBoundary>
+              </div>
               <AppToaster />
             </ToastProvider>
           </AuthProvider>

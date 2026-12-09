@@ -69,15 +69,12 @@ export const QuickLinks: React.FC = () => (
         <span className="block font-dot text-[11px] sm:text-xs uppercase tracking-[0.18em] text-accent-bright mb-1.5">
           JUMP STRAIGHT IN
         </span>
-        <div className="flex items-baseline gap-3">
-          <span className="font-mono text-xs font-medium tabular-nums text-muted select-none">03</span>
-          <h2
-            id="quick-links-heading"
-            className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight"
-          >
-            Quick links
-          </h2>
-        </div>
+        <h2
+          id="quick-links-heading"
+          className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight"
+        >
+          Quick links
+        </h2>
       </div>
     </div>
 

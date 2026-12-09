@@ -3,111 +3,115 @@ import { Link, useLocation } from 'react-router-dom'
 import { prefetchRoute } from '../../lib/queryCache'
 import FooterMark from './FooterMark'
 
-const FOOTER_GROUP_HEADING =
-  'font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-muted'
-
 const FOOTER_PILL_CLASS =
-  'glass-pill inline-flex items-center justify-center min-h-[40px] px-4 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
+  'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[#F1F1F2] dark:focus-visible:ring-offset-[#171817] cursor-pointer'
 
-const FOOTER_PILL_ACTIVE_CLASS =
-  'text-accent-bright dark:text-white'
+const FOOTER_PILL_ACTIVE_CLASS = 'text-accent-bright dark:text-white'
 
 export const SiteFooter: React.FC = () => {
   const { pathname } = useLocation()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+
+  if (
+    normalizedPath === '/admin' ||
+    normalizedPath.startsWith('/admin/') ||
+    normalizedPath === '/projector'
+  ) {
+    return null
+  }
+
   const isSupportActive = normalizedPath === '/support'
   const isCreditsActive = normalizedPath === '/credits'
 
   return (
-    <footer className="border-t border-border py-12 px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
-      <div className="max-w-7xl mx-auto flex flex-col gap-8">
-        <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
-            <FooterMark size={44} />
-            <div>
-              <div className="font-syne font-extrabold syne-display text-xl text-text tracking-tight">
-                Fieldr
-              </div>
-              <p className="text-xs text-muted mt-1">
-                Real-time athletic player auctions and squad management.
-              </p>
-            </div>
+    <footer className="home-loop-footer relative z-10 mt-auto overflow-hidden isolate border-t border-border pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 bg-[#F1F1F2] dark:bg-[#171817] text-muted">
+      <div
+        aria-hidden="true"
+        className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0"
+      />
+      <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center justify-center gap-3">
+            <FooterMark size={36} />
+            <span className="font-syne font-extrabold syne-display text-[clamp(22px,4vw,28px)] text-text tracking-tight leading-none">
+              Fieldr
+            </span>
           </div>
-
-          <nav aria-label="Footer links">
-            <div aria-labelledby="footer-group-info" className="space-y-3 min-w-0">
-              <h2 id="footer-group-info" className={FOOTER_GROUP_HEADING}>
-                Info
-              </h2>
-              <ul className="flex flex-wrap gap-2.5 sm:gap-3">
-                <li>
-                  <Link
-                    to="/help"
-                    onMouseEnter={() => prefetchRoute('/help')}
-                    onFocus={() => prefetchRoute('/help')}
-                    onTouchStart={() => prefetchRoute('/help')}
-                    className={FOOTER_PILL_CLASS}
-                  >
-                    Help
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/about"
-                    onMouseEnter={() => prefetchRoute('/about')}
-                    onFocus={() => prefetchRoute('/about')}
-                    onTouchStart={() => prefetchRoute('/about')}
-                    className={FOOTER_PILL_CLASS}
-                  >
-                    About
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/login"
-                    onMouseEnter={() => prefetchRoute('/login')}
-                    onFocus={() => prefetchRoute('/login')}
-                    onTouchStart={() => prefetchRoute('/login')}
-                    className={FOOTER_PILL_CLASS}
-                  >
-                    Admin login
-                  </Link>
-                </li>
-              </ul>
-              <div className="flex flex-wrap justify-start md:justify-end gap-2.5 sm:gap-3 max-w-full">
-                <Link
-                  to="/support"
-                  aria-current={isSupportActive ? 'page' : undefined}
-                  onMouseEnter={() => prefetchRoute('/support')}
-                  onFocus={() => prefetchRoute('/support')}
-                  onTouchStart={() => prefetchRoute('/support')}
-                  className={`${FOOTER_PILL_CLASS} ${isSupportActive ? FOOTER_PILL_ACTIVE_CLASS : ''}`}
-                >
-                  Support
-                </Link>
-                <Link
-                  to="/credits"
-                  aria-current={isCreditsActive ? 'page' : undefined}
-                  onMouseEnter={() => prefetchRoute('/credits')}
-                  onFocus={() => prefetchRoute('/credits')}
-                  onTouchStart={() => prefetchRoute('/credits')}
-                  className={`${FOOTER_PILL_CLASS} ${isCreditsActive ? FOOTER_PILL_ACTIVE_CLASS : ''}`}
-                >
-                  Credits
-                </Link>
-              </div>
-            </div>
-          </nav>
+          <p className="text-xs text-[#3E453D] dark:text-[#B4BAB1]">
+            Real-time athletic player auctions and squad management.
+          </p>
         </div>
 
-        <p className="font-dot text-[11px] sm:text-xs uppercase tracking-[0.14em] text-accent-bright">
+        <nav aria-label="Footer links">
+          <ul className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
+            <li>
+              <Link
+                to="/help"
+                onMouseEnter={() => prefetchRoute('/help')}
+                onFocus={() => prefetchRoute('/help')}
+                onTouchStart={() => prefetchRoute('/help')}
+                className={FOOTER_PILL_CLASS}
+              >
+                Help
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/about"
+                onMouseEnter={() => prefetchRoute('/about')}
+                onFocus={() => prefetchRoute('/about')}
+                onTouchStart={() => prefetchRoute('/about')}
+                className={FOOTER_PILL_CLASS}
+              >
+                About
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/login"
+                onMouseEnter={() => prefetchRoute('/login')}
+                onFocus={() => prefetchRoute('/login')}
+                onTouchStart={() => prefetchRoute('/login')}
+                className={FOOTER_PILL_CLASS}
+              >
+                Admin login
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/support"
+                aria-current={isSupportActive ? 'page' : undefined}
+                onMouseEnter={() => prefetchRoute('/support')}
+                onFocus={() => prefetchRoute('/support')}
+                onTouchStart={() => prefetchRoute('/support')}
+                className={`${FOOTER_PILL_CLASS} ${isSupportActive ? FOOTER_PILL_ACTIVE_CLASS : ''}`}
+              >
+                Support
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/credits"
+                aria-current={isCreditsActive ? 'page' : undefined}
+                onMouseEnter={() => prefetchRoute('/credits')}
+                onFocus={() => prefetchRoute('/credits')}
+                onTouchStart={() => prefetchRoute('/credits')}
+                className={`${FOOTER_PILL_CLASS} ${isCreditsActive ? FOOTER_PILL_ACTIVE_CLASS : ''}`}
+              >
+                Credits
+              </Link>
+            </li>
+          </ul>
+        </nav>
+
+        <p className="font-dot text-[11px] uppercase tracking-[0.14em] text-[#1F5B3C] dark:text-[#4AD1A3]">
           <Link
             to="/privacy"
             title="Privacy policy"
             onMouseEnter={() => prefetchRoute('/privacy')}
             onFocus={() => prefetchRoute('/privacy')}
             onTouchStart={() => prefetchRoute('/privacy')}
-            className="inline-block py-2 -my-2 underline-offset-4 decoration-accent-bright/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
+            className="inline-block py-1.5 -my-1.5 underline-offset-4 decoration-current/40 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation"
           >
             &copy; Smit Bhute 2026
             <span className="sr-only"> (Privacy policy)</span>

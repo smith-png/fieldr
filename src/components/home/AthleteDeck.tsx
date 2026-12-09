@@ -545,15 +545,12 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           <span className="block font-dot text-[11px] sm:text-xs uppercase tracking-[0.18em] text-accent-bright mb-1.5">
             DRAW A CARD
           </span>
-          <div className="flex items-baseline gap-3">
-            <span className="font-mono text-xs font-medium tabular-nums text-muted select-none">02</span>
-            <h2
-              id="athlete-deck-heading"
-              className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight"
-            >
-              Meet the athletes
-            </h2>
-          </div>
+          <h2
+            id="athlete-deck-heading"
+            className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight"
+          >
+            Meet the athletes
+          </h2>
         </div>
         {status === 'ready' && players.length > 0 && (
           <button

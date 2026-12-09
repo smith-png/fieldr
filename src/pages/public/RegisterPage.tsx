@@ -13,7 +13,6 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { HumanCheck } from '../../components/public/HumanCheck'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
@@ -1011,8 +1010,6 @@ export const RegisterPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

@@ -4,11 +4,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Calendar, Trophy, User } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_CARD,
-  PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN_MEDIUM,
   PUBLIC_META_ROW,
@@ -302,13 +300,10 @@ export const PlayerProfilePage: React.FC = () => {
             {/* Career History Section (flat on --bg with vertical 1px timeline spine) */}
             <section className="space-y-6">
               <div className={PUBLIC_SECTION_HEADER}>
-                <div className="flex items-baseline gap-3">
-                  <span className={PUBLIC_FOLIO}>01</span>
-                  <h2 className={`${PUBLIC_SECTION_TITLE} flex items-center gap-2.5`}>
-                    <Trophy size={19} weight="regular" className="text-accent-bright shrink-0" />
-                    <span>Tournament History</span>
-                  </h2>
-                </div>
+                <h2 className={`${PUBLIC_SECTION_TITLE} flex items-center gap-2.5`}>
+                  <Trophy size={19} weight="regular" className="text-accent-bright shrink-0" />
+                  <span>Tournament History</span>
+                </h2>
                 <span className="font-mono text-xs tabular-nums text-muted">
                   {career.length} {career.length === 1 ? 'season' : 'seasons'}
                 </span>
@@ -414,8 +409,6 @@ export const PlayerProfilePage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

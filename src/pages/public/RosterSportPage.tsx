@@ -4,7 +4,6 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_INPUT,
@@ -495,8 +494,6 @@ export const RosterSportPage: React.FC = () => {
             className="max-w-md w-full"
           />
         </main>
-
-        <SiteFooter />
       </div>
     )
   }
@@ -726,8 +723,6 @@ export const RosterSportPage: React.FC = () => {
         originRole={selectedRole}
         onClose={handleCloseModal}
       />
-
-      <SiteFooter />
     </div>
   )
 }

@@ -133,11 +133,6 @@ export const LoginPage: React.FC = () => {
           </form>
         </div>
       </div>
-
-      {/* Footer */}
-      <div className="text-center text-xs text-muted max-w-5xl mx-auto w-full">
-        Fieldr Live Sports Auction Platform
-      </div>
     </div>
   )
 }

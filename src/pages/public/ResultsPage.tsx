@@ -3,10 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import { Gavel } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_ERROR_BANNER,
-  PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN,
   PUBLIC_PAGE_SHELL,
@@ -732,10 +730,7 @@ export const ResultsPage: React.FC = () => {
             {summary.total > 0 && (
               <section aria-label="Auction overview" className="space-y-5">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>01</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
                 </div>
                 <ResultsOverviewCard summary={summary} />
               </section>
@@ -753,10 +748,7 @@ export const ResultsPage: React.FC = () => {
             {/* 3. Unified Overview Section */}
             <section aria-label="Auction overview" className="space-y-5">
               <div className={PUBLIC_SECTION_HEADER}>
-                <div className="flex items-baseline gap-3">
-                  <span className={PUBLIC_FOLIO}>01</span>
-                  <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
-                </div>
+                <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
               </div>
               <ResultsOverviewCard summary={summary} />
             </section>
@@ -795,8 +787,6 @@ export const ResultsPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

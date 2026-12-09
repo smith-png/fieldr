@@ -4,10 +4,8 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { SportArt, useSportArtBuildIn } from '../../components/home/SportArt'
 import {
-  PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN,
   PUBLIC_META_ROW,
@@ -45,7 +43,6 @@ interface RosterSportCardProps {
 const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, count }) => {
   const { ref, play: seen, isStatic } = useSportArtBuildIn<HTMLAnchorElement>(slug, 0.3)
   const delay = index * 0.12
-  const indexLabel = String(index + 1).padStart(2, '0')
 
   return (
     <Link
@@ -65,13 +62,10 @@ const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, c
 
       <div className="flex items-center justify-between gap-3 px-1">
         <div className="min-w-0">
-          <div className="sa-text flex items-baseline gap-2.5">
-            <span className={PUBLIC_FOLIO}>{indexLabel}</span>
-            <h2 className="font-syne font-bold text-lg sm:text-xl text-text group-hover:text-accent-bright transition-colors tracking-tight truncate">
-              {label}
-            </h2>
-          </div>
-          <span className="sa-text block text-xs font-mono text-muted tabular-nums mt-0.5 pl-6">
+          <h2 className="sa-text font-syne font-bold text-lg sm:text-xl text-text group-hover:text-accent-bright transition-colors tracking-tight truncate">
+            {label}
+          </h2>
+          <span className="sa-text block text-xs font-mono text-muted tabular-nums mt-0.5">
             {count} {count === 1 ? 'athlete' : 'athletes'}
           </span>
         </div>
@@ -200,8 +194,6 @@ export const RostersPage: React.FC = () => {
           ))}
         </div>
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

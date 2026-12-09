@@ -13,7 +13,6 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
@@ -1540,13 +1539,10 @@ export const SeasonTeamDetailPage: React.FC = () => {
             {/* Team Roster Squad (flat on --bg, no card-inside-card nesting) */}
             <section className="space-y-8">
               <div className={`${PUBLIC_SECTION_HEADER} items-center`}>
-                <div className="flex items-baseline gap-3">
-                  <span className={PUBLIC_FOLIO}>01</span>
-                  <h2 className={`${PUBLIC_SECTION_TITLE} flex items-center gap-2.5`}>
-                    <Users size={19} weight="regular" className="text-accent-bright shrink-0" />
-                    <span>Squad Roster</span>
-                  </h2>
-                </div>
+                <h2 className={`${PUBLIC_SECTION_TITLE} flex items-center gap-2.5`}>
+                  <Users size={19} weight="regular" className="text-accent-bright shrink-0" />
+                  <span>Squad Roster</span>
+                </h2>
                 <div className="flex items-center gap-4 shrink-0">
                   <span className="font-mono text-xs tabular-nums text-muted">
                     {teamPlayers.length} {teamPlayers.length === 1 ? 'player' : 'players'}
@@ -1667,8 +1663,6 @@ export const SeasonTeamDetailPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

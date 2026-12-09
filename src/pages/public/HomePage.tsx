@@ -18,7 +18,6 @@ import { HeroBalls } from '../../components/home/HeroBalls'
 import { TickerStrip } from '../../components/home/TickerStrip'
 import { SportCardsGrid } from '../../components/home/SportCardsGrid'
 import { QuickLinks } from '../../components/home/QuickLinks'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { ErrorBoundary } from '../../components/layout/ErrorBoundary'
 import {
   DEFAULT_TICKER_SPEED,
@@ -572,7 +571,7 @@ export const HomePage: React.FC = () => {
 
   return (
     <div
-      className="min-h-dvh bg-bg text-text flex flex-col justify-between selection:bg-accent-bright selection:text-white relative overflow-x-clip"
+      className="flex-1 bg-bg text-text flex flex-col selection:bg-accent-bright selection:text-white relative overflow-x-clip"
     >
       {/* Muted inline vector sports backdrop */}
       <HomeBackdrop />
@@ -722,13 +721,6 @@ export const HomePage: React.FC = () => {
       <ErrorBoundary name="QuickLinksSection" fallback={null}>
         <div className="relative z-10">
           <QuickLinks />
-        </div>
-      </ErrorBoundary>
-
-      {/* Calm, unpinned site footer wrapped in ErrorBoundary */}
-      <ErrorBoundary name="FooterSection" fallback={null}>
-        <div className="relative z-10">
-          <SiteFooter />
         </div>
       </ErrorBoundary>
     </div>

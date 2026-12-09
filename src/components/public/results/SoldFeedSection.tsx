@@ -5,7 +5,6 @@ import { ResultLedgerRow } from '../ResultLedgerRow'
 import {
   PUBLIC_BTN_PRIMARY,
   PUBLIC_BTN_SECONDARY,
-  PUBLIC_FOLIO,
   PUBLIC_INPUT,
   PUBLIC_SECTION_HEADER,
   PUBLIC_SECTION_TITLE
@@ -79,10 +78,7 @@ export const SoldFeedSection: React.FC<SoldFeedSectionProps> = ({
     <section aria-label={feedTitle} className="space-y-6">
       {/* Section Header */}
       <div className={PUBLIC_SECTION_HEADER}>
-        <div className="flex items-baseline gap-3">
-          <span className={PUBLIC_FOLIO}>02</span>
-          <h2 className={PUBLIC_SECTION_TITLE}>{feedTitle}</h2>
-        </div>
+        <h2 className={PUBLIC_SECTION_TITLE}>{feedTitle}</h2>
         <span className="font-mono text-xs tabular-nums text-muted">
           {totalMatchingCount} {totalMatchingCount === 1 ? 'lot' : 'lots'}
         </span>

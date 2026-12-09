@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import { CaretRight, Shield, Users } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import {
   PUBLIC_BTN_PRIMARY,
   PUBLIC_FOLIO,
@@ -380,8 +379,6 @@ export const TeamsPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

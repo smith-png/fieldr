@@ -10,7 +10,6 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { SiteFooter } from '../../components/layout/SiteFooter'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
@@ -22,7 +21,6 @@ import {
   PUBLIC_BTN_PRIMARY,
   PUBLIC_BTN_SECONDARY,
   PUBLIC_CARD,
-  PUBLIC_FOLIO,
   PUBLIC_KICKER,
   PUBLIC_MAIN_NARROW,
   PUBLIC_META_ROW,
@@ -114,8 +112,6 @@ export const ReelsPage: React.FC = () => {
   const opensText = formatReelDateTime(settings?.opens_at)
 
   const totalWeight = settings?.criteria.reduce((sum, c) => sum + c.weight, 0) ?? 0
-  let sectionIndex = 0
-  const nextFolio = () => String(++sectionIndex).padStart(2, '0')
 
   return (
     <div className={PUBLIC_PAGE_SHELL}>
@@ -279,10 +275,7 @@ export const ReelsPage: React.FC = () => {
             {settings.rules_md.trim() && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Rules</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Rules</h2>
                 </div>
                 <div className="pt-1">
                   <Markdown content={settings.rules_md} />
@@ -293,10 +286,7 @@ export const ReelsPage: React.FC = () => {
             {settings.eligibility_md.trim() && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Who can enter</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Who can enter</h2>
                 </div>
                 <div className="pt-1">
                   <Markdown content={settings.eligibility_md} />
@@ -307,10 +297,7 @@ export const ReelsPage: React.FC = () => {
             {settings.prizes.length > 0 && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Prizes</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Prizes</h2>
                   <span className="font-mono text-xs tabular-nums text-muted">
                     {settings.prizes.length}{' '}
                     {settings.prizes.length === 1 ? 'award' : 'awards'}
@@ -340,10 +327,7 @@ export const ReelsPage: React.FC = () => {
             {settings.criteria.length > 0 && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>How entries are judged</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>How entries are judged</h2>
                 </div>
                 <ul className="divide-y divide-border border-b border-border">
                   {settings.criteria.map((c, idx) => (
@@ -370,10 +354,7 @@ export const ReelsPage: React.FC = () => {
             {settings.key_dates.length > 0 && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Key dates</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Key dates</h2>
                   <span className="font-mono text-xs tabular-nums text-muted">
                     {settings.key_dates.length}{' '}
                     {settings.key_dates.length === 1 ? 'milestone' : 'milestones'}
@@ -412,10 +393,7 @@ export const ReelsPage: React.FC = () => {
             {gallery.length > 0 && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Featured entries</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Featured entries</h2>
                   <span className="font-mono text-xs tabular-nums text-muted">
                     {gallery.length} {gallery.length === 1 ? 'entry' : 'entries'}
                   </span>
@@ -466,10 +444,7 @@ export const ReelsPage: React.FC = () => {
             {settings.faqs.length > 0 && (
               <section className="space-y-4">
                 <div className={PUBLIC_SECTION_HEADER}>
-                  <div className="flex items-baseline gap-3">
-                    <span className={PUBLIC_FOLIO}>{nextFolio()}</span>
-                    <h2 className={PUBLIC_SECTION_TITLE}>Questions</h2>
-                  </div>
+                  <h2 className={PUBLIC_SECTION_TITLE}>Questions</h2>
                 </div>
                 <div className="divide-y divide-border border-b border-border">
                   {settings.faqs.map((f, idx) => (
@@ -504,8 +479,6 @@ export const ReelsPage: React.FC = () => {
           </div>
         )}
       </main>
-
-      <SiteFooter />
     </div>
   )
 }

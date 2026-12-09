@@ -180,11 +180,6 @@ export const OwnerLoginPage: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Footer */}
-      <div className="text-center text-xs text-muted max-w-5xl mx-auto w-full">
-        Fieldr Franchise Management
-      </div>
     </div>
   )
 }

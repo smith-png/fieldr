@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { ShareNetwork } from '@phosphor-icons/react'
 import {
   PUBLIC_BTN_PRIMARY,
-  PUBLIC_FOLIO,
   PUBLIC_SECTION_TITLE
 } from '../publicStyles'
 import { formatAthleteCode } from '../../../lib/data/client'
@@ -90,12 +89,9 @@ export const StatsSection: React.FC<StatsSectionProps> = ({
       {/* Section Header */}
       <div className="pub-rule flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4">
         <div className="space-y-1 min-w-0">
-          <div className="flex items-baseline gap-3">
-            <span className={PUBLIC_FOLIO}>03</span>
-            <h2 className="font-syne font-extrabold text-2xl sm:text-3xl tracking-tight text-text">
-              Auction stats
-            </h2>
-          </div>
+          <h2 className="font-syne font-extrabold text-2xl sm:text-3xl tracking-tight text-text">
+            Auction stats
+          </h2>
           <p className="text-xs text-muted">
             Live season analytics across{' '}
             <span className="font-mono tabular-nums">{auctionStats.soldCount}</span>{' '}

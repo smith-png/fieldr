@@ -22,7 +22,6 @@ interface SportCardProps {
 
 const SportCard: React.FC<SportCardProps> = ({ slug, label, index, count, countsLoaded }) => {
   const { ref, play: seen, isStatic } = useSportArtBuildIn<HTMLAnchorElement>(slug, 0.3)
-  const indexLabel = String(index + 1).padStart(2, '0')
   const delay = index * 0.12
 
   return (
@@ -43,10 +42,7 @@ const SportCard: React.FC<SportCardProps> = ({ slug, label, index, count, counts
         <div aria-hidden="true" className="sa-card-scrim absolute inset-0" />
       </div>
 
-      <div className="flex items-center justify-between gap-4 z-10">
-        <span className="font-mono text-xs font-medium tracking-[0.14em] text-text dark:text-on-media tabular-nums">
-          {indexLabel}
-        </span>
+      <div className="flex items-center justify-end z-10">
         <div className="w-9 h-9 rounded-full bg-surface/80 dark:bg-bg/55 border border-border flex items-center justify-center text-text dark:text-on-media group-hover:text-accent-bright dark:group-hover:text-on-media group-hover:border-accent-bright transition-colors shrink-0">
           <ArrowUpRight
             size={17}
@@ -93,15 +89,9 @@ export const SportCardsGrid: React.FC<SportCardsGridProps> = ({
           <span className="block font-dot text-[11px] sm:text-xs uppercase tracking-[0.18em] text-accent-bright mb-1.5">
             TOURNAMENT SQUADS
           </span>
-          <div className="flex items-baseline gap-3">
-            <span className="font-mono text-xs font-medium tabular-nums text-muted select-none">01</span>
-            <h2 className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight">
-              Explore
-            </h2>
-          </div>
-        </div>
-        <div className="font-mono text-xs tabular-nums text-muted">
-          {String(SPORTS.length).padStart(2, '0')} sports
+          <h2 className="font-syne font-extrabold text-3xl sm:text-4xl text-text tracking-tight">
+            Explore
+          </h2>
         </div>
       </div>
 
