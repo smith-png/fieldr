@@ -1339,3 +1339,149 @@ button, input, select, textarea {
   }
 }
 
+/* ============================================================================
+   HOME "LOOP" LAYOUT (scoped strictly to .home-loop-* classes)
+   ============================================================================ */
+
+.home-loop-wordmark {
+  color: rgba(57, 95, 61, 0.14);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(57, 95, 61, 0.17) 0%,
+    rgba(57, 95, 61, 0.13) 56%,
+    rgba(57, 95, 61, 0.08) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1px rgba(57, 95, 61, 0.18);
+  paint-order: stroke fill;
+  font-size: var(--loop-wordmark-fs, clamp(3.6rem, 21vw, 18rem));
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  padding-inline: 0.02em;
+}
+
+[data-theme="dark"] .home-loop-wordmark {
+  color: #1B241F;
+  background-image: linear-gradient(
+    to bottom,
+    #212C26 0%,
+    #1B241F 56%,
+    #151D19 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1px rgba(57, 95, 61, 0.22);
+  paint-order: stroke fill;
+}
+
+.home-loop-tagline {
+  color: color-mix(in srgb, var(--accent) 92%, var(--text-muted));
+}
+
+[data-theme="dark"] .home-loop-tagline {
+  color: color-mix(in srgb, var(--accent-bright) 32%, var(--text-muted));
+}
+
+/* Soft radial-gradient(closest-side) glow blobs — no CSS blur filter, no clipped box edges */
+.home-loop-blob-wrap {
+  transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.home-loop-blob-sage {
+  width: min(92vw, 680px);
+  height: min(92vw, 640px);
+  background: radial-gradient(
+    closest-side,
+    rgba(4, 117, 84, 0.21) 0%,
+    rgba(4, 117, 84, 0.11) 42%,
+    rgba(4, 117, 84, 0.03) 72%,
+    transparent 100%
+  );
+}
+
+.home-loop-blob-teal {
+  width: min(96vw, 720px);
+  height: min(96vw, 660px);
+  background: radial-gradient(
+    closest-side,
+    rgba(110, 185, 200, 0.34) 0%,
+    rgba(110, 185, 200, 0.17) 44%,
+    rgba(110, 185, 200, 0.04) 74%,
+    transparent 100%
+  );
+}
+
+[data-theme="dark"] .home-loop-blob-sage {
+  background: radial-gradient(
+    closest-side,
+    rgba(4, 117, 84, 0.18) 0%,
+    rgba(4, 117, 84, 0.08) 44%,
+    rgba(4, 117, 84, 0.02) 72%,
+    transparent 100%
+  );
+}
+
+[data-theme="dark"] .home-loop-blob-teal {
+  background: radial-gradient(
+    closest-side,
+    rgba(66, 138, 156, 0.16) 0%,
+    rgba(66, 138, 156, 0.07) 44%,
+    rgba(66, 138, 156, 0.02) 74%,
+    transparent 100%
+  );
+}
+
+.home-loop-hero-fade {
+  background: linear-gradient(to bottom, transparent 0%, var(--bg) 100%);
+}
+
+/* Loop edge-to-edge ticker: full width, square ends, thin top and bottom sage rim only */
+.home-loop-ticker > div {
+  padding: 0;
+}
+
+.home-loop-ticker .ticker-strip-surface {
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 1px solid var(--ticker-rim);
+  border-bottom: 1px solid var(--ticker-rim);
+}
+
+.home-loop-ticker .ticker-strip-surface::before {
+  display: none;
+}
+
+/* Loop deck corners only: 18px outer card, 12px inner rim and photo inset.
+   Surfaces, rims, and scrims inherit the classic deck tokens unchanged. */
+.home-loop-deck .athlete-card-rim,
+.home-loop-deck .athlete-card-back,
+.home-loop-deck button.group.rounded-2xl {
+  border-radius: 18px;
+}
+
+.home-loop-deck .athlete-card-rim::after {
+  border-radius: 12px;
+}
+
+.home-loop-deck .athlete-card-face.athlete-card-rim-framed > button {
+  border-radius: 16px;
+}
+
+.home-loop-deck .athlete-card-face.athlete-card-rim-framed > button > div {
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-loop-blob-wrap {
+    transition: none;
+    transform: none !important;
+  }
+}
+
+
+

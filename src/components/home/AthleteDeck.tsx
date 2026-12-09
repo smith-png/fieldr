@@ -27,6 +27,10 @@ interface AthleteDeckProps {
   seasonLoaded: boolean
   /** 'hero' = compact swipe-stack inside the desktop hero (no section header); 'section' = the standalone section */
   variant?: 'section' | 'hero'
+  /** Centers the hero deck stage and controls at min(70vw, 270px) (used by Loop home layout) */
+  centered?: boolean
+  /** Optional listener invoked when the active card index changes */
+  onActiveIndexChange?: (index: number) => void
 }
 
 type DeckPhase = 'closed' | 'dealing' | 'open'
@@ -34,8 +38,11 @@ type DeckPhase = 'closed' | 'dealing' | 'open'
 export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   activeSeasonId,
   seasonLoaded,
-  variant = 'section'
+  variant = 'section',
+  centered = false,
+  onActiveIndexChange
 }) => {
+  const isHeroCentered = variant === 'hero' && centered
   const reducedMotion = Boolean(useReducedMotion())
   const initialSession = getDeckSessionState()
 
@@ -82,12 +89,19 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
 
   const mobileDragX = useMotionValue(0)
   const mobileDragRotate = useTransform(mobileDragX, [-200, 0, 200], [-12, 0, 12])
-  // The hero deck always uses the single swipeable stack (same behaviour as mobile)
-  const isPhone = variant === 'hero' || viewportWidth < 640
-  const fanSpacing = useMemo(
-    () => (viewportWidth >= 1024 ? 134 : viewportWidth >= 768 ? 98 : 78),
-    [viewportWidth]
-  )
+  // Classic hero uses the compact swipe-stack; Loop centered hero reuses the full fan-out across viewports
+  const isPhone = isHeroCentered ? false : variant === 'hero' || viewportWidth < 640
+  const isCompactLoopFan = isHeroCentered && viewportWidth < 640
+  const fanSpacing = useMemo(() => {
+    if (isCompactLoopFan) {
+      const cardW = Math.min(viewportWidth * 0.64, 245)
+      const cardH = cardW * 1.4
+      const outerRad = (8 * Math.PI) / 180
+      const outerHalfW = (cardW * 0.86 * Math.cos(outerRad) + cardH * 0.86 * Math.sin(outerRad)) / 2
+      return Math.max(18, Math.floor((viewportWidth / 2 - 12 - outerHalfW) / 2))
+    }
+    return viewportWidth >= 1024 ? 134 : viewportWidth >= 768 ? 98 : 78
+  }, [isCompactLoopFan, viewportWidth])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -424,6 +438,12 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
     [deckPhase, players.length, focusCard, safeActiveIndex, mobileDragX]
   )
 
+  useEffect(() => {
+    if (onActiveIndexChange) {
+      onActiveIndexChange(safeActiveIndex)
+    }
+  }, [onActiveIndexChange, safeActiveIndex])
+
   if (status === 'empty') return null
 
   const isOpenPhase = deckPhase === 'open'
@@ -475,16 +495,18 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const bodyNode = (
     <>
       {status === 'loading' ? (
-        <AthleteDeckSkeleton variant={variant} />
+        <AthleteDeckSkeleton variant={variant} centered={centered} />
       ) : (
         <div role="region" aria-label="Featured athletes" onKeyDown={handleRegionKeyDown}>
           {deckPhase === 'closed' ? (
             <div
               ref={closedRowRef}
               className={
-                variant === 'hero'
-                  ? HERO_DECK_STAGE_CLASS
-                  : SECTION_DECK_STAGE_CLASS
+                isHeroCentered
+                  ? 'relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center touch-pan-y'
+                  : variant === 'hero'
+                    ? HERO_DECK_STAGE_CLASS
+                    : SECTION_DECK_STAGE_CLASS
               }
             >
               <div className="flex items-center justify-center">
@@ -497,7 +519,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   onKeyDown={handleDeckKeyDown}
                   onClick={handleDeckClick}
                   aria-label="Tap to draw featured athletes"
-                  className={`group relative block ${DECK_CARD_SIZE_CLASS} rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg`}
+                  className={`group relative block ${
+                    isHeroCentered ? 'w-[min(64vw,245px)] aspect-[5/7]' : DECK_CARD_SIZE_CLASS
+                  } rounded-2xl touch-pan-y select-none cursor-pointer transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.985] motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-4 focus-visible:ring-offset-bg`}
                 >
                   {/* Always 3 decorative stacked edges behind the top card (independent of player count) */}
                   {CLOSED_STACK_ALL_EDGES.slice()
@@ -557,6 +581,45 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 </button>
               </div>
               )}
+            </div>
+          ) : reducedMotion && isHeroCentered ? (
+            <div
+              key={`reduced-fan-${dealNonce}`}
+              className="relative h-[calc(min(64vw,245px)*1.4+64px)] flex items-center justify-center overflow-visible"
+            >
+              {players.map((player, idx) => {
+                const code = getNormalizedCode(player)
+                const rel = getRelativeFanOffset(idx, safeActiveIndex, players.length)
+                const isCenter = rel === 0
+                const basePose = getFanPose(rel, fanSpacing)
+                const pose = isCompactLoopFan ? { ...basePose, rotate: rel * 4 } : basePose
+                return (
+                  <div
+                    key={`${dealNonce}-${player.id}`}
+                    style={{
+                      transform: `translate3d(${pose.x}px, ${pose.y}px, 0) rotate(${pose.rotate}deg) scale(${pose.scale})`,
+                      opacity: pose.opacity,
+                      zIndex: pose.zIndex
+                    }}
+                    className="absolute w-[min(64vw,245px)] transition-opacity duration-200"
+                  >
+                    <AthleteCard
+                      player={player}
+                      isCenter={isCenter}
+                      isFaceUp
+                      initialFaceUp
+                      isOpen={isCenter && openCode === code}
+                      sheenTrigger={0}
+                      enableHoverTilt={false}
+                      reducedMotion
+                      tabIndex={isCenter ? 0 : -1}
+                      buttonRef={(el) => { cardButtonRefs.current[idx] = el }}
+                      onSelect={() => handleCardSelect(idx, code)}
+                      onCloseDetails={() => setOpenCode(null)}
+                    />
+                  </div>
+                )
+              })}
             </div>
           ) : reducedMotion ? (
             <div
@@ -690,12 +753,18 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
               dragElastic={0.14}
               onDragStart={() => setIsDragging(true)}
               onDragEnd={handleDesktopDragEnd}
-              className="relative h-[364px] md:h-[388px] lg:h-[408px] flex items-center justify-center overflow-visible touch-pan-y"
+              className={`relative ${
+                isHeroCentered
+                  ? 'h-[calc(min(64vw,245px)*1.4+64px)]'
+                  : 'h-[364px] md:h-[388px] lg:h-[408px]'
+              } flex items-center justify-center overflow-visible touch-pan-y`}
             >
               {isDealingPhase && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute w-[214px] md:w-[228px] lg:w-[240px] aspect-[5/7]"
+                  className={`pointer-events-none absolute ${
+                    isHeroCentered ? 'w-[min(64vw,245px)]' : 'w-[214px] md:w-[228px] lg:w-[240px]'
+                  } aspect-[5/7]`}
                   style={{ zIndex: 0, transform: `translateX(${dealOffsetX}px)` }}
                 >
                   {CLOSED_STACK_ALL_EDGES.slice()
@@ -715,7 +784,8 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 const code = getNormalizedCode(player)
                 const rel = getRelativeFanOffset(idx, safeActiveIndex, players.length)
                 const isCenter = rel === 0
-                const pose = getFanPose(rel, fanSpacing)
+                const basePose = getFanPose(rel, fanSpacing)
+                const pose = isCompactLoopFan ? { ...basePose, rotate: rel * 4 } : basePose
                 const startPose = getStackStartPose(idx)
                 const dealStep = Math.max(0, rel - minRelOffset)
 
@@ -735,7 +805,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                       zIndex: pose.zIndex,
                       pointerEvents: isOpenPhase ? 'auto' : 'none'
                     }}
-                    className="absolute w-[214px] md:w-[228px] lg:w-[240px]"
+                    className={`absolute ${
+                      isHeroCentered ? 'w-[min(64vw,245px)]' : 'w-[214px] md:w-[228px] lg:w-[240px]'
+                    }`}
                   >
                     <div
                       className={breatheActive ? 'athlete-card-breathe' : 'athlete-card-breathe athlete-card-breathe-paused'}
@@ -765,9 +837,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
 
           {/* Fixed-height control bar slot to avoid layout shift between closed and open */}
           <div
-            className={`${DECK_CONTROLS_ROW_BASE_CLASS} ${
-              variant === 'hero' ? 'justify-end' : 'justify-center'
-            }`}
+            className={`${
+              isHeroCentered ? 'mt-3.5 h-11 flex items-center gap-4' : DECK_CONTROLS_ROW_BASE_CLASS
+            } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
           >
             {deckPhase === 'closed' && (
               <button
@@ -862,7 +934,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       <div
         ref={sectionRef as React.RefObject<HTMLDivElement>}
         id="athlete-deck-hero"
-        className={HERO_DECK_WRAPPER_CLASS}
+        className={isHeroCentered ? 'w-full mx-auto' : HERO_DECK_WRAPPER_CLASS}
       >
         {bodyNode}
       </div>

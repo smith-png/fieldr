@@ -1,5 +1,12 @@
 import { logError } from '../logger'
-import type { CarouselItem, PrimaryIconVariant, Season, SiteSettings, Sport } from '../../types'
+import type {
+  CarouselItem,
+  HomeLayoutVariant,
+  PrimaryIconVariant,
+  Season,
+  SiteSettings,
+  Sport
+} from '../../types'
 import type { SportSlug } from '../sports'
 import { AppError } from '../errors'
 import { publicCache } from '../publicCache'
@@ -190,6 +197,7 @@ const supabaseSiteService: SiteService = {
       result[row.key] = row.value
     }
     syncCachedPrimaryIcon(normalizePrimaryIcon(result.primary_icon))
+    syncCachedHomeLayout(normalizeHomeLayout(result.home_layout))
     return result
   },
 
@@ -277,6 +285,7 @@ export async function getConfettiFallSpeedSetting(): Promise<number | null> {
 const PUBLIC_TICKER_CACHE_KEY = 'fieldr_public_ticker_v1'
 const PUBLIC_HOME_CACHE_KEY = 'fieldr_public_home_v1'
 const PUBLIC_PRIMARY_ICON_CACHE_KEY = 'fieldr_public_primary_icon_v1'
+const PUBLIC_HOME_LAYOUT_CACHE_KEY = 'fieldr_public_home_layout_v1'
 const HOME_CACHE_TTL_MS = 5 * 60 * 1000
 
 export const DEFAULT_PRIMARY_ICON: PrimaryIconVariant = 'classic'
@@ -419,6 +428,146 @@ async function getPrimaryIconSetting(force = false): Promise<PrimaryIconVariant>
   }
 }
 
+export const DEFAULT_HOME_LAYOUT: HomeLayoutVariant = 'classic'
+
+export function normalizeHomeLayout(raw: unknown): HomeLayoutVariant {
+  if (raw === 'loop' || raw === 'classic') {
+    return raw
+  }
+  return DEFAULT_HOME_LAYOUT
+}
+
+function readStoredHomeLayout(): { value: HomeLayoutVariant; timestamp: number } | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    const raw = window.localStorage.getItem(PUBLIC_HOME_LAYOUT_CACHE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const obj = parsed as { value?: unknown; timestamp?: unknown }
+    if (typeof obj.timestamp !== 'number' || !Number.isFinite(obj.timestamp)) return null
+    return {
+      value: normalizeHomeLayout(obj.value),
+      timestamp: obj.timestamp
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeStoredHomeLayout(value: HomeLayoutVariant, timestamp: number): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    window.localStorage.setItem(
+      PUBLIC_HOME_LAYOUT_CACHE_KEY,
+      JSON.stringify({ value, timestamp })
+    )
+  } catch {
+    // Ignore localStorage errors
+  }
+}
+
+const initialStoredHomeLayout = readStoredHomeLayout()
+let cachedHomeLayout: HomeLayoutVariant =
+  initialStoredHomeLayout?.value ?? DEFAULT_HOME_LAYOUT
+let cachedHomeLayoutAt: number = initialStoredHomeLayout?.timestamp ?? 0
+let pendingHomeLayoutPromise: Promise<HomeLayoutVariant> | null = null
+const homeLayoutListeners = new Set<() => void>()
+
+function notifyHomeLayoutListeners(): void {
+  for (const listener of homeLayoutListeners) {
+    listener()
+  }
+}
+
+function syncCachedHomeLayout(value: HomeLayoutVariant, timestamp = Date.now()): void {
+  const normalized = normalizeHomeLayout(value)
+  const changed = cachedHomeLayout !== normalized
+  cachedHomeLayout = normalized
+  cachedHomeLayoutAt = timestamp
+  writeStoredHomeLayout(normalized, timestamp)
+  if (publicCache.siteSettings.loaded) {
+    publicCache.siteSettings = {
+      loaded: true,
+      value: { ...publicCache.siteSettings.value, home_layout: normalized }
+    }
+  }
+  if (changed) {
+    notifyHomeLayoutListeners()
+  }
+}
+
+export function getHomeLayoutSnapshot(): HomeLayoutVariant {
+  return cachedHomeLayout
+}
+
+export function subscribeHomeLayout(listener: () => void): () => void {
+  homeLayoutListeners.add(listener)
+  void getHomeLayoutSetting()
+  return () => {
+    homeLayoutListeners.delete(listener)
+  }
+}
+
+export async function getHomeLayoutSetting(force = false): Promise<HomeLayoutVariant> {
+  if (
+    !force &&
+    publicCache.siteSettings.loaded &&
+    publicCache.siteSettings.value.home_layout !== undefined
+  ) {
+    const fromCache = normalizeHomeLayout(publicCache.siteSettings.value.home_layout)
+    if (fromCache !== cachedHomeLayout) {
+      syncCachedHomeLayout(fromCache)
+    }
+    return cachedHomeLayout
+  }
+
+  if (
+    !force &&
+    cachedHomeLayoutAt > 0 &&
+    Date.now() - cachedHomeLayoutAt < HOME_CACHE_TTL_MS
+  ) {
+    return cachedHomeLayout
+  }
+
+  if (!force && pendingHomeLayoutPromise) {
+    return pendingHomeLayoutPromise
+  }
+
+  const run = async (): Promise<HomeLayoutVariant> => {
+    try {
+      if (!supabase) return cachedHomeLayout
+
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('key, value')
+        .eq('key', 'home_layout')
+        .limit(1)
+        .maybeSingle()
+
+      if (error) {
+        return cachedHomeLayout
+      }
+
+      const resolved = normalizeHomeLayout(data?.value)
+      syncCachedHomeLayout(resolved)
+      return resolved
+    } catch {
+      return cachedHomeLayout
+    }
+  }
+
+  const promise = run()
+  pendingHomeLayoutPromise = promise
+  try {
+    return await promise
+  } finally {
+    if (pendingHomeLayoutPromise === promise) {
+      pendingHomeLayoutPromise = null
+    }
+  }
+}
+
 interface PublicTickerCachePayload {
   items: string[]
   ticker_speed?: number
@@ -433,6 +582,7 @@ export interface PublicHomeCachePayload {
   sports: Sport[]
   tickerItems: string[]
   tickerSpeed: number
+  homeLayout?: HomeLayoutVariant
 }
 
 export function sanitizeTickerTexts(raw: unknown): string[] {
@@ -632,6 +782,8 @@ export function readCachedPublicHome(): PublicHomeCachePayload | null {
 
     const tickerItems = sanitizeTickerTexts(obj.tickerItems)
     const tickerSpeed = normalizeTickerSpeed(obj.tickerSpeed)
+    const homeLayout =
+      obj.homeLayout !== undefined ? normalizeHomeLayout(obj.homeLayout) : undefined
 
     return {
       version: 1,
@@ -640,7 +792,8 @@ export function readCachedPublicHome(): PublicHomeCachePayload | null {
       playerCounts,
       sports,
       tickerItems,
-      tickerSpeed
+      tickerSpeed,
+      ...(homeLayout ? { homeLayout } : {})
     }
   } catch {
     return null
@@ -679,7 +832,10 @@ export function writeCachedPublicHome(
           }))
         : [],
       tickerItems: sanitizeTickerTexts(data.tickerItems),
-      tickerSpeed: normalizeTickerSpeed(data.tickerSpeed)
+      tickerSpeed: normalizeTickerSpeed(data.tickerSpeed),
+      ...(data.homeLayout !== undefined
+        ? { homeLayout: normalizeHomeLayout(data.homeLayout) }
+        : {})
     }
     window.localStorage.setItem(PUBLIC_HOME_CACHE_KEY, JSON.stringify(payload))
   } catch {
@@ -739,6 +895,9 @@ export const updateSiteSetting = async (key: string, value: unknown) => {
     writeCachedTickerSpeed(value)
   } else if (key === 'primary_icon') {
     syncCachedPrimaryIcon(normalizePrimaryIcon(value))
+  } else if (key === 'home_layout') {
+    syncCachedHomeLayout(normalizeHomeLayout(value))
+    invalidateCachedPublicHome()
   }
 }
 export { FALLBACK_CAROUSEL_TEXTS }

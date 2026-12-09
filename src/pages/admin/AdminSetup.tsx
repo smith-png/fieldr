@@ -24,6 +24,7 @@ import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import {
   DEFAULT_AUCTION_SETTINGS,
+  DEFAULT_HOME_LAYOUT,
   DEFAULT_PRIMARY_ICON,
   DEFAULT_TICKER_SPEED,
   addSportRole,
@@ -38,6 +39,7 @@ import {
   getSports,
   getTeams,
   getTickerSpeedMultiplier,
+  normalizeHomeLayout,
   normalizePrimaryIcon,
   normalizeTickerSpeed,
   renameSportRole,
@@ -119,6 +121,7 @@ const MarkdownContent = lazyWithRetry(() =>
 import type {
   AuctionSettings,
   CarouselItem,
+  HomeLayoutVariant,
   PageContentSetting,
   PrimaryIconVariant,
   Season,
@@ -153,6 +156,23 @@ function parseDisplayGroup(raw: string | null): DisplayGroup {
   }
   return 'homepage'
 }
+
+const HOME_LAYOUT_OPTIONS: readonly {
+  value: HomeLayoutVariant
+  label: string
+  description: string
+}[] = [
+  {
+    value: 'classic',
+    label: 'Classic',
+    description: 'Current full-width Fieldr hero, sport breakdown, and standard footer.'
+  },
+  {
+    value: 'loop',
+    label: 'Loop',
+    description: 'Centered athlete deck over a soft sage-teal backdrop with compact footer.'
+  }
+]
 
 const PRIMARY_ICON_OPTIONS: readonly {
   value: PrimaryIconVariant
@@ -292,6 +312,15 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   const [primaryIconSaved, setPrimaryIconSaved] = useState<boolean>(false)
   const [primaryIconError, setPrimaryIconError] = useState<string | null>(null)
   const primaryIconSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Home Layout State (classic | loop, default classic)
+  const [savedHomeLayout, setSavedHomeLayout] =
+    useState<HomeLayoutVariant>(DEFAULT_HOME_LAYOUT)
+  const [homeLayout, setHomeLayout] = useState<HomeLayoutVariant>(DEFAULT_HOME_LAYOUT)
+  const [isSavingHomeLayout, setIsSavingHomeLayout] = useState<boolean>(false)
+  const [homeLayoutSaved, setHomeLayoutSaved] = useState<boolean>(false)
+  const [homeLayoutError, setHomeLayoutError] = useState<string | null>(null)
+  const homeLayoutSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Test Confetti on Projector State (4s cooldown, 3s error message)
   const [isConfettiTestCoolingDown, setIsConfettiTestCoolingDown] = useState<boolean>(false)
@@ -452,6 +481,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       const loadedPrimaryIcon = normalizePrimaryIcon(settings.primary_icon)
       setSavedPrimaryIcon(loadedPrimaryIcon)
       setPrimaryIcon(loadedPrimaryIcon)
+      const loadedHomeLayout = normalizeHomeLayout(settings.home_layout)
+      setSavedHomeLayout(loadedHomeLayout)
+      setHomeLayout(loadedHomeLayout)
       const initialPage = settings[selectedPageKey] as PageContentSetting | undefined
       if (initialPage) {
         setPageTitle(initialPage.title || '')
@@ -898,8 +930,51 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       if (primaryIconSavedTimerRef.current) {
         clearTimeout(primaryIconSavedTimerRef.current)
       }
+      if (homeLayoutSavedTimerRef.current) {
+        clearTimeout(homeLayoutSavedTimerRef.current)
+      }
     }
   }, [])
+
+  const isHomeLayoutDirty = homeLayout !== savedHomeLayout
+
+  const handleSaveHomeLayout = async () => {
+    if (!isHomeLayoutDirty || isSavingHomeLayout) return
+    const normalized = normalizeHomeLayout(homeLayout)
+    try {
+      setIsSavingHomeLayout(true)
+      setHomeLayoutError(null)
+      setHomeLayoutSaved(false)
+      await updateSiteSetting('home_layout', normalized)
+      setSavedHomeLayout(normalized)
+      setHomeLayout(normalized)
+      setSiteSettings((prev) => {
+        const next = { ...prev, home_layout: normalized }
+        publicCache.siteSettings = { loaded: true, value: next }
+        return next
+      })
+      setHomeLayoutSaved(true)
+      if (homeLayoutSavedTimerRef.current) {
+        clearTimeout(homeLayoutSavedTimerRef.current)
+      }
+      homeLayoutSavedTimerRef.current = setTimeout(() => {
+        setHomeLayoutSaved(false)
+        homeLayoutSavedTimerRef.current = null
+      }, 2500)
+    } catch (err) {
+      setHomeLayoutSaved(false)
+      setHomeLayoutError(getErrorMessage(err, 'Failed to save home layout'))
+    } finally {
+      setIsSavingHomeLayout(false)
+    }
+  }
+
+  const handleResetHomeLayout = () => {
+    if (isSavingHomeLayout) return
+    setHomeLayout(DEFAULT_HOME_LAYOUT)
+    setHomeLayoutSaved(false)
+    setHomeLayoutError(null)
+  }
 
   const showConfettiTestError = (message: string) => {
     setConfettiTestError(message)
@@ -1288,7 +1363,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   }
 
   const displayGroupDirty: Record<DisplayGroup, boolean> = {
-    homepage: isTickerSpeedDirty || isPrimaryIconDirty,
+    homepage: isTickerSpeedDirty || isPrimaryIconDirty || isHomeLayoutDirty,
     auction: isAuctionFormDirty,
     effects: isConfettiSpeedDirty,
     media: false
@@ -1802,6 +1877,108 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   disabled={!isPrimaryIconDirty || isSavingPrimaryIcon}
                   isLoading={isSavingPrimaryIcon}
                   onClick={() => void handleSavePrimaryIcon()}
+                  className="rounded-full px-5 self-end sm:self-auto"
+                >
+                  Save
+                </Button>
+              </div>
+            </section>
+
+            {/* Card 3: Home layout */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Home layout
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Switch between the Classic home page and the optional Loop hero layout.
+                  </p>
+                </div>
+
+                <div className="shrink-0 self-start sm:self-center min-h-[20px] flex items-center">
+                  {homeLayoutSaved && !isHomeLayoutDirty && (
+                    <span className="text-xs text-accent-bright inline-flex items-center gap-1">
+                      <Check size={14} weight="regular" />
+                      <span>Saved</span>
+                    </span>
+                  )}
+                  {isHomeLayoutDirty && (
+                    <span className="text-xs text-muted inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-accent-bright"
+                      />
+                      <span>Unsaved changes</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div
+                  role="radiogroup"
+                  aria-label="Home layout"
+                  className="inline-grid grid-cols-2 p-1 rounded-full bg-bg border border-border w-full sm:w-auto sm:min-w-[260px]"
+                >
+                  {HOME_LAYOUT_OPTIONS.map((opt) => {
+                    const isSelected = homeLayout === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={isSavingHomeLayout}
+                        onClick={() => {
+                          setHomeLayout(opt.value)
+                          setHomeLayoutSaved(false)
+                          setHomeLayoutError(null)
+                        }}
+                        className={`min-h-[40px] px-5 py-2 rounded-full text-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
+                          isSelected
+                            ? 'bg-surface text-text font-semibold shadow-sm border border-border/80'
+                            : 'text-muted hover:text-text font-medium border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <p className="text-xs text-muted">
+                  {HOME_LAYOUT_OPTIONS.find((opt) => opt.value === homeLayout)?.description}
+                </p>
+              </div>
+
+              {homeLayoutError && (
+                <p role="alert" className="text-xs text-error">
+                  {homeLayoutError}
+                </p>
+              )}
+
+              <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  leftIcon={ArrowCounterClockwise}
+                  disabled={isSavingHomeLayout || homeLayout === DEFAULT_HOME_LAYOUT}
+                  onClick={handleResetHomeLayout}
+                  className="rounded-full self-start sm:self-auto"
+                >
+                  Reset to default
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  leftIcon={FloppyDisk}
+                  disabled={!isHomeLayoutDirty || isSavingHomeLayout}
+                  isLoading={isSavingHomeLayout}
+                  onClick={() => void handleSaveHomeLayout()}
                   className="rounded-full px-5 self-end sm:self-auto"
                 >
                   Save

@@ -391,6 +391,7 @@ What the Owner Panel shows:
 
 - **Typography**:
   - Headings: `Syne` (`font-syne`, weights 500, 600, 700, 800).
+  - Home hero tagline: uses `Syne` at a lighter weight (`500`).
   - Body text: `DM Sans` (`font-sans`, weights 300, 400, 400 italic, 500, 600, 700).
   - Small labels, codes, and dot-matrix accents: `DotGothic16` and monospace tabular numerals (`tabular-nums`).
   - All three font families are bundled locally via `@fontsource/*` in `src/main.tsx`.

@@ -251,6 +251,8 @@ export interface PageContentSetting {
 
 export type PrimaryIconVariant = 'classic' | 'floodlights' | 'flames'
 
+export type HomeLayoutVariant = 'classic' | 'loop'
+
 export interface SiteSettings {
   help_page?: PageContentSetting
   about_page?: PageContentSetting
@@ -260,6 +262,7 @@ export interface SiteSettings {
     window_duration_seconds?: number
   }
   primary_icon?: PrimaryIconVariant
+  home_layout?: HomeLayoutVariant
   [key: string]: unknown
 }
 

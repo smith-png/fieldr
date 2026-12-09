@@ -1,4 +1,12 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowUpRight } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -16,6 +24,8 @@ import {
   DEFAULT_TICKER_SPEED,
   FALLBACK_CAROUSEL_TEXTS,
   getCarouselItems,
+  getHomeLayoutSetting,
+  getHomeLayoutSnapshot,
   getTickerSpeedSetting,
   isHomeCacheFresh,
   normalizeTickerSpeed,
@@ -23,6 +33,7 @@ import {
   readCachedPublicTicker,
   removeCachedPublicTicker,
   sanitizeTickerTexts,
+  subscribeHomeLayout,
   writeCachedPublicHome,
   writeCachedPublicTicker
 } from '../../lib/data/site'
@@ -43,6 +54,12 @@ const loadAthleteDeck = () =>
   }))
 
 const LazyAthleteDeck = lazyWithRetry(loadAthleteDeck)
+
+const LazyHomeLoopLayout = lazyWithRetry(() =>
+  import('../../components/home/HomeLoopLayout').then((m) => ({
+    default: m.HomeLoopLayout
+  }))
+)
 
 const AthleteDeckPlaceholder: React.FC = () => (
   <section
@@ -74,6 +91,7 @@ const HERO_WORD = 'Fieldr'
 let hasPlayedHomeHeroEntrance = false
 
 export const HomePage: React.FC = () => {
+  const homeLayout = useSyncExternalStore(subscribeHomeLayout, getHomeLayoutSnapshot)
   const initialHomeCache = useMemo(() => readCachedPublicHome(), [])
   const initialTickerCache = useMemo(() => readCachedPublicTicker(), [])
 
@@ -313,13 +331,15 @@ export const HomePage: React.FC = () => {
         playerRowsResult,
         sportsResult,
         carouselResult,
-        tickerSpeedResult
+        tickerSpeedResult,
+        homeLayoutResult
       ] = await Promise.allSettled([
         seasonPromise,
         playerRowsPromise,
         getSports(),
         getCarouselItems(true),
-        getTickerSpeedSetting()
+        getTickerSpeedSetting(),
+        getHomeLayoutSetting()
       ])
 
       if (!mounted) return
@@ -460,7 +480,11 @@ export const HomePage: React.FC = () => {
           playerCounts: resolvedCounts,
           sports: resolvedSports,
           tickerItems: cacheableTickerItems,
-          tickerSpeed: resolvedSpeed
+          tickerSpeed: resolvedSpeed,
+          homeLayout:
+            homeLayoutResult.status === 'fulfilled'
+              ? homeLayoutResult.value
+              : getHomeLayoutSnapshot()
         })
       }
     }
@@ -524,6 +548,27 @@ export const HomePage: React.FC = () => {
   }, [activeSeason?.name])
 
   const playHeroIntro = animateHeroEntrance && !shouldReduceMotion
+
+  if (homeLayout === 'loop') {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-bg" aria-hidden="true" />}>
+        <LazyHomeLoopLayout
+          activeSeason={activeSeason}
+          hasLoadedSeason={hasLoadedSeason}
+          carouselItems={carouselItems}
+          tickerSpeed={tickerSpeed}
+          playerCounts={playerCounts}
+          hasLoadedCounts={hasLoadedCounts}
+          sports={sports}
+          isMenuOpen={isMenuOpen}
+          onOpenMenu={handleOpenMenu}
+          onCloseMenu={handleCloseMenu}
+          onScrollToRosters={handleScrollToRosters}
+          LazyAthleteDeck={LazyAthleteDeck}
+        />
+      </Suspense>
+    )
+  }
 
   return (
     <div
