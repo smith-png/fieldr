@@ -4,6 +4,7 @@ import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } 
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import type { PublicPlayer } from '../../types'
 import { AthleteCard, AthleteCardBack, AthleteDeckSkeleton } from './AthleteCard'
+import { measureStableViewportHeight } from './heroViewport'
 import {
   CLOSED_STACK_ALL_EDGES,
   DECK_CARD_SIZE_CLASS,
@@ -69,7 +70,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
     typeof window !== 'undefined' ? window.innerWidth : 1024
   )
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerHeight : 800
+    typeof window !== 'undefined' ? measureStableViewportHeight() || 800 : 800
   )
   const [hasFinePointer, setHasFinePointer] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -155,11 +156,30 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return
+    let lastWidth = window.innerWidth
+    let orientationRafId: number | null = null
+
+    // Ignore height-only resize events (mobile/tablet toolbar collapse/expand)
     const onResize = () => {
-      setViewportWidth(window.innerWidth)
-      setViewportHeight(window.innerHeight)
+      const nextWidth = window.innerWidth
+      if (nextWidth === lastWidth) return
+      lastWidth = nextWidth
+      setViewportWidth(nextWidth)
+      setViewportHeight(measureStableViewportHeight() || 800)
     }
+
+    const onOrientationChange = () => {
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      orientationRafId = window.requestAnimationFrame(() => {
+        orientationRafId = null
+        lastWidth = window.innerWidth
+        setViewportWidth(lastWidth)
+        setViewportHeight(measureStableViewportHeight() || 800)
+      })
+    }
+
     window.addEventListener('resize', onResize, { passive: true })
+    window.addEventListener('orientationchange', onOrientationChange, { passive: true })
 
     const mq =
       typeof window.matchMedia === 'function'
@@ -173,7 +193,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
     }
 
     return () => {
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
       window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onOrientationChange)
       if (mq) {
         if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', onPointerChange)
         else mq.removeListener(onPointerChange)

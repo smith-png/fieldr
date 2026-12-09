@@ -1,5 +1,10 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { HeroArc } from './HeroArc'
+import { measureStableViewportHeight } from './heroViewport'
+
+// Latch across the page lifecycle so the wordmark intro runs at most once per page load
+// and never restarts on resize, orientation, or browser toolbar changes.
+let hasPlayedHeroWordIntro = false
 
 interface HeroWordProps {
   word: string
@@ -11,16 +16,32 @@ interface HeroWordProps {
 export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = false }) => {
   const stageRef = useRef<HTMLDivElement>(null)
   const wordRef = useRef<HTMLHeadingElement>(null)
+  const [isIntroAnimating, setIsIntroAnimating] = useState<boolean>(
+    () => playIntro && !hasPlayedHeroWordIntro
+  )
+
+  useEffect(() => {
+    if (playIntro) {
+      hasPlayedHeroWordIntro = true
+    }
+  }, [playIntro])
 
   // Measure the word and each letter so every letter shows its slice of one shared sheen band.
   // On mobile (<640px), fit the wordmark + 4px echo cleanly inside 20px side margins.
+  // Ignores height-only resize events (browser toolbar collapse/expand).
   useEffect(() => {
     const el = wordRef.current
     if (!el) return
+    let lastViewportWidth = window.innerWidth
+    let lastElWidth = 0
+    let rafId: number | null = null
+    let orientationRafId: number | null = null
+
     const measure = () => {
       const stage = stageRef.current
-      if (stage && window.innerWidth < 640) {
-        const targetW = Math.max(200, window.innerWidth - 46)
+      const viewportWidth = window.innerWidth
+      if (stage && viewportWidth < 640) {
+        const targetW = Math.max(200, viewportWidth - 46)
         const currentW = el.scrollWidth
         const currentFs = parseFloat(window.getComputedStyle(el).fontSize)
         if (currentW > 0 && currentFs > 0 && Math.abs(currentW - targetW) > 2) {
@@ -37,12 +58,14 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
         stage.style.removeProperty('--hero-mobile-fs')
       }
 
-      el.style.setProperty('--hw', `${el.offsetWidth}px`)
+      const measuredW = el.offsetWidth
+      lastElWidth = measuredW
+      el.style.setProperty('--hw', `${measuredW}px`)
       el.querySelectorAll<HTMLElement>('[data-hero-char]').forEach((c) => {
         c.style.setProperty('--cx', `${c.offsetLeft}px`)
       })
     }
-    let rafId: number | null = null
+
     const scheduleMeasure = () => {
       if (rafId !== null) return
       rafId = window.requestAnimationFrame(() => {
@@ -50,21 +73,47 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
         measure()
       })
     }
+
+    const onWindowResize = () => {
+      const nextWidth = window.innerWidth
+      if (nextWidth === lastViewportWidth) return
+      lastViewportWidth = nextWidth
+      scheduleMeasure()
+    }
+
+    const onElementResize = () => {
+      if (el.offsetWidth === lastElWidth) return
+      scheduleMeasure()
+    }
+
+    const onOrientationChange = () => {
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      orientationRafId = window.requestAnimationFrame(() => {
+        orientationRafId = null
+        lastViewportWidth = window.innerWidth
+        scheduleMeasure()
+      })
+    }
+
     measure()
     void document.fonts?.ready.then(scheduleMeasure)
-    window.addEventListener('resize', scheduleMeasure)
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleMeasure) : null
+    window.addEventListener('resize', onWindowResize, { passive: true })
+    window.addEventListener('orientationchange', onOrientationChange, { passive: true })
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onElementResize) : null
     ro?.observe(el)
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId)
-      window.removeEventListener('resize', scheduleMeasure)
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('orientationchange', onOrientationChange)
       ro?.disconnect()
     }
   }, [word])
 
   // Two-phase scroll-linked intro:
-  // - 0 to 50% (280px): pinned at the top, driven by wheel / swipe / keys.
-  // - 50 to 100% (next 280px): pin releases seamlessly and real scrollY drives the second half.
+  // - 0 to 50%: pinned at the hero top, driven by wheel / swipe / keys.
+  // - 50 to 100%: pin releases seamlessly and scrollY relative to the hero's own top drives the second half.
+  // - Pin distance is computed once in svh units on mount and updated only on width or orientation change.
   useEffect(() => {
     if (typeof window === 'undefined') return
     const el = wordRef.current
@@ -76,18 +125,45 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
         : null
     if (mq?.matches) return
 
-    const TOTAL_DISTANCE = 560 // 280px pinned (0..50%) + 280px real scroll (50..100%)
-    const SCROLL_DISTANCE = 280
     const PIN_PROGRESS = 0.5
     const SHEEN_START = 18
     const SHEEN_END = 125 // band fully past the last letter
     const TOP_REST_MS = 400
 
-    const startsScrolled = window.scrollY > 0
+    let lastViewportWidth = window.innerWidth
+    let lockedSvh = measureStableViewportHeight() || 800
+    let scrollDistance = Math.round(Math.min(320, Math.max(220, lockedSvh * 0.35)))
+    let totalDistance = scrollDistance * 2
+    let heroRestTop = 0
+
+    const measureHeroMetrics = () => {
+      lockedSvh = measureStableViewportHeight() || 800
+      scrollDistance = Math.round(Math.min(320, Math.max(220, lockedSvh * 0.35)))
+      totalDistance = scrollDistance * 2
+
+      const heroContainer =
+        el.closest<HTMLElement>('.hero-mobile-fold') ?? el.closest<HTMLElement>('main')
+      const headerEl = document.querySelector<HTMLElement>('.public-site-header')
+      const headerHeight = headerEl ? Math.round(headerEl.getBoundingClientRect().height) : 0
+      if (heroContainer) {
+        const docTop = Math.round(heroContainer.getBoundingClientRect().top + window.scrollY)
+        heroRestTop = Math.max(0, docTop - headerHeight)
+      } else {
+        heroRestTop = 0
+      }
+    }
+
+    measureHeroMetrics()
+
+    const getRelScrollY = () => Math.max(0, window.scrollY - heroRestTop)
+
+    const startsScrolled = getRelScrollY() > 0
     let progress = startsScrolled ? 1 : 0
     let forceFinished = startsScrolled
     let rafId: number | null = null
     let momentumRafId: number | null = null
+    let orientationRafId: number | null = null
+    let idleTimerId: number | null = null
     let lastOffTop = startsScrolled ? Date.now() : 0
     let touchX: number | null = null
     let touchY: number | null = null
@@ -96,8 +172,17 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
     let touchLocked = false // true when preventDefault took over scrolling during this touch
     let inputListenersAttached = false
 
-    const progressFromScrollY = (y: number) =>
-      PIN_PROGRESS + Math.min(1, Math.max(0, y) / SCROLL_DISTANCE) * (1 - PIN_PROGRESS)
+    const progressFromRelScrollY = (relY: number) =>
+      PIN_PROGRESS + Math.min(1, Math.max(0, relY) / scrollDistance) * (1 - PIN_PROGRESS)
+
+    const markAnimating = () => {
+      el.classList.add('hero-word-animating')
+      if (idleTimerId !== null) window.clearTimeout(idleTimerId)
+      idleTimerId = window.setTimeout(() => {
+        idleTimerId = null
+        el.classList.remove('hero-word-animating')
+      }, 180)
+    }
 
     const render = () => {
       rafId = null
@@ -112,6 +197,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       })
     }
     const schedule = () => {
+      markAnimating()
       if (rafId === null) rafId = window.requestAnimationFrame(render)
     }
     const setProgress = (next: number) => {
@@ -121,10 +207,10 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       schedule()
     }
     const syncFromScroll = () => {
-      const y = window.scrollY
-      if (y > 0) {
+      const relY = getRelScrollY()
+      if (relY > 0) {
         lastOffTop = Date.now()
-        setProgress(progressFromScrollY(y))
+        setProgress(progressFromRelScrollY(relY))
       } else {
         setProgress(PIN_PROGRESS)
       }
@@ -144,10 +230,11 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
     // Returns true when this input was handled (and caller should preventDefault).
     // When crossing 50%, leftover movement is carried directly into window.scrollBy for a seamless handover.
     const consume = (delta: number, carryLockedTouch = false): boolean => {
-      if (window.scrollY > 0) {
+      const relY = getRelScrollY()
+      if (relY > 0) {
         if (carryLockedTouch && touchLocked) {
-          if (delta < 0 && window.scrollY + delta <= 0) {
-            window.scrollTo(0, 0)
+          if (delta < 0 && relY + delta <= 0) {
+            window.scrollTo(0, heroRestTop)
             lastOffTop = Date.now()
             setProgress(PIN_PROGRESS)
           } else {
@@ -161,9 +248,9 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
 
       if (delta > 0) {
         if (progress < PIN_PROGRESS) {
-          const remaining = (PIN_PROGRESS - progress) * TOTAL_DISTANCE
+          const remaining = (PIN_PROGRESS - progress) * totalDistance
           if (delta <= remaining) {
-            setProgress(progress + delta / TOTAL_DISTANCE)
+            setProgress(progress + delta / totalDistance)
           } else {
             const leftover = delta - remaining
             forceFinished = false
@@ -185,7 +272,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       // Only reverse the pinned half after resting at the top for 400ms
       if (delta < 0 && progress > 0 && Date.now() - lastOffTop > TOP_REST_MS) {
         forceFinished = false
-        setProgress(Math.min(progress, PIN_PROGRESS) + delta / TOTAL_DISTANCE)
+        setProgress(Math.min(progress, PIN_PROGRESS) + delta / totalDistance)
         return true
       }
       return false
@@ -200,12 +287,13 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
         const dt = Math.min(32, Math.max(1, now - prevNow))
         prevNow = now
         const dist = v * dt
+        const relY = getRelScrollY()
 
         if (v > 0) {
-          if (window.scrollY <= 0 && progress < PIN_PROGRESS) {
-            const remaining = (PIN_PROGRESS - progress) * TOTAL_DISTANCE
+          if (relY <= 0 && progress < PIN_PROGRESS) {
+            const remaining = (PIN_PROGRESS - progress) * totalDistance
             if (dist <= remaining) {
-              setProgress(progress + dist / TOTAL_DISTANCE)
+              setProgress(progress + dist / totalDistance)
             } else {
               const leftover = dist - remaining
               forceFinished = false
@@ -222,9 +310,9 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
               return
             }
           }
-        } else if (window.scrollY > 0) {
-          if (window.scrollY + dist <= 0) {
-            window.scrollTo(0, 0)
+        } else if (relY > 0) {
+          if (relY + dist <= 0) {
+            window.scrollTo(0, heroRestTop)
             lastOffTop = Date.now()
             setProgress(PIN_PROGRESS)
             syncInputListeners()
@@ -235,7 +323,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
           syncFromScroll()
         } else if (progress > 0 && Date.now() - lastOffTop > TOP_REST_MS) {
           forceFinished = false
-          setProgress(Math.min(progress, PIN_PROGRESS) + dist / TOTAL_DISTANCE)
+          setProgress(Math.min(progress, PIN_PROGRESS) + dist / totalDistance)
           if (progress <= 0) {
             momentumRafId = null
             return
@@ -259,7 +347,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || modalOpen(e.target)) return
       stopMomentum()
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? lockedSvh : 1
       if (consume(e.deltaY * unit)) e.preventDefault()
     }
 
@@ -326,7 +414,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       }
       stopMomentum()
 
-      if (e.key === 'End' && window.scrollY <= 0 && progress < PIN_PROGRESS) {
+      if (e.key === 'End' && getRelScrollY() <= 0 && progress < PIN_PROGRESS) {
         forceFinished = true
         setProgress(1)
         return
@@ -335,9 +423,9 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       let delta = 0
       if (e.key === 'ArrowDown') delta = 80
       else if (e.key === 'ArrowUp') delta = -80
-      else if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) delta = TOTAL_DISTANCE * 0.6
-      else if (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) delta = -TOTAL_DISTANCE * 0.6
-      else if (e.key === 'Home') delta = -TOTAL_DISTANCE
+      else if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) delta = totalDistance * 0.6
+      else if (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) delta = -totalDistance * 0.6
+      else if (e.key === 'Home') delta = -totalDistance
       if (delta !== 0 && consume(delta)) e.preventDefault()
     }
 
@@ -358,7 +446,7 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
     }
 
     const syncInputListeners = () => {
-      const shouldAttach = window.scrollY <= 0 || progress < PIN_PROGRESS || touchLocked
+      const shouldAttach = getRelScrollY() <= 0 || progress < PIN_PROGRESS || touchLocked
       if (shouldAttach) {
         attachInputListeners()
       } else {
@@ -366,11 +454,11 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       }
     }
 
-    // Drives 50..100% from real scrollY, reverses 100..50% when scrolling back up,
+    // Drives 50..100% from scrollY relative to the hero's own top, reverses 100..50% when scrolling back up,
     // and finishes immediately on anchor jumps, Rosters button, or scrollbar drags from top.
     const onScroll = () => {
-      const y = window.scrollY
-      if (y > 0) {
+      const relY = getRelScrollY()
+      if (relY > 0) {
         lastOffTop = Date.now()
         if (progress < PIN_PROGRESS) {
           forceFinished = true
@@ -379,12 +467,12 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
           return
         }
         if (forceFinished) {
-          if (y >= SCROLL_DISTANCE) forceFinished = false
+          if (relY >= scrollDistance) forceFinished = false
           if (progress < 1) setProgress(1)
           syncInputListeners()
           return
         }
-        setProgress(progressFromScrollY(y))
+        setProgress(progressFromRelScrollY(relY))
       } else {
         forceFinished = false
         if (progress > PIN_PROGRESS) {
@@ -394,12 +482,31 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       syncInputListeners()
     }
 
+    // Re-measure svh pin distance and hero top ONLY on width change or orientation change
+    const onWindowResize = () => {
+      const nextWidth = window.innerWidth
+      if (nextWidth === lastViewportWidth) return
+      lastViewportWidth = nextWidth
+      measureHeroMetrics()
+    }
+
+    const onOrientationChange = () => {
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      orientationRafId = window.requestAnimationFrame(() => {
+        orientationRafId = null
+        lastViewportWidth = window.innerWidth
+        measureHeroMetrics()
+      })
+    }
+
     render()
     syncInputListeners()
     window.addEventListener('touchstart', onTouchStart, { passive: true })
     window.addEventListener('touchend', onTouchEnd, { passive: true })
     window.addEventListener('touchcancel', onTouchEnd, { passive: true })
     window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onWindowResize, { passive: true })
+    window.addEventListener('orientationchange', onOrientationChange, { passive: true })
 
     return () => {
       stopMomentum()
@@ -408,7 +515,12 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       window.removeEventListener('touchend', onTouchEnd)
       window.removeEventListener('touchcancel', onTouchEnd)
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('orientationchange', onOrientationChange)
       if (rafId !== null) window.cancelAnimationFrame(rafId)
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      if (idleTimerId !== null) window.clearTimeout(idleTimerId)
+      el.classList.remove('hero-word-animating')
       el.style.removeProperty('--sheen-pos')
       el.querySelectorAll<HTMLElement>('[data-hero-char]').forEach((c) => {
         c.style.removeProperty('--float')
@@ -426,7 +538,10 @@ export const HeroWord: React.FC<HeroWordProps> = ({ word, playIntro, hideArc = f
       </span>
 
       {/* Solid Syne 800 wordmark with scroll-driven green sheen */}
-      <div className={`hero-word-main-wrap${playIntro ? ' hero-word-enter' : ''}`}>
+      <div
+        className={`hero-word-main-wrap${isIntroAnimating ? ' hero-word-enter' : ''}`}
+        onAnimationEnd={() => setIsIntroAnimating(false)}
+      >
         <h1 ref={wordRef} className="hero-word hero-word-main">
           <span className="sr-only">{word}</span>
           {word.split('').map((ch, i) => (

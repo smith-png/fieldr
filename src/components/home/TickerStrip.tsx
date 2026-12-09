@@ -315,12 +315,25 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
     }
 
     let rafId: number | null = null
+    let lastWindowWidth = window.innerWidth
     const scheduleUpdate = () => {
       if (rafId !== null) return
       rafId = window.requestAnimationFrame(() => {
         rafId = null
         updateDimensions()
       })
+    }
+
+    const onWindowResize = () => {
+      const nextWidth = window.innerWidth
+      if (nextWidth === lastWindowWidth) return
+      lastWindowWidth = nextWidth
+      scheduleUpdate()
+    }
+
+    const onOrientationChange = () => {
+      lastWindowWidth = window.innerWidth
+      scheduleUpdate()
     }
 
     updateDimensions()
@@ -330,12 +343,14 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
     observer.observe(containerRef.current)
     observer.observe(singleCycleRef.current)
 
-    window.addEventListener('resize', scheduleUpdate)
+    window.addEventListener('resize', onWindowResize, { passive: true })
+    window.addEventListener('orientationchange', onOrientationChange, { passive: true })
 
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       observer.disconnect()
-      window.removeEventListener('resize', scheduleUpdate)
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('orientationchange', onOrientationChange)
     }
   }, [hasContent, safeItems])
 
@@ -456,15 +471,17 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
         ref={containerRef}
         role="region"
         aria-label="Live season statistics ticker"
-        className="w-full ticker-strip-surface rounded-2xl py-3.5 overflow-hidden select-none relative"
+        className="w-full ticker-strip-surface min-h-[54px] md:min-h-[58px] rounded-2xl py-3.5 overflow-hidden select-none relative flex items-center"
       >
       <style>{`
-        @keyframes tickerWipeReveal {
+        @keyframes tickerFadeSlideIn {
           0% {
-            clip-path: inset(0 100% 0 0);
+            opacity: 0;
+            transform: translate3d(0, 4px, 0);
           }
           100% {
-            clip-path: inset(0 0 0 0);
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
           }
         }
 
@@ -498,37 +515,36 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
         }
 
         .ticker-wipe-enter {
-          will-change: clip-path;
-          animation: tickerWipeReveal 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          will-change: transform;
+          animation: tickerFadeSlideIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
 
         .ticker-fade-enter-reduced {
-          will-change: opacity;
           animation: tickerSimpleFadeIn 350ms ease-out both;
         }
 
         .ticker-item-enter {
-          will-change: transform, opacity;
+          will-change: transform;
           animation: tickerItemRiseIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
         }
 
         .ticker-crossfade-in,
         .ticker-crossfade-in-reduced {
-          will-change: opacity;
           animation: tickerSimpleFadeIn 250ms ease-out both;
         }
 
         .ticker-crossfade-out {
-          will-change: opacity;
           animation: tickerCrossfadeOut 250ms ease-out both;
         }
 
         @media (prefers-reduced-motion: reduce) {
           .ticker-wipe-enter {
-            clip-path: none !important;
+            will-change: auto;
+            transform: none !important;
             animation: tickerSimpleFadeIn 350ms ease-out both !important;
           }
           .ticker-item-enter {
+            will-change: auto;
             transform: none !important;
             animation: none !important;
           }
@@ -553,23 +569,23 @@ export const TickerStrip: React.FC<TickerStripProps> = ({
       {!hasContent ? (
         <div
           aria-hidden="true"
-          className="flex items-center whitespace-nowrap font-dot text-[16px] md:text-[18.5px] leading-normal tracking-[0.16em] invisible pointer-events-none"
+          className="w-full h-[24px] md:h-[28px] flex items-center whitespace-nowrap font-dot text-[16px] md:text-[18.5px] leading-normal tracking-[0.16em] invisible pointer-events-none"
         >
           <span>&nbsp;</span>
         </div>
       ) : (
-        <div className="ticker-strip-mask">
+        <div className="ticker-strip-mask w-full">
           <div
-            className={
+            className={`h-[24px] md:h-[28px] flex items-center ${
               isEntering
                 ? shouldReduceMotion
                   ? 'ticker-fade-enter-reduced'
                   : 'ticker-wipe-enter'
-                : undefined
-            }
+                : ''
+            }`}
           >
             {shouldReduceMotion ? (
-              <div className="flex justify-center overflow-x-hidden py-0.5">
+              <div className="w-full flex justify-center overflow-x-hidden">
                 {renderItemGroup(false)}
               </div>
             ) : (

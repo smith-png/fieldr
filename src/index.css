@@ -141,8 +141,26 @@ button, input, select, textarea {
   }
 }
 
+@font-face {
+  font-family: 'Syne Fallback';
+  src: local('Arial'), local('Helvetica Neue'), local('Roboto'), local('sans-serif');
+  ascent-override: 92%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+  size-adjust: 112%;
+}
+
+@font-face {
+  font-family: 'DotGothic16 Fallback';
+  src: local('Courier New'), local('Roboto Mono'), local('monospace');
+  ascent-override: 88%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+  size-adjust: 100%;
+}
+
 .font-syne {
-  font-family: 'Syne', sans-serif;
+  font-family: 'Syne', 'Syne Fallback', sans-serif;
 }
 
 /* Syne weight tiers: 800 is reserved for the hero, brand wordmarks and the Projector */
@@ -169,7 +187,7 @@ button, input, select, textarea {
 }
 
 .font-dot {
-  font-family: 'DotGothic16', monospace;
+  font-family: 'DotGothic16', 'DotGothic16 Fallback', monospace;
 }
 
 
@@ -264,7 +282,6 @@ button, input, select, textarea {
 
 .hero-char {
   display: inline-block;
-  will-change: transform;
   transform: translate3d(0, calc(var(--float, 0) * -0.04em), 0);
   background-image: linear-gradient(
     112deg,
@@ -282,20 +299,33 @@ button, input, select, textarea {
   -webkit-text-fill-color: transparent;
 }
 
+.hero-word-animating .hero-char {
+  will-change: transform;
+}
+
+.hero-mobile-fold {
+  overflow-anchor: none;
+}
+
 /* Hero fold & balanced mobile layout (<640px only; tablet/desktop unchanged) */
 @media (max-width: 639px) {
   .hero-mobile-fold {
+    min-height: min(calc(100vh - 4rem - env(safe-area-inset-top, 0px)), 556px);
     min-height: min(calc(100svh - 4rem - env(safe-area-inset-top, 0px)), 556px);
     overflow: hidden;
   }
 
   .hero-mobile-main {
+    padding-top: clamp(0.75rem, 2.5vh, 1.5rem);
     padding-top: clamp(0.75rem, 2.5svh, 1.5rem);
+    padding-bottom: clamp(0.75rem, 3vh, 1.75rem);
     padding-bottom: clamp(0.75rem, 3svh, 1.75rem);
   }
 
   .hero-mobile-center {
+    padding-top: clamp(1rem, 4vh, 2.5rem);
     padding-top: clamp(1rem, 4svh, 2.5rem);
+    padding-bottom: clamp(1rem, 4vh, 2.5rem);
     padding-bottom: clamp(1rem, 4svh, 2.5rem);
   }
 
@@ -314,6 +344,7 @@ button, input, select, textarea {
   }
 
   .hero-mobile-balls {
+    margin-top: clamp(1.25rem, 5vh, 3rem);
     margin-top: clamp(1.25rem, 5svh, 3rem);
   }
 }
@@ -330,6 +361,7 @@ button, input, select, textarea {
 }
 
 .hero-word-enter {
+  will-change: transform, opacity;
   animation: heroWordEnter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -1028,9 +1060,15 @@ button, input, select, textarea {
   );
 }
 
-.ticker-strip-surface .ticker-strip-track {
+.ticker-strip-surface .animate-ticker.ticker-strip-track {
   will-change: transform;
   transform: translateZ(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-strip-surface .animate-ticker.ticker-strip-track {
+    will-change: auto;
+  }
 }
 
 /* Public pages: Court Monograph + Draft Dossier visual system */
@@ -1400,6 +1438,7 @@ button, input, select, textarea {
 
 .athlete-card-breathe-paused {
   animation-play-state: paused;
+  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1498,8 +1537,14 @@ button, input, select, textarea {
    HOME "LOOP" LAYOUT (scoped strictly to .home-loop-* classes)
    ============================================================================ */
 
+.home-loop-fallback {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
 .home-loop-hero {
   overflow: hidden;
+  overflow-anchor: none;
 }
 
 .home-loop-wordmark {
@@ -1512,6 +1557,17 @@ button, input, select, textarea {
   margin-bottom: -0.16em;
   transform: scaleY(var(--loop-wordmark-scaley, 1.22));
   transform-origin: bottom center;
+  transition: opacity 150ms ease-out;
+}
+
+.home-loop-wordmark[data-wordmark-ready="false"] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-loop-wordmark {
+    transition: none;
+  }
 }
 
 [data-theme="dark"] .home-loop-wordmark {
@@ -1726,13 +1782,17 @@ button, input, select, textarea {
 }
 
 /* Loop deck stage and card defaults: full 245px card on standard/tall desktops,
-   gently flexing on shorter viewports (e.g. 1366x768, 125%/150% zoom) so hero + header fit on one screen */
+   gently flexing on shorter viewports (e.g. 1366x768, 125%/150% zoom) using svh so mobile/tablet toolbars never jump layout */
 .home-loop-deck {
-  --loop-desktop-card-w: min(64vw, 245px, max(165px, calc((100dvh - 440px) / 1.4)));
+  --loop-desktop-card-w: min(64vw, 245px, max(165px, calc((100vh - 440px) / 1.4)));
+  --loop-desktop-card-w: min(64vw, 245px, max(165px, calc((100svh - 440px) / 1.4)));
+  margin-top: clamp(20px, 3.5vh, 44px);
+  margin-top: clamp(20px, 3.5svh, 44px);
 }
 
 .home-loop-deck-stage {
-  height: calc(var(--loop-desktop-card-w) * 1.4 + clamp(24px, 5dvh, 56px));
+  height: calc(var(--loop-desktop-card-w) * 1.4 + clamp(24px, 5vh, 56px));
+  height: calc(var(--loop-desktop-card-w) * 1.4 + clamp(24px, 5svh, 56px));
 }
 
 .home-loop-deck-card {
@@ -1778,8 +1838,14 @@ button, input, select, textarea {
     --loop-phone-card-w: min(
       52vw,
       200px,
+      max(170px, calc((100vh - 332px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 1.4))
+    );
+    --loop-phone-card-w: min(
+      52vw,
+      200px,
       max(170px, calc((100svh - 332px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 1.4))
     );
+    margin-top: clamp(20px, 3.5vh, 32px);
     margin-top: clamp(20px, 3.5svh, 32px);
   }
 

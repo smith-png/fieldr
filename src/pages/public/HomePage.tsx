@@ -550,7 +550,7 @@ export const HomePage: React.FC = () => {
 
   if (homeLayout === 'loop') {
     return (
-      <Suspense fallback={<div className="min-h-dvh bg-bg" aria-hidden="true" />}>
+      <Suspense fallback={<div className="home-loop-fallback bg-bg" aria-hidden="true" />}>
         <LazyHomeLoopLayout
           activeSeason={activeSeason}
           hasLoadedSeason={hasLoadedSeason}

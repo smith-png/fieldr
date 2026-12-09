@@ -6,6 +6,7 @@ import { LazyNavigationMenu } from '../layout/LazyNavigationMenu'
 import { ErrorBoundary } from '../layout/ErrorBoundary'
 import { HomeBackdrop } from './HomeBackdrop'
 import { renderBallSvg } from './HeroBalls'
+import { measureStableViewportHeight } from './heroViewport'
 import { TickerStrip } from './TickerStrip'
 import { SportCardsGrid } from './SportCardsGrid'
 import { QuickLinks } from './QuickLinks'
@@ -73,8 +74,10 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   // Fit the tone-on-tone Fieldr wordmark across all widths:
   // - Uses the scaleY-aware visible-height ratio and ~118% width cap (about 9% crop per side).
   // - On phones (<= 640px): fills the existing bottom band (>= 20px below Shuffle) without adding extra padding.
-  // - On tablet/desktop (> 640px): caps visible wordmark height at 32% of viewport height and fits hero + header
-  //   within one screen at common desktop sizes while keeping tallest glyph tops >= 16px below the controls row.
+  // - On tablet/desktop (> 640px): caps visible wordmark height at 32% of stable svh height and fits hero + header
+  //   within one screen while keeping tallest glyph tops >= 16px below the controls row.
+  // - Ignores height-only resize events (mobile/tablet browser toolbar show/hide); recalculates only on mount,
+  //   initial font load, viewport width change, or orientation change.
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
@@ -82,19 +85,36 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     if (!heroEl || !wordEl) return
 
     let rafId: number | null = null
+    let orientationRafId: number | null = null
     let pendingForce = false
     let cancelled = false
     let lastHeroWidth = 0
-    let lastViewportHeight = 0
+    let lastViewportWidth = window.innerWidth
+    let lockedViewportHeight = measureStableViewportHeight()
     let lastBandMetric = -1
     let lastAppliedFs = ''
+
+    const fontsApi = typeof document !== 'undefined' ? document.fonts : undefined
+    const isSyneReady = () => {
+      try {
+        return Boolean(!fontsApi || fontsApi.check('800 64px "Syne"'))
+      } catch {
+        return true
+      }
+    }
+
+    if (!isSyneReady()) {
+      wordEl.dataset.wordmarkReady = 'false'
+    } else {
+      wordEl.dataset.wordmarkReady = 'true'
+    }
 
     const fitWordmark = (force = false) => {
       if (cancelled) return
       const heroWidth = heroEl.clientWidth
       if (heroWidth <= 0) return
 
-      const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0
+      const viewportHeight = lockedViewportHeight
       const isPhoneWidth = heroWidth <= 640
       const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
       const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
@@ -127,7 +147,6 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         !force &&
         lastAppliedFs &&
         heroWidth === lastHeroWidth &&
-        viewportHeight === lastViewportHeight &&
         bandMetric === lastBandMetric
       ) {
         return
@@ -241,7 +260,6 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       }
 
       lastHeroWidth = heroWidth
-      lastViewportHeight = viewportHeight
       lastBandMetric = bandMetric
       lastAppliedFs = nextFsValue
     }
@@ -259,29 +277,64 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
 
     fitWordmark(true)
 
-    const fontsApi = typeof document !== 'undefined' ? document.fonts : undefined
-    const handleFontsDone = () => {
-      if (!cancelled) scheduleFit(true)
+    let fontRevealDone = isSyneReady()
+    const revealAfterFonts = () => {
+      if (cancelled) return
+      if (!fontRevealDone) {
+        fontRevealDone = true
+        fitWordmark(true)
+        wordEl.dataset.wordmarkReady = 'true'
+      }
     }
-    if (fontsApi) {
+    if (fontsApi && !fontRevealDone) {
       void Promise.allSettled([
         fontsApi.load('800 64px "Syne"'),
         fontsApi.ready
-      ]).then(handleFontsDone)
-      fontsApi.addEventListener?.('loadingdone', handleFontsDone)
+      ]).then(revealAfterFonts)
+      fontsApi.addEventListener?.('loadingdone', revealAfterFonts)
     }
 
-    const onResize = () => scheduleFit(false)
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null
+    // Ignore height-only resize events (browser toolbar collapse/expand)
+    const onWindowResize = () => {
+      const nextWidth = window.innerWidth
+      if (nextWidth === lastViewportWidth) return
+      lastViewportWidth = nextWidth
+      lockedViewportHeight = measureStableViewportHeight()
+      scheduleFit(true)
+    }
+
+    // Ignore height-only ResizeObserver notifications on heroEl
+    const onHeroResize = () => {
+      const nextHeroWidth = heroEl.clientWidth
+      if (nextHeroWidth === lastHeroWidth) return
+      lockedViewportHeight = measureStableViewportHeight()
+      scheduleFit(false)
+    }
+
+    const onOrientationChange = () => {
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      orientationRafId = window.requestAnimationFrame(() => {
+        orientationRafId = null
+        if (cancelled) return
+        lastViewportWidth = window.innerWidth
+        lockedViewportHeight = measureStableViewportHeight()
+        scheduleFit(true)
+      })
+    }
+
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onHeroResize) : null
     ro?.observe(heroEl)
-    window.addEventListener('resize', onResize)
+    window.addEventListener('resize', onWindowResize, { passive: true })
+    window.addEventListener('orientationchange', onOrientationChange, { passive: true })
 
     return () => {
       cancelled = true
       if (rafId !== null) window.cancelAnimationFrame(rafId)
-      fontsApi?.removeEventListener?.('loadingdone', handleFontsDone)
+      if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
+      fontsApi?.removeEventListener?.('loadingdone', revealAfterFonts)
       ro?.disconnect()
-      window.removeEventListener('resize', onResize)
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('orientationchange', onOrientationChange)
     }
   }, [])
 
@@ -330,13 +383,13 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto pt-5 sm:pt-7 pb-6 sm:pb-8">
               <h1 className="sr-only">Fieldr Auctions</h1>
 
-              <p className="home-loop-tagline px-4 whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] leading-snug text-center">
+              <p className="home-loop-tagline min-h-[28px] leading-[28px] px-4 whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] text-center">
                 Draft. Bid. Win.
               </p>
 
               <div
                 ref={ballsRef}
-                className="home-loop-balls mt-4 px-4 flex items-center justify-center gap-4 select-none"
+                className="home-loop-balls mt-4 min-h-[28px] sm:min-h-[32px] px-4 flex items-center justify-center gap-4 select-none"
               >
                 {renderBallSvg('cricket', LOOP_BALL_CLASS)}
                 {renderBallSvg('futsal', LOOP_BALL_CLASS)}
@@ -344,7 +397,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
               </div>
 
               <ErrorBoundary name="AthleteDeckHero" fallback={null}>
-                <div className="home-loop-deck mt-[clamp(20px,3.5dvh,44px)] w-full mx-auto">
+                <div className="home-loop-deck w-full mx-auto">
                   <Suspense fallback={<LoopDeckPlaceholder />}>
                     <LazyAthleteDeck
                       activeSeasonId={activeSeason?.id ?? null}
@@ -356,7 +409,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 </div>
               </ErrorBoundary>
 
-              <div className="home-loop-actions mt-4 sm:mt-5 px-4 grid grid-cols-2 gap-3 w-full max-w-[328px] sm:max-w-[340px]">
+              <div className="home-loop-actions mt-4 sm:mt-5 min-h-[44px] px-4 grid grid-cols-2 gap-3 w-full max-w-[328px] sm:max-w-[340px]">
                 <button
                   type="button"
                   onClick={onScrollToRosters}
