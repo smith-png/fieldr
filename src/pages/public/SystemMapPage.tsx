@@ -26,18 +26,19 @@ import {
 import { Button } from '../../components/ui'
 import { prefetchRoute } from '../../lib/queryCache'
 import {
-  CANVAS_H,
-  CANVAS_W,
+  ALL_GROUP_IDS,
   FILTER_GROUPS,
-  GROUPS,
   NODES,
   NODES_BY_ID,
-  computeEdgeGeometries,
+  computeAllEdges,
+  computeGroupSummaryEdges,
+  computeMapLayout,
   findNearestNodeInDirection,
   getGroupLabel,
   getNodeFilterGroup,
   getTransitiveChain,
   resolveVisibleLabels,
+  routeTraceEdges,
   type ComputedEdge,
   type FilterGroupId,
   type MapNode
@@ -46,13 +47,20 @@ import './SystemMapPage.css'
 
 type TraceMode = 'direct' | 'chain'
 
-const MIN_ZOOM = 0.55
-const MAX_ZOOM = 2.2
+const MIN_ZOOM = 0.5
+const MAX_ZOOM = 2.4
 const ZOOM_STEP = 0.2
+const FIT_PADDING = 20
+const MAX_AUTO_EDGE_LABELS = 6
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function isInitialPhoneViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.innerWidth < 768
 }
 
 interface NodeButtonProps {
@@ -121,7 +129,9 @@ const CanvasNodeButton: React.FC<NodeButtonProps> = React.memo(
         }}
       >
         <span className="sm-node-title">{node.label}</span>
-        <span className="sm-node-file">{node.file}</span>
+        <span className="sm-node-file" title={node.file}>
+          {node.file}
+        </span>
       </button>
     )
   }
@@ -137,7 +147,6 @@ interface InspectorContentProps {
   chainNodeCount: number
   onJumpToNode: (id: string) => void
   onClear: () => void
-  compact?: boolean
 }
 
 const InspectorContent: React.FC<InspectorContentProps> = ({
@@ -147,40 +156,34 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
   traceMode,
   chainNodeCount,
   onJumpToNode,
-  onClear,
-  compact = false
+  onClear
 }) => {
   if (!selectedNode) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-text">
-            Select any module on the diagram to trace its connections
-          </p>
-          <p className="text-xs text-muted mt-0.5">
-            Hover or focus to preview links, use arrow keys to move between nodes, or switch to Full chain to trace upstream and downstream dependencies.
-          </p>
-        </div>
-        <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted shrink-0">
-          No selection
+      <div className="space-y-3">
+        <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted block">
+          Inspector
         </span>
+        <p className="text-sm font-medium text-text leading-snug">
+          Select any module on the diagram to trace its connections
+        </p>
+        <p className="text-xs text-muted leading-relaxed">
+          In the default view, faint connectors summarize links between groups. Select a module to inspect every outgoing and incoming link, or hover any highlighted edge to read its label.
+        </p>
+        <p className="text-xs text-muted leading-relaxed">
+          Click any group chip or collapsed block to expand or collapse that group individually.
+        </p>
       </div>
     )
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-1.5 mb-1">
             <span className="font-dot text-[11px] uppercase tracking-[0.16em] text-accent-bright">
               {getGroupLabel(selectedNode.g)}
-            </span>
-            <span className="text-border" aria-hidden="true">
-              /
-            </span>
-            <span className="font-mono text-[11px] text-muted break-all">
-              {selectedNode.file}
             </span>
             {traceMode === 'chain' && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-2 border border-border font-mono text-[10px] text-muted">
@@ -189,11 +192,11 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
               </span>
             )}
           </div>
-          <h2 className="font-syne font-semibold text-lg sm:text-xl text-text tracking-tight leading-snug">
+          <h2 className="font-syne font-semibold text-lg text-text tracking-tight leading-snug">
             {selectedNode.label}
           </h2>
-          <p className="text-sm text-muted mt-1 leading-relaxed">
-            {selectedNode.description}
+          <p className="font-mono text-[11px] text-muted break-all mt-0.5" title={selectedNode.file}>
+            {selectedNode.file}
           </p>
         </div>
 
@@ -202,14 +205,16 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
           size="sm"
           leftIcon={X}
           onClick={onClear}
-          className="shrink-0 min-h-[44px] sm:min-h-[36px] rounded-full px-3.5"
+          className="shrink-0 min-h-[36px] rounded-full px-3"
           aria-label="Clear selected module"
         >
           Clear
         </Button>
       </div>
 
-      <div className={`grid gap-4 pt-3 border-t border-border ${compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
+      <p className="text-sm text-muted leading-relaxed">{selectedNode.description}</p>
+
+      <div className="space-y-4 pt-3 border-t border-border">
         <div className="min-w-0">
           <div className="font-dot text-[11px] uppercase tracking-[0.16em] text-muted mb-2">
             Uses ({outgoing.length})
@@ -217,16 +222,16 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
           {outgoing.length === 0 ? (
             <p className="text-xs text-muted">No outgoing connections</p>
           ) : (
-            <ul className="flex flex-wrap gap-1.5">
+            <ul className="space-y-1.5">
               {outgoing.map((edge) => (
                 <li key={edge.i}>
                   <button
                     type="button"
                     onClick={() => onJumpToNode(edge.t)}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-3 py-1 rounded-full bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left"
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left flex flex-col gap-0.5"
                   >
                     <span className="font-medium text-text">{edge.b.label}</span>
-                    <span className="text-muted">({edge.label})</span>
+                    <span className="font-mono text-[11px] text-muted">{edge.label}</span>
                   </button>
                 </li>
               ))}
@@ -241,16 +246,16 @@ const InspectorContent: React.FC<InspectorContentProps> = ({
           {incoming.length === 0 ? (
             <p className="text-xs text-muted">No incoming connections</p>
           ) : (
-            <ul className="flex flex-wrap gap-1.5">
+            <ul className="space-y-1.5">
               {incoming.map((edge) => (
                 <li key={edge.i}>
                   <button
                     type="button"
                     onClick={() => onJumpToNode(edge.f)}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-3 py-1 rounded-full bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left"
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-bg border border-border hover:border-accent-bright/60 text-xs text-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright text-left flex flex-col gap-0.5"
                   >
                     <span className="font-medium text-text">{edge.a.label}</span>
-                    <span className="text-muted">({edge.label})</span>
+                    <span className="font-mono text-[11px] text-muted">{edge.label}</span>
                   </button>
                 </li>
               ))}
@@ -270,16 +275,27 @@ export const SystemMapPage: React.FC = () => {
   const selectedId = urlNodeId && NODES_BY_ID[urlNodeId] ? urlNodeId : null
 
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null)
   const [traceMode, setTraceMode] = useState<TraceMode>('direct')
   const [hiddenGroups, setHiddenGroups] = useState<Set<FilterGroupId>>(() => new Set())
+  const [expandedGroups, setExpandedGroups] = useState<Set<FilterGroupId>>(() => {
+    if (isInitialPhoneViewport()) {
+      const initial = new Set<FilterGroupId>()
+      if (selectedId && NODES_BY_ID[selectedId]) {
+        initial.add(getNodeFilterGroup(NODES_BY_ID[selectedId]))
+      }
+      return initial
+    }
+    return new Set<FilterGroupId>(ALL_GROUP_IDS)
+  })
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
 
-  // Canvas viewport sizing, zoom, and pan
+  // Stage viewport measurements, zoom, and pan offset relative to centered fit
   const diagramSectionRef = useRef<HTMLElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const nodeRefs = useRef<Record<string, HTMLButtonElement | null>>({})
-  const [stageWidth, setStageWidth] = useState<number>(CANVAS_W)
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 960, h: 620 })
   const [zoom, setZoom] = useState<number>(1)
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [isPanning, setIsPanning] = useState(false)
@@ -293,14 +309,6 @@ export const SystemMapPage: React.FC = () => {
   } | null>(null)
   const suppressBackgroundClickRef = useRef(false)
 
-  // Mobile collapsible group states
-  const [openMobileGroups, setOpenMobileGroups] = useState<Set<FilterGroupId>>(() => {
-    const initial = new Set<FilterGroupId>(['people', 'shared', 'live', 'public'])
-    if (selectedId && NODES_BY_ID[selectedId]) {
-      initial.add(getNodeFilterGroup(NODES_BY_ID[selectedId]))
-    }
-    return initial
-  })
   const [openIndexGroups, setOpenIndexGroups] = useState<Set<FilterGroupId>>(
     () => new Set<FilterGroupId>(['people', 'shared'])
   )
@@ -316,24 +324,43 @@ export const SystemMapPage: React.FC = () => {
     }
   }, [])
 
-  // Precompute all edge geometries once
-  const allEdges = useMemo(() => computeEdgeGeometries(), [])
+  // Ensure a deep-linked ?node= has its group visible and expanded
+  useEffect(() => {
+    if (!selectedId) return
+    const node = NODES_BY_ID[selectedId]
+    if (!node) return
+    const groupId = getNodeFilterGroup(node)
+    setExpandedGroups((prev) => {
+      if (prev.has(groupId)) return prev
+      const next = new Set(prev)
+      next.add(groupId)
+      return next
+    })
+    setHiddenGroups((prev) => {
+      if (!prev.has(groupId)) return prev
+      const next = new Set(prev)
+      next.delete(groupId)
+      return next
+    })
+  }, [selectedId])
 
-  // Measure available desktop stage width without layout thrash
+  // Measure diagram stage dimensions without triggering layout shift
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
 
-    const updateWidth = (w: number) => {
-      if (w > 0) {
-        setStageWidth((prev) => (Math.abs(prev - w) > 1 ? w : prev))
+    const updateSize = (w: number, h: number) => {
+      if (w > 0 && h > 0) {
+        setStageSize((prev) =>
+          Math.abs(prev.w - w) > 1 || Math.abs(prev.h - h) > 1 ? { w, h } : prev
+        )
       }
     }
 
-    updateWidth(el.clientWidth)
+    updateSize(el.clientWidth, el.clientHeight)
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        updateWidth(entry.contentRect.width)
+        updateSize(entry.contentRect.width, entry.contentRect.height)
       }
     })
     ro.observe(el)
@@ -342,13 +369,28 @@ export const SystemMapPage: React.FC = () => {
     }
   }, [])
 
+  const allEdges = useMemo(() => computeAllEdges(), [])
+
+  const layout = useMemo(
+    () => computeMapLayout(expandedGroups, hiddenGroups),
+    [expandedGroups, hiddenGroups]
+  )
+
+  const summaryEdges = useMemo(() => computeGroupSummaryEdges(layout), [layout])
+
+  // Fit scale leaves at least FIT_PADDING (20px >= 16px) on every side
   const fitScale = useMemo(() => {
-    const raw = stageWidth / CANVAS_W
-    return Math.max(0.42, Math.min(1, raw))
-  }, [stageWidth])
+    const availW = Math.max(80, stageSize.w - FIT_PADDING * 2)
+    const availH = Math.max(80, stageSize.h - FIT_PADDING * 2)
+    const raw = Math.min(availW / layout.width, availH / layout.height, 1)
+    return Math.max(0.18, raw)
+  }, [stageSize.w, stageSize.h, layout.width, layout.height])
 
   const effectiveScale = fitScale * zoom
-  const stageHeight = Math.round(CANVAS_H * fitScale)
+  const centeredOriginX = Math.round((stageSize.w - layout.width * effectiveScale) / 2)
+  const centeredOriginY = Math.round((stageSize.h - layout.height * effectiveScale) / 2)
+  const renderX = centeredOriginX + pan.x
+  const renderY = centeredOriginY + pan.y
 
   const registerNodeRef = useCallback((id: string, el: HTMLButtonElement | null) => {
     nodeRefs.current[id] = el
@@ -356,6 +398,7 @@ export const SystemMapPage: React.FC = () => {
 
   const setSelectedNodeId = useCallback(
     (id: string | null) => {
+      setHoveredEdgeKey(null)
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -372,25 +415,25 @@ export const SystemMapPage: React.FC = () => {
     [setSearchParams]
   )
 
-  // Visible groups, nodes, and edges based on filter chips
-  const visibleGroups = useMemo(
-    () => GROUPS.filter((g) => !hiddenGroups.has(g.id)),
-    [hiddenGroups]
-  )
-
-  const visibleNodes = useMemo(
-    () => NODES.filter((n) => !hiddenGroups.has(getNodeFilterGroup(n))),
-    [hiddenGroups]
+  const visibleGroupIds = useMemo(
+    () => new Set(layout.groups.map((g) => g.id)),
+    [layout.groups]
   )
 
   const visibleNodeIdSet = useMemo(
-    () => new Set(visibleNodes.map((n) => n.id)),
-    [visibleNodes]
+    () => new Set(layout.nodes.map((n) => n.id)),
+    [layout.nodes]
   )
 
-  const visibleEdges = useMemo(
-    () => allEdges.filter((e) => visibleNodeIdSet.has(e.f) && visibleNodeIdSet.has(e.t)),
-    [allEdges, visibleNodeIdSet]
+  // All edges whose endpoints belong to currently non-hidden groups
+  const filterEligibleEdges = useMemo(
+    () =>
+      allEdges.filter(
+        (e) =>
+          visibleGroupIds.has(getNodeFilterGroup(e.a)) &&
+          visibleGroupIds.has(getNodeFilterGroup(e.b))
+      ),
+    [allEdges, visibleGroupIds]
   )
 
   // Active trace (selection) and hover preview calculations
@@ -399,11 +442,11 @@ export const SystemMapPage: React.FC = () => {
       return { nodeIds: new Set<string>(), edgeIndices: new Set<number>() }
     }
     if (traceMode === 'chain') {
-      return getTransitiveChain(selectedId, visibleEdges)
+      return getTransitiveChain(selectedId, filterEligibleEdges)
     }
     const nodeIds = new Set<string>([selectedId])
     const edgeIndices = new Set<number>()
-    for (const e of visibleEdges) {
+    for (const e of filterEligibleEdges) {
       if (e.f === selectedId || e.t === selectedId) {
         edgeIndices.add(e.i)
         nodeIds.add(e.f)
@@ -411,7 +454,7 @@ export const SystemMapPage: React.FC = () => {
       }
     }
     return { nodeIds, edgeIndices }
-  }, [selectedId, traceMode, visibleEdges, visibleNodeIdSet])
+  }, [selectedId, traceMode, filterEligibleEdges, visibleNodeIdSet])
 
   const previewTrace = useMemo(() => {
     if (!hoveredId || hoveredId === selectedId || !visibleNodeIdSet.has(hoveredId)) {
@@ -419,7 +462,7 @@ export const SystemMapPage: React.FC = () => {
     }
     const nodeIds = new Set<string>([hoveredId])
     const edgeIndices = new Set<number>()
-    for (const e of visibleEdges) {
+    for (const e of filterEligibleEdges) {
       if (e.f === hoveredId || e.t === hoveredId) {
         edgeIndices.add(e.i)
         nodeIds.add(e.f)
@@ -427,26 +470,60 @@ export const SystemMapPage: React.FC = () => {
       }
     }
     return { nodeIds, edgeIndices }
-  }, [hoveredId, selectedId, visibleEdges, visibleNodeIdSet])
+  }, [hoveredId, selectedId, filterEligibleEdges, visibleNodeIdSet])
 
+  const hasSelected = Boolean(selectedId && visibleNodeIdSet.has(selectedId))
+  const hasPreview = Boolean(!hasSelected && hoveredId && visibleNodeIdSet.has(hoveredId))
+
+  // Route only the currently active or previewed trace edges (never spaghetti all 70+ edges)
+  const activeRoutedEdges = useMemo(() => {
+    const indices = hasSelected
+      ? activeTrace.edgeIndices
+      : hasPreview
+        ? previewTrace.edgeIndices
+        : new Set<number>()
+    return routeTraceEdges(indices, layout)
+  }, [hasSelected, hasPreview, activeTrace.edgeIndices, previewTrace.edgeIndices, layout])
+
+  // Label visibility rule:
+  // - Never show all labels
+  // - Always show label for hovered edge
+  // - In Direct mode with selection, show direct edge labels ONLY when count <= 6
+  // - In Full chain mode, show NO labels except hovered edge
   const visibleLabels = useMemo(() => {
-    const edgeSet = selectedId ? activeTrace.edgeIndices : previewTrace.edgeIndices
-    if (edgeSet.size === 0) return []
-    const edgesToLabel = visibleEdges.filter((e) => edgeSet.has(e.i))
-    return resolveVisibleLabels(edgesToLabel)
-  }, [selectedId, activeTrace.edgeIndices, previewTrace.edgeIndices, visibleEdges])
+    if (activeRoutedEdges.length === 0) return []
+    if (hoveredEdgeKey) {
+      const hovered = activeRoutedEdges.filter((e) => e.key === hoveredEdgeKey)
+      if (hovered.length > 0) return resolveVisibleLabels(hovered, layout)
+    }
+    if (hasSelected && traceMode === 'direct' && activeRoutedEdges.length <= MAX_AUTO_EDGE_LABELS) {
+      return resolveVisibleLabels(activeRoutedEdges, layout)
+    }
+    return []
+  }, [activeRoutedEdges, hoveredEdgeKey, hasSelected, traceMode, layout])
+
+  // Track which collapsed groups are connected to the active/preview trace
+  const highlightedCollapsedGroups = useMemo(() => {
+    const set = new Set<string>()
+    for (const edge of activeRoutedEdges) {
+      if (edge.fromId.startsWith('group:')) set.add(edge.fromId.slice(6))
+      if (edge.toId.startsWith('group:')) set.add(edge.toId.slice(6))
+    }
+    return set
+  }, [activeRoutedEdges])
 
   const selectedNode = selectedId ? NODES_BY_ID[selectedId] : null
 
   const { outgoingEdges, incomingEdges } = useMemo(() => {
-    if (!selectedId) return { outgoingEdges: [] as ComputedEdge[], incomingEdges: [] as ComputedEdge[] }
+    if (!selectedId) {
+      return { outgoingEdges: [] as ComputedEdge[], incomingEdges: [] as ComputedEdge[] }
+    }
     return {
       outgoingEdges: allEdges.filter((e) => e.f === selectedId),
       incomingEdges: allEdges.filter((e) => e.t === selectedId)
     }
   }, [allEdges, selectedId])
 
-  // Search matches
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     if (!q) return []
@@ -458,30 +535,63 @@ export const SystemMapPage: React.FC = () => {
     ).slice(0, 8)
   }, [searchQuery])
 
-  // Pan viewport to bring a node into view when zoomed in
+  const handleResetView = useCallback(() => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }, [])
+
+  const isAllCollapsed = expandedGroups.size === 0
+  const isAllExpanded = expandedGroups.size === ALL_GROUP_IDS.length
+
+  const setOverviewMode = useCallback(() => {
+    setExpandedGroups(new Set())
+    setSelectedNodeId(null)
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }, [setSelectedNodeId])
+
+  const setDetailMode = useCallback(() => {
+    setExpandedGroups(new Set(ALL_GROUP_IDS))
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }, [])
+
+  const toggleGroupExpand = useCallback(
+    (groupId: FilterGroupId) => {
+      setExpandedGroups((prev) => {
+        const next = new Set(prev)
+        if (next.has(groupId)) {
+          next.delete(groupId)
+          if (selectedId && NODES_BY_ID[selectedId] && getNodeFilterGroup(NODES_BY_ID[selectedId]) === groupId) {
+            setSelectedNodeId(null)
+          }
+        } else {
+          next.add(groupId)
+        }
+        return next
+      })
+      setZoom(1)
+      setPan({ x: 0, y: 0 })
+    },
+    [selectedId, setSelectedNodeId]
+  )
+
   const panNodeIntoView = useCallback(
     (nodeId: string) => {
-      const node = NODES_BY_ID[nodeId]
-      if (!node || !stageRef.current) return
-      const currentScale = fitScale * zoom
-      const viewW = stageRef.current.clientWidth || stageWidth
-      const viewH = stageHeight
-      if (zoom <= 1.01) {
-        setPan({ x: 0, y: 0 })
-        return
-      }
-      const centerX = (node.x + node.w / 2) * currentScale
-      const centerY = (node.y + node.h / 2) * currentScale
-      const targetX = viewW / 2 - centerX
-      const targetY = viewH / 2 - centerY
-      const minX = Math.min(0, viewW - CANVAS_W * currentScale)
-      const minY = Math.min(0, viewH - CANVAS_H * currentScale)
+      const node = layout.nodesById[nodeId]
+      if (!node || zoom <= 1.01) return
+      const nodeCx = (node.x + node.w / 2) * effectiveScale
+      const nodeCy = (node.y + node.h / 2) * effectiveScale
+      const targetPanX = stageSize.w / 2 - (centeredOriginX + nodeCx)
+      const targetPanY = stageSize.h / 2 - (centeredOriginY + nodeCy)
+      const maxX = Math.max(0, (layout.width * effectiveScale - stageSize.w) / 2 + FIT_PADDING)
+      const maxY = Math.max(0, (layout.height * effectiveScale - stageSize.h) / 2 + FIT_PADDING)
       setPan({
-        x: Math.max(minX, Math.min(0, targetX)),
-        y: Math.max(minY, Math.min(0, targetY))
+        x: Math.max(-maxX, Math.min(maxX, targetPanX)),
+        y: Math.max(-maxY, Math.min(maxY, targetPanY))
       })
     },
-    [fitScale, zoom, stageWidth, stageHeight]
+    [layout, zoom, effectiveScale, stageSize.w, stageSize.h, centeredOriginX, centeredOriginY]
   )
 
   const focusAndRevealNode = useCallback(
@@ -495,14 +605,13 @@ export const SystemMapPage: React.FC = () => {
         next.delete(groupId)
         return next
       })
-      setOpenMobileGroups((prev) => {
+      setExpandedGroups((prev) => {
         if (prev.has(groupId)) return prev
         const next = new Set(prev)
         next.add(groupId)
         return next
       })
       setSelectedNodeId(nodeId)
-      panNodeIntoView(nodeId)
 
       if (scrollToDiagram && diagramSectionRef.current) {
         diagramSectionRef.current.scrollIntoView({
@@ -511,7 +620,7 @@ export const SystemMapPage: React.FC = () => {
         })
       }
     },
-    [panNodeIntoView, setSelectedNodeId]
+    [setSelectedNodeId]
   )
 
   const handleToggleSelect = useCallback(
@@ -537,17 +646,17 @@ export const SystemMapPage: React.FC = () => {
         key === 'ArrowLeft' ||
         key === 'ArrowRight'
       ) {
-        const next = findNearestNodeInDirection(currentId, key, visibleNodes)
+        const next = findNearestNodeInDirection(currentId, key, layout.nodes)
         if (next) {
           nodeRefs.current[next.id]?.focus()
           panNodeIntoView(next.id)
         }
       }
     },
-    [panNodeIntoView, setSelectedNodeId, visibleNodes]
+    [layout.nodes, panNodeIntoView, setSelectedNodeId]
   )
 
-  // Global Escape key clears selection
+  // Global Escape key clears search or selection
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -562,14 +671,13 @@ export const SystemMapPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isSearchOpen, selectedId, setSelectedNodeId])
 
-  // Clamp zoom and pan cleanly
   const applyZoom = useCallback(
     (nextZoomRaw: number, focalClient?: { x: number; y: number }) => {
       const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(nextZoomRaw.toFixed(2))))
       const el = stageRef.current
-      if (!el || nextZoom <= 1) {
+      if (!el || nextZoom <= 1.001) {
         setZoom(nextZoom)
-        if (nextZoom <= 1) {
+        if (nextZoom <= 1.001) {
           setPan({ x: 0, y: 0 })
         }
         return
@@ -581,28 +689,29 @@ export const SystemMapPage: React.FC = () => {
       const oldScale = fitScale * zoom
       const newScale = fitScale * nextZoom
 
-      const canvasX = (anchorX - pan.x) / oldScale
-      const canvasY = (anchorY - pan.y) / oldScale
-      const rawX = anchorX - canvasX * newScale
-      const rawY = anchorY - canvasY * newScale
-      const minX = Math.min(0, rect.width - CANVAS_W * newScale)
-      const minY = Math.min(0, rect.height - CANVAS_H * newScale)
+      const oldOriginX = (stageSize.w - layout.width * oldScale) / 2
+      const oldOriginY = (stageSize.h - layout.height * oldScale) / 2
+      const newOriginX = (stageSize.w - layout.width * newScale) / 2
+      const newOriginY = (stageSize.h - layout.height * newScale) / 2
+
+      const canvasX = (anchorX - (oldOriginX + pan.x)) / oldScale
+      const canvasY = (anchorY - (oldOriginY + pan.y)) / oldScale
+      const rawPanX = anchorX - canvasX * newScale - newOriginX
+      const rawPanY = anchorY - canvasY * newScale - newOriginY
+
+      const maxX = Math.max(0, (layout.width * newScale - stageSize.w) / 2 + FIT_PADDING)
+      const maxY = Math.max(0, (layout.height * newScale - stageSize.h) / 2 + FIT_PADDING)
 
       setZoom(nextZoom)
       setPan({
-        x: Math.max(minX, Math.min(0, rawX)),
-        y: Math.max(minY, Math.min(0, rawY))
+        x: Math.max(-maxX, Math.min(maxX, rawPanX)),
+        y: Math.max(-maxY, Math.min(maxY, rawPanY))
       })
     },
-    [fitScale, pan.x, pan.y, zoom]
+    [fitScale, zoom, stageSize.w, stageSize.h, layout.width, layout.height, pan.x, pan.y]
   )
 
-  const handleResetView = useCallback(() => {
-    setZoom(1)
-    setPan({ x: 0, y: 0 })
-  }, [])
-
-  // Ctrl / Cmd + wheel zoom on desktop stage
+  // Ctrl / Cmd + wheel zoom on stage
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
@@ -620,7 +729,6 @@ export const SystemMapPage: React.FC = () => {
     }
   }, [applyZoom, zoom])
 
-  // Pointer drag-to-pan on desktop stage
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     const target = e.target as HTMLElement
@@ -648,18 +756,12 @@ export const SystemMapPage: React.FC = () => {
     }
     if (!start.moved) return
 
-    const viewW = stageRef.current?.clientWidth ?? stageWidth
-    const viewH = stageHeight
-    const scaledW = CANVAS_W * effectiveScale
-    const scaledH = CANVAS_H * effectiveScale
-    const minX = Math.min(0, viewW - scaledW)
-    const maxX = Math.max(0, (viewW - scaledW) / 2)
-    const minY = Math.min(0, viewH - scaledH)
-    const maxY = Math.max(0, (viewH - scaledH) / 2)
+    const maxX = Math.max(80, (layout.width * effectiveScale - stageSize.w) / 2 + FIT_PADDING)
+    const maxY = Math.max(80, (layout.height * effectiveScale - stageSize.h) / 2 + FIT_PADDING)
 
     setPan({
-      x: Math.max(minX, Math.min(maxX, start.originX + dx)),
-      y: Math.max(minY, Math.min(maxY, start.originY + dy))
+      x: Math.max(-maxX, Math.min(maxX, start.originX + dx)),
+      y: Math.max(-maxY, Math.min(maxY, start.originY + dy))
     })
   }
 
@@ -692,24 +794,13 @@ export const SystemMapPage: React.FC = () => {
       if (next.has(groupId)) {
         next.delete(groupId)
       } else {
-        // Keep at least one group visible
         if (next.size >= FILTER_GROUPS.length - 1) return prev
         next.add(groupId)
       }
       return next
     })
-  }
-
-  const toggleMobileGroup = (groupId: FilterGroupId) => {
-    setOpenMobileGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(groupId)) {
-        next.delete(groupId)
-      } else {
-        next.add(groupId)
-      }
-      return next
-    })
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
   }
 
   const toggleIndexGroup = (groupId: FilterGroupId) => {
@@ -723,22 +814,6 @@ export const SystemMapPage: React.FC = () => {
       return next
     })
   }
-
-  // Group nodes for mobile accordion and edges for connection index
-  const nodesByFilterGroup = useMemo(() => {
-    const map: Record<FilterGroupId, MapNode[]> = {
-      people: [],
-      shared: [],
-      live: [],
-      public: [],
-      admin: [],
-      data: []
-    }
-    for (const node of NODES) {
-      map[getNodeFilterGroup(node)].push(node)
-    }
-    return map
-  }, [])
 
   const edgesByFilterGroup = useMemo(() => {
     const map: Record<FilterGroupId, ComputedEdge[]> = {
@@ -755,28 +830,12 @@ export const SystemMapPage: React.FC = () => {
     return map
   }, [allEdges])
 
-  const nodeConnectionCounts = useMemo(() => {
-    const counts: Record<string, { out: number; inc: number }> = {}
-    for (const n of NODES) {
-      counts[n.id] = { out: 0, inc: 0 }
-    }
-    for (const e of allEdges) {
-      counts[e.f].out += 1
-      counts[e.t].inc += 1
-    }
-    return counts
-  }, [allEdges])
-
-  const hasSelected = Boolean(selectedId && visibleNodeIdSet.has(selectedId))
-  const hasPreview = Boolean(!hasSelected && hoveredId && visibleNodeIdSet.has(hoveredId))
+  const showSummaryConnectors = !hasSelected && !hasPreview
 
   return (
     <div className={`${PUBLIC_PAGE_SHELL} system-map-page`}>
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
-      <LazyNavigationMenu
-        isOpen={isMenuOpen}
-        onClose={() => setIsMenuOpen(false)}
-      />
+      <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       <main className={PUBLIC_MAIN}>
         <div className="mb-6 sm-no-print">
@@ -809,14 +868,15 @@ export const SystemMapPage: React.FC = () => {
           </div>
         </header>
 
-        {/* Search, trace mode, and group filter bar */}
+        {/* Non-overlay Toolbar Bar directly above the diagram */}
         <section
-          aria-label="Diagram filters and search"
-          className="sm-no-print mb-5 space-y-3"
+          aria-label="Diagram controls and filters"
+          className="sm-no-print sm-toolbar p-3 sm:p-3.5 mb-4 space-y-3"
         >
+          {/* Row 1: Search, Overview/Detail, Direct/Full chain, Zoom/Fit/Print */}
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Search input */}
-            <div className="relative flex-1 min-w-[220px] sm:max-w-xs">
+            <div className="relative flex-1 min-w-[200px] sm:max-w-[260px]">
               <MagnifyingGlass
                 size={15}
                 weight="regular"
@@ -840,9 +900,9 @@ export const SystemMapPage: React.FC = () => {
                     setIsSearchOpen(false)
                   }
                 }}
-                placeholder="Find module, file, or feature..."
+                placeholder="Find module or file..."
                 aria-label="Search system map modules"
-                className="w-full min-h-[44px] sm:min-h-[38px] bg-surface border border-border rounded-full pl-9 pr-9 py-1.5 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 transition-colors"
+                className="w-full min-h-[40px] sm:min-h-[36px] bg-bg border border-border rounded-full pl-9 pr-9 py-1.5 text-sm text-text placeholder:text-muted/70 focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 transition-colors"
               />
               {searchQuery && (
                 <button
@@ -852,7 +912,7 @@ export const SystemMapPage: React.FC = () => {
                     setIsSearchOpen(false)
                   }}
                   aria-label="Clear search"
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 md:w-8 md:h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
                 >
                   <X size={14} weight="regular" />
                 </button>
@@ -902,6 +962,38 @@ export const SystemMapPage: React.FC = () => {
               )}
             </div>
 
+            {/* Overview / Detail toggle */}
+            <div
+              role="group"
+              aria-label="Diagram detail level"
+              className="inline-flex items-center p-1 rounded-full bg-surface-2 border border-border"
+            >
+              <button
+                type="button"
+                aria-pressed={isAllCollapsed}
+                onClick={setOverviewMode}
+                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                  isAllCollapsed
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                aria-pressed={isAllExpanded}
+                onClick={setDetailMode}
+                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                  isAllExpanded
+                    ? 'bg-surface text-text shadow-xs'
+                    : 'text-muted hover:text-text'
+                }`}
+              >
+                Detail
+              </button>
+            </div>
+
             {/* Direct vs Full chain toggle */}
             <div
               role="group"
@@ -912,7 +1004,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={traceMode === 'direct'}
                 onClick={() => setTraceMode('direct')}
-                className={`min-h-[44px] md:min-h-[30px] px-3.5 md:px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   traceMode === 'direct'
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -924,7 +1016,7 @@ export const SystemMapPage: React.FC = () => {
                 type="button"
                 aria-pressed={traceMode === 'chain'}
                 onClick={() => setTraceMode('chain')}
-                className={`min-h-[44px] md:min-h-[30px] px-3.5 md:px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                className={`min-h-[36px] sm:min-h-[30px] px-3 rounded-full text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                   traceMode === 'chain'
                     ? 'bg-surface text-text shadow-xs'
                     : 'text-muted hover:text-text'
@@ -934,7 +1026,60 @@ export const SystemMapPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Group filter chips */}
+            {/* Zoom, Fit, and Print controls (outside pannable area, never covering nodes) */}
+            <div
+              role="group"
+              aria-label="Zoom and print controls"
+              className="inline-flex items-center gap-1 p-1 rounded-full bg-surface-2 border border-border sm:ml-auto"
+            >
+              <button
+                type="button"
+                onClick={() => applyZoom(zoom - ZOOM_STEP)}
+                disabled={zoom <= MIN_ZOOM}
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+              >
+                <Minus size={14} weight="regular" />
+              </button>
+              <span className="font-mono text-[11px] tabular-nums text-muted px-1 min-w-[40px] text-center select-none">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => applyZoom(zoom + ZOOM_STEP)}
+                disabled={zoom >= MAX_ZOOM}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+              >
+                <Plus size={14} weight="regular" />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetView}
+                aria-label="Fit diagram to view"
+                title="Fit diagram to view"
+                className="min-h-[36px] sm:min-h-[30px] px-2.5 rounded-full inline-flex items-center gap-1 text-xs font-medium text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+              >
+                <ArrowsInSimple size={14} weight="regular" />
+                <span>Fit</span>
+              </button>
+              <span className="w-px h-4 bg-border mx-0.5" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => window.print()}
+                aria-label="Print system map"
+                title="Print system map"
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+              >
+                <Printer size={14} weight="regular" />
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Group filters and compact legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-border/70">
             <div
               role="group"
               aria-label="Toggle module groups"
@@ -948,9 +1093,9 @@ export const SystemMapPage: React.FC = () => {
                     type="button"
                     aria-pressed={isVisible}
                     onClick={() => toggleGroupFilter(group.id)}
-                    className={`min-h-[44px] sm:min-h-[34px] px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 rounded-full text-xs font-medium border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
                       isVisible
-                        ? 'bg-surface border-border text-text hover:border-accent-bright/60'
+                        ? 'bg-bg border-border text-text hover:border-accent-bright/60'
                         : 'bg-transparent border-border/60 text-muted/65 line-through hover:text-text'
                     }`}
                   >
@@ -962,111 +1107,50 @@ export const SystemMapPage: React.FC = () => {
               {hiddenGroups.size > 0 && (
                 <button
                   type="button"
-                  onClick={() => setHiddenGroups(new Set())}
-                  className="min-h-[44px] sm:min-h-[34px] px-2.5 text-xs font-medium text-accent-bright hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-full"
+                  onClick={() => {
+                    setHiddenGroups(new Set())
+                    setZoom(1)
+                    setPan({ x: 0, y: 0 })
+                  }}
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 text-xs font-medium text-accent-bright hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded-full"
                 >
                   Show all
                 </button>
               )}
             </div>
-          </div>
 
-          {/* Legend pills */}
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
-              <span className="sm-legend-line" aria-hidden="true" />
-              <span>Reads or uses</span>
-            </span>
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
-              <span className="sm-legend-line sm-legend-line--dashed" aria-hidden="true" />
-              <span>User action or write</span>
-            </span>
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
-              <span className="sm-legend-person" aria-hidden="true" />
-              <span>Person</span>
-            </span>
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border">
-              <span className="sm-legend-db" aria-hidden="true" />
-              <span>Database</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11px] text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="sm-legend-line" aria-hidden="true" />
+                <span>Reads or uses</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="sm-legend-line sm-legend-line--dashed" aria-hidden="true" />
+                <span>Action or write</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="sm-legend-person" aria-hidden="true" />
+                <span>Person</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="sm-legend-db" aria-hidden="true" />
+                <span>Database</span>
+              </span>
+            </div>
           </div>
         </section>
 
-        {/* Desktop Inspector */}
-        <section
-          aria-label="Selected module details"
-          aria-live="polite"
-          className="hidden md:block sm-no-print rounded-2xl border border-border bg-surface p-5 mb-5"
-        >
-          <InspectorContent
-            selectedNode={selectedNode}
-            outgoing={outgoingEdges}
-            incoming={incomingEdges}
-            traceMode={traceMode}
-            chainNodeCount={activeTrace.nodeIds.size}
-            onJumpToNode={(id) => focusAndRevealNode(id, false)}
-            onClear={handleClearSelection}
-          />
-        </section>
-
-        {/* Diagram container (Desktop SVG + React canvas, Mobile collapsible list) */}
+        {/* Workspace: fixed-height diagram + fixed side panel on >= 1024px (lg:) so selection never shifts layout */}
         <section ref={diagramSectionRef} className="scroll-mt-24">
-          {/* Desktop interactive canvas */}
-          <div className="hidden md:block sm-desktop-canvas">
-            <div className="relative">
-              {/* Floating zoom & print controls */}
-              <div className="sm-no-print frost absolute top-3 right-3 z-20 inline-flex items-center gap-1 p-1 rounded-full border border-border shadow-sm">
-                <button
-                  type="button"
-                  onClick={() => applyZoom(zoom - ZOOM_STEP)}
-                  disabled={zoom <= MIN_ZOOM}
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                >
-                  <Minus size={14} weight="regular" />
-                </button>
-                <span className="font-mono text-[11px] tabular-nums text-muted px-1.5 min-w-[42px] text-center select-none">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => applyZoom(zoom + ZOOM_STEP)}
-                  disabled={zoom >= MAX_ZOOM}
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                >
-                  <Plus size={14} weight="regular" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetView}
-                  disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
-                  aria-label="Reset view"
-                  title="Reset zoom and pan"
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                >
-                  <ArrowsInSimple size={14} weight="regular" />
-                </button>
-                <span className="w-px h-4 bg-border mx-0.5" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  aria-label="Print system map"
-                  title="Print system map"
-                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-text hover:bg-surface-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                >
-                  <Printer size={14} weight="regular" />
-                </button>
-              </div>
-
+          <div className="flex flex-col lg:flex-row gap-4 items-stretch">
+            <div className="flex-1 min-w-0">
               <div
                 ref={stageRef}
                 role="region"
                 aria-label="Fieldr system architecture diagram"
-                className={`sm-stage-viewport ${isPanning ? 'is-panning' : ''}`}
-                style={{ height: stageHeight }}
+                className={`sm-stage-viewport h-[460px] sm:h-[540px] lg:h-[640px] xl:h-[700px] ${
+                  isPanning ? 'is-panning' : ''
+                }`}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -1076,41 +1160,38 @@ export const SystemMapPage: React.FC = () => {
                 <div
                   className="sm-canvas-inner"
                   style={{
-                    width: CANVAS_W,
-                    height: CANVAS_H,
-                    transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${effectiveScale})`
+                    width: layout.width,
+                    height: layout.height,
+                    transform: `translate3d(${renderX}px, ${renderY}px, 0) scale(${effectiveScale})`
                   }}
                 >
-                  {/* Group frames */}
-                  {visibleGroups.map((group) => (
-                    <div
-                      key={group.id}
-                      className="sm-group"
-                      style={{
-                        left: group.x,
-                        top: group.y,
-                        width: group.w,
-                        height: group.h
-                      }}
-                    >
-                      <div className="sm-group-head">
-                        <span className="sm-group-code">{group.code}</span>
-                        <span className="sm-group-title">{group.label}</span>
-                      </div>
-                    </div>
-                  ))}
+                  {/* Layer 1: Expanded group frames */}
+                  {layout.groups
+                    .filter((g) => !g.collapsed)
+                    .map((group) => (
+                      <div
+                        key={`frame:${group.id}`}
+                        className="sm-group"
+                        style={{
+                          left: group.x,
+                          top: group.y,
+                          width: group.w,
+                          height: group.h
+                        }}
+                      />
+                    ))}
 
-                  {/* Edge paths SVG */}
+                  {/* Layer 2: Orthogonal elbow connectors SVG */}
                   <svg
                     className="sm-svg-edges"
-                    width={CANVAS_W}
-                    height={CANVAS_H}
-                    viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                    width={layout.width}
+                    height={layout.height}
+                    viewBox={`0 0 ${layout.width} ${layout.height}`}
                     aria-hidden="true"
                   >
                     <defs>
                       <marker
-                        id="sm-arr-idle"
+                        id="sm-arr-summary"
                         viewBox="0 0 10 10"
                         refX="8.5"
                         refY="5"
@@ -1118,7 +1199,18 @@ export const SystemMapPage: React.FC = () => {
                         markerHeight="6"
                         orient="auto"
                       >
-                        <path d="M0 1.5 L9 5 L0 8.5 Z" fill="var(--sm-edge-idle)" />
+                        <path d="M0 1.5 L9 5 L0 8.5 Z" fill="var(--sm-edge-summary)" />
+                      </marker>
+                      <marker
+                        id="sm-arr-summary-start"
+                        viewBox="0 0 10 10"
+                        refX="1.5"
+                        refY="5"
+                        markerWidth="6"
+                        markerHeight="6"
+                        orient="auto"
+                      >
+                        <path d="M10 1.5 L1 5 L10 8.5 Z" fill="var(--sm-edge-summary)" />
                       </marker>
                       <marker
                         id="sm-arr-preview"
@@ -1144,42 +1236,151 @@ export const SystemMapPage: React.FC = () => {
                       </marker>
                     </defs>
 
-                    {visibleEdges.map((edge) => {
-                      const isActiveEdge = hasSelected && activeTrace.edgeIndices.has(edge.i)
-                      const isPreviewEdge = !isActiveEdge && previewTrace.edgeIndices.has(edge.i)
-                      const isDimmedEdge =
-                        (hasSelected && !isActiveEdge && !isPreviewEdge) ||
-                        (hasPreview && !isPreviewEdge)
+                    {/* Default / Overview state: faint group-to-group summary connectors with count badge */}
+                    {showSummaryConnectors &&
+                      summaryEdges.map((edge) => (
+                        <g key={edge.key}>
+                          <path
+                            d={edge.d}
+                            className="sm-edge-summary"
+                            markerEnd="url(#sm-arr-summary)"
+                            markerStart={
+                              edge.bidirectional ? 'url(#sm-arr-summary-start)' : undefined
+                            }
+                          />
+                          <rect
+                            x={edge.badgeX - 13}
+                            y={edge.badgeY - 10}
+                            width={26}
+                            height={20}
+                            rx={10}
+                            className="sm-edge-summary-badge-rect"
+                          />
+                          <text
+                            x={edge.badgeX}
+                            y={edge.badgeY + 3.5}
+                            textAnchor="middle"
+                            className="sm-edge-summary-badge-text"
+                          >
+                            {edge.count}
+                          </text>
+                        </g>
+                      ))}
 
+                    {/* Active or previewed node trace edges */}
+                    {activeRoutedEdges.map((edge) => {
+                      const isHovered = hoveredEdgeKey === edge.key
+                      const isMutedByHover = Boolean(hoveredEdgeKey && !isHovered)
                       const cls = [
                         'sm-edge',
                         edge.dash ? 'is-dashed' : '',
-                        isActiveEdge ? 'is-hi' : '',
-                        isPreviewEdge ? 'is-preview' : '',
-                        isDimmedEdge ? 'is-dim' : ''
+                        hasSelected ? 'is-hi' : 'is-preview',
+                        isHovered ? 'is-hovered' : '',
+                        isMutedByHover ? 'is-muted-by-hover' : ''
                       ]
                         .filter(Boolean)
                         .join(' ')
 
-                      const markerEnd = isActiveEdge
-                        ? 'url(#sm-arr-active)'
-                        : isPreviewEdge
-                          ? 'url(#sm-arr-preview)'
-                          : 'url(#sm-arr-idle)'
+                      const markerEnd =
+                        hasSelected || isHovered
+                          ? 'url(#sm-arr-active)'
+                          : 'url(#sm-arr-preview)'
 
                       return (
-                        <path
-                          key={edge.i}
-                          d={edge.d}
-                          className={cls}
-                          markerEnd={markerEnd}
-                        />
+                        <g key={edge.key}>
+                          <path d={edge.d} className={cls} markerEnd={markerEnd} />
+                          <path
+                            d={edge.d}
+                            className="sm-edge-hit"
+                            onMouseEnter={() => setHoveredEdgeKey(edge.key)}
+                            onMouseLeave={() =>
+                              setHoveredEdgeKey((prev) => (prev === edge.key ? null : prev))
+                            }
+                          />
+                        </g>
                       )
                     })}
                   </svg>
 
-                  {/* Node buttons */}
-                  {visibleNodes.map((node) => {
+                  {/* Layer 3: Edge labels SVG (strictly below nodes & group chips) */}
+                  {visibleLabels.length > 0 && (
+                    <svg
+                      className="sm-svg-labels"
+                      width={layout.width}
+                      height={layout.height}
+                      viewBox={`0 0 ${layout.width} ${layout.height}`}
+                      aria-hidden="true"
+                    >
+                      {visibleLabels.map((lbl) => (
+                        <g key={lbl.key}>
+                          <rect
+                            x={lbl.x - lbl.width / 2}
+                            y={lbl.y - 10}
+                            width={lbl.width}
+                            height={20}
+                            rx={6}
+                            className="sm-edge-label-rect"
+                          />
+                          <text
+                            x={lbl.x}
+                            y={lbl.y + 3.5}
+                            textAnchor="middle"
+                            className="sm-edge-label-text"
+                          >
+                            {lbl.label}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  )}
+
+                  {/* Layer 4: Collapsed group blocks (Overview / partial expand) */}
+                  {layout.groups
+                    .filter((g) => g.collapsed)
+                    .map((group) => {
+                      const isHighlighted = highlightedCollapsedGroups.has(group.id)
+                      return (
+                        <button
+                          key={`collapsed:${group.id}`}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggleGroupExpand(group.id)
+                          }}
+                          style={{
+                            left: group.x,
+                            top: group.y,
+                            width: group.w,
+                            height: group.h
+                          }}
+                          aria-expanded={false}
+                          aria-label={`Expand ${group.label} group (${group.nodeCount} modules)`}
+                          className={`sm-group-collapsed ${isHighlighted ? 'is-highlighted' : ''}`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-baseline gap-2">
+                              {group.id !== 'people' && (
+                                <span className="sm-group-code">{group.code}</span>
+                              )}
+                              <span className="font-syne font-semibold text-base text-text">
+                                {group.label}
+                              </span>
+                              <span className="font-mono text-xs text-muted">
+                                ({group.nodeCount})
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted mt-1 line-clamp-1">{group.summary}</p>
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-bright shrink-0">
+                            <span>Expand</span>
+                            <CaretRight size={14} weight="bold" aria-hidden="true" />
+                          </span>
+                        </button>
+                      )
+                    })}
+
+                  {/* Layer 4-6: Expanded nodes */}
+                  {layout.nodes.map((node) => {
                     const isActive = selectedId === node.id
                     const isNeighbor = hasSelected && !isActive && activeTrace.nodeIds.has(node.id)
                     const isPreview = previewTrace.nodeIds.has(node.id)
@@ -1203,123 +1404,58 @@ export const SystemMapPage: React.FC = () => {
                     )
                   })}
 
-                  {/* De-overlapped edge labels for active or previewed trace */}
-                  {visibleLabels.length > 0 && (
-                    <svg
-                      className="sm-svg-labels"
-                      width={CANVAS_W}
-                      height={CANVAS_H}
-                      viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
-                      aria-hidden="true"
-                    >
-                      {visibleLabels.map((lbl) => (
-                        <g key={lbl.i}>
-                          <rect
-                            x={lbl.x - lbl.width / 2}
-                            y={lbl.y - 10}
-                            width={lbl.width}
-                            height={20}
-                            rx={6}
-                            className="sm-edge-label-rect"
-                          />
-                          <text
-                            x={lbl.x}
-                            y={lbl.y + 3.5}
-                            textAnchor="middle"
-                            className="sm-edge-label-text"
-                          >
-                            {lbl.label}
-                          </text>
-                        </g>
-                      ))}
-                    </svg>
-                  )}
+                  {/* Layer 8: Opaque group title chips above everything */}
+                  {layout.groups
+                    .filter((g) => !g.collapsed)
+                    .map((group) => (
+                      <button
+                        key={`chip:${group.id}`}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleGroupExpand(group.id)
+                        }}
+                        style={{
+                          left: group.titleChip.x,
+                          top: group.titleChip.y
+                        }}
+                        aria-expanded={true}
+                        aria-label={`Collapse ${group.label} group`}
+                        title={`Collapse ${group.label}`}
+                        className="sm-group-chip"
+                      >
+                        <CaretDown size={12} weight="bold" className="text-muted shrink-0" aria-hidden="true" />
+                        {group.id !== 'people' && (
+                          <span className="sm-group-code">{group.code}</span>
+                        )}
+                        <span className="sm-group-title">{group.label}</span>
+                      </button>
+                    ))}
                 </div>
               </div>
 
               <p className="sm-no-print mt-2 text-xs text-muted flex flex-wrap items-center justify-between gap-2">
                 <span>Drag background to pan. Hold Ctrl or Cmd and scroll to zoom.</span>
-                <span>Use Arrow keys on a module to move spatially, Escape to clear.</span>
+                <span>Hover a highlighted connector to read its label. Arrow keys navigate modules.</span>
               </p>
             </div>
-          </div>
 
-          {/* Mobile vertical collapsible group list */}
-          <div className="md:hidden sm-no-print space-y-3">
-            {FILTER_GROUPS.filter((g) => !hiddenGroups.has(g.id)).map((group) => {
-              const groupNodes = nodesByFilterGroup[group.id]
-              const isOpen = openMobileGroups.has(group.id)
-
-              return (
-                <div
-                  key={group.id}
-                  className="rounded-2xl border border-border bg-surface overflow-hidden"
-                >
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleMobileGroup(group.id)}
-                    className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-surface-2/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-bright"
-                  >
-                    <div className="flex items-baseline gap-2 min-w-0">
-                      {group.code && (
-                        <span className="font-dot text-[11px] tracking-[0.14em] text-accent-bright shrink-0">
-                          {group.code}
-                        </span>
-                      )}
-                      <span className="font-syne font-semibold text-base text-text truncate">
-                        {group.label}
-                      </span>
-                      <span className="font-mono text-xs text-muted shrink-0">
-                        ({groupNodes.length})
-                      </span>
-                    </div>
-                    {isOpen ? (
-                      <CaretDown size={16} weight="regular" className="text-muted shrink-0" />
-                    ) : (
-                      <CaretRight size={16} weight="regular" className="text-muted shrink-0" />
-                    )}
-                  </button>
-
-                  {isOpen && (
-                    <ul className="divide-y divide-border/70 border-t border-border">
-                      {groupNodes.map((node) => {
-                        const isSelected = selectedId === node.id
-                        const counts = nodeConnectionCounts[node.id]
-                        const total = counts.out + counts.inc
-
-                        return (
-                          <li key={node.id}>
-                            <button
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => handleToggleSelect(node.id)}
-                              className={`w-full min-h-[52px] px-4 py-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-bright ${
-                                isSelected
-                                  ? 'bg-accent-bright/10'
-                                  : 'hover:bg-surface-2/50'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-medium text-text">
-                                  {node.label}
-                                </span>
-                                <span className="font-mono text-[11px] text-muted shrink-0">
-                                  {total} {total === 1 ? 'link' : 'links'}
-                                </span>
-                              </div>
-                              <div className="font-mono text-[11px] text-muted mt-0.5 truncate">
-                                {node.file}
-                              </div>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )
-            })}
+            {/* Desktop (>= 1024px) fixed side-panel Inspector: independent scroll, never shifts diagram */}
+            <aside
+              aria-label="Selected module details"
+              aria-live="polite"
+              className="hidden lg:block sm-no-print w-[340px] xl:w-[368px] shrink-0 lg:h-[640px] xl:h-[700px] overflow-y-auto thin-scrollbar rounded-2xl border border-border bg-surface p-5"
+            >
+              <InspectorContent
+                selectedNode={selectedNode}
+                outgoing={outgoingEdges}
+                incoming={incomingEdges}
+                traceMode={traceMode}
+                chainNodeCount={activeTrace.nodeIds.size}
+                onJumpToNode={(id) => focusAndRevealNode(id, false)}
+                onClear={handleClearSelection}
+              />
+            </aside>
           </div>
         </section>
 
@@ -1348,7 +1484,6 @@ export const SystemMapPage: React.FC = () => {
                   key={group.id}
                   className="sm-index-card rounded-2xl border border-border bg-surface overflow-hidden"
                 >
-                  {/* Collapsible header on mobile, static header on md+ */}
                   <button
                     type="button"
                     aria-expanded={isOpenMobile}
@@ -1364,9 +1499,7 @@ export const SystemMapPage: React.FC = () => {
                       <span className="font-syne font-semibold text-sm text-text">
                         {group.label}
                       </span>
-                      <span className="font-mono text-xs text-muted">
-                        ({groupEdges.length})
-                      </span>
+                      <span className="font-mono text-xs text-muted">({groupEdges.length})</span>
                     </div>
                     {isOpenMobile ? (
                       <CaretDown size={16} weight="regular" className="text-muted shrink-0" />
@@ -1382,9 +1515,7 @@ export const SystemMapPage: React.FC = () => {
                           {group.code}
                         </span>
                       )}
-                      <h3 className="font-syne font-semibold text-sm text-text">
-                        {group.label}
-                      </h3>
+                      <h3 className="font-syne font-semibold text-sm text-text">{group.label}</h3>
                     </div>
                     <span className="font-mono text-xs text-muted tabular-nums">
                       {groupEdges.length}
@@ -1396,8 +1527,7 @@ export const SystemMapPage: React.FC = () => {
                   >
                     <ul className="divide-y divide-border/70">
                       {groupEdges.map((edge) => {
-                        const isHighlighted =
-                          selectedId === edge.f || selectedId === edge.t
+                        const isHighlighted = selectedId === edge.f || selectedId === edge.t
 
                         return (
                           <li
@@ -1409,7 +1539,7 @@ export const SystemMapPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => focusAndRevealNode(edge.f, true)}
-                              className="min-h-[44px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                              className="min-h-[36px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
                             >
                               {edge.a.label}
                             </button>
@@ -1421,7 +1551,7 @@ export const SystemMapPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => focusAndRevealNode(edge.t, true)}
-                              className="min-h-[44px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
+                              className="min-h-[36px] md:min-h-[26px] inline-flex items-center font-medium text-text hover:text-accent-bright underline-offset-4 hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright rounded"
                             >
                               {edge.b.label}
                             </button>
@@ -1437,10 +1567,10 @@ export const SystemMapPage: React.FC = () => {
         </section>
       </main>
 
-      {/* Mobile bottom-sheet Inspector */}
+      {/* Small-screen (< 1024px) bottom-sheet Inspector: never moves or resizes diagram */}
       {selectedNode && (
         <div
-          className="md:hidden sm-no-print fixed inset-0 z-50 flex items-end bg-scrim/60"
+          className="lg:hidden sm-no-print fixed inset-0 z-50 flex items-end bg-scrim/60"
           role="dialog"
           aria-modal="true"
           aria-label={`Details for ${selectedNode.label}`}
@@ -1449,7 +1579,7 @@ export const SystemMapPage: React.FC = () => {
           <div
             aria-live="polite"
             onClick={(e) => e.stopPropagation()}
-            className="frost-strong w-full max-h-[80dvh] overflow-y-auto rounded-t-3xl border-t border-border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
+            className="frost-strong w-full max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t border-border p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] shadow-2xl"
           >
             <InspectorContent
               selectedNode={selectedNode}
@@ -1459,7 +1589,6 @@ export const SystemMapPage: React.FC = () => {
               chainNodeCount={activeTrace.nodeIds.size}
               onJumpToNode={(id) => focusAndRevealNode(id, false)}
               onClear={handleClearSelection}
-              compact
             />
           </div>
         </div>

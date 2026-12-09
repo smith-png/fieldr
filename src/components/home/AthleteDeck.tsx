@@ -4,7 +4,12 @@ import { motion, useMotionValue, useReducedMotion, useTransform, type PanInfo } 
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import type { PublicPlayer } from '../../types'
 import { AthleteCard, AthleteCardBack, AthleteDeckSkeleton } from './AthleteCard'
-import { measureStableViewportHeight } from './heroViewport'
+import {
+  HERO_PHONE_MAX_WIDTH,
+  computeHeroScale,
+  measureHeaderHeight,
+  measureStableViewportHeight
+} from './heroViewport'
 import {
   CLOSED_STACK_ALL_EDGES,
   DECK_CARD_SIZE_CLASS,
@@ -72,6 +77,9 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? measureStableViewportHeight() || 800 : 800
   )
+  const [headerHeight, setHeaderHeight] = useState<number>(() =>
+    typeof document !== 'undefined' ? measureHeaderHeight() : 64
+  )
   const [hasFinePointer, setHasFinePointer] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(hover: hover) and (pointer: fine)').matches
@@ -96,33 +104,50 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
   const mobileDragRotate = useTransform(mobileDragX, [-200, 0, 200], [-12, 0, 12])
   // Classic hero uses the compact swipe-stack; Loop centered hero reuses the full fan-out across viewports
   const isPhone = isHeroCentered ? false : variant === 'hero' || viewportWidth < 640
-  const isCompactLoopFan = isHeroCentered && viewportWidth <= 640
+  const isCompactLoopFan = isHeroCentered && viewportWidth <= HERO_PHONE_MAX_WIDTH
+  const heroScale = useMemo(
+    () =>
+      computeHeroScale(
+        viewportWidth,
+        viewportHeight,
+        viewportWidth <= HERO_PHONE_MAX_WIDTH,
+        headerHeight
+      ),
+    [viewportWidth, viewportHeight, headerHeight]
+  )
   const fanSpacing = useMemo(() => {
+    if (isHeroCentered) {
+      const cardW = Math.min(viewportWidth * 0.64, 245 * heroScale)
+      const maxSpacing = Math.max(52, Math.floor((viewportWidth - cardW - 32) / 3.4))
+      return Math.min(Math.round(134 * heroScale), maxSpacing)
+    }
     return viewportWidth >= 1024 ? 134 : viewportWidth >= 768 ? 98 : 78
-  }, [viewportWidth])
+  }, [viewportWidth, isHeroCentered, heroScale])
 
-  // Phone-only Loop fan pose (<= 640px): front + 2 cards per side with >= 16px free on both edges
+  // Phone-only Loop fan pose (<= 640px): front + 2 cards per side scaled with --hero-scale and edge margins
   const getLoopPhoneFanPose = useCallback(
     (rel: number) => {
       const absRel = Math.abs(rel)
       const sign = Math.sign(rel)
-      const heightCapW = viewportHeight > 0 ? Math.max(170, (viewportHeight - 332) / 1.4) : 200
-      const cardW = Math.min(viewportWidth * 0.52, 200, heightCapW)
+      const cardW = Math.min(viewportWidth * 0.52, 200 * heroScale)
       const cardH = cardW * 1.4
-      const maxReach = Math.max(0, viewportWidth / 2 - 16)
+      const edgePad = Math.max(8, 16 * heroScale)
+      const maxReach = Math.max(0, viewportWidth / 2 - edgePad)
+      const baseOffset1 = Math.max(10, 26 * heroScale)
+      const baseOffset2 = Math.max(18, 48 * heroScale)
       const rad1 = (5 * Math.PI) / 180
       const rad2 = (9 * Math.PI) / 180
       const halfW1 = (0.95 * (cardW * Math.cos(rad1) + cardH * Math.sin(rad1))) / 2
       const halfW2 = (0.9 * (cardW * Math.cos(rad2) + cardH * Math.sin(rad2))) / 2
       const offsetScale = Math.max(
         0,
-        Math.min(1, (maxReach - halfW1) / 26, (maxReach - halfW2) / 48)
+        Math.min(1, (maxReach - halfW1) / baseOffset1, (maxReach - halfW2) / baseOffset2)
       )
 
       if (absRel > 2) {
         return {
-          x: Math.round(sign * 48 * offsetScale * 10) / 10,
-          y: 10,
+          x: Math.round(sign * baseOffset2 * offsetScale * 10) / 10,
+          y: Math.round(10 * heroScale * 10) / 10,
           rotate: sign * 9,
           scale: 0.85,
           opacity: 0,
@@ -130,12 +155,12 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
         }
       }
       if (absRel === 0) {
-        return { x: 0, y: -4, rotate: 0, scale: 1, opacity: 1, zIndex: 30 }
+        return { x: 0, y: Math.round(-4 * heroScale * 10) / 10, rotate: 0, scale: 1, opacity: 1, zIndex: 30 }
       }
       if (absRel === 1) {
         return {
-          x: Math.round(sign * 26 * offsetScale * 10) / 10,
-          y: 2,
+          x: Math.round(sign * baseOffset1 * offsetScale * 10) / 10,
+          y: Math.round(2 * heroScale * 10) / 10,
           rotate: sign * 5,
           scale: 0.95,
           opacity: 0.9,
@@ -143,43 +168,69 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
         }
       }
       return {
-        x: Math.round(sign * 48 * offsetScale * 10) / 10,
-        y: 10,
+        x: Math.round(sign * baseOffset2 * offsetScale * 10) / 10,
+        y: Math.round(10 * heroScale * 10) / 10,
         rotate: sign * 9,
         scale: 0.9,
         opacity: 0.78,
         zIndex: 14
       }
     },
-    [viewportWidth, viewportHeight]
+    [viewportWidth, heroScale]
   )
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     let lastWidth = window.innerWidth
+    let lastVvWidth = window.visualViewport ? Math.round(window.visualViewport.width) : 0
+    let lastVvScale = window.visualViewport ? Math.round(window.visualViewport.scale * 100) : 100
     let orientationRafId: number | null = null
+
+    const syncViewportMetrics = () => {
+      const nextWidth = window.innerWidth
+      lastWidth = nextWidth
+      if (window.visualViewport) {
+        lastVvWidth = Math.round(window.visualViewport.width)
+        lastVvScale = Math.round(window.visualViewport.scale * 100)
+      }
+      setViewportWidth(nextWidth)
+      setViewportHeight(measureStableViewportHeight() || 800)
+      setHeaderHeight(measureHeaderHeight())
+    }
 
     // Ignore height-only resize events (mobile/tablet toolbar collapse/expand)
     const onResize = () => {
       const nextWidth = window.innerWidth
       if (nextWidth === lastWidth) return
-      lastWidth = nextWidth
-      setViewportWidth(nextWidth)
-      setViewportHeight(measureStableViewportHeight() || 800)
+      syncViewportMetrics()
+    }
+
+    const onVisualViewportResize = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+      const nextVvWidth = Math.round(vv.width)
+      const nextVvScale = Math.round(vv.scale * 100)
+      if (
+        nextVvWidth === lastVvWidth &&
+        nextVvScale === lastVvScale &&
+        window.innerWidth === lastWidth
+      ) {
+        return
+      }
+      syncViewportMetrics()
     }
 
     const onOrientationChange = () => {
       if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
       orientationRafId = window.requestAnimationFrame(() => {
         orientationRafId = null
-        lastWidth = window.innerWidth
-        setViewportWidth(lastWidth)
-        setViewportHeight(measureStableViewportHeight() || 800)
+        syncViewportMetrics()
       })
     }
 
     window.addEventListener('resize', onResize, { passive: true })
     window.addEventListener('orientationchange', onOrientationChange, { passive: true })
+    window.visualViewport?.addEventListener('resize', onVisualViewportResize, { passive: true })
 
     const mq =
       typeof window.matchMedia === 'function'
@@ -196,6 +247,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
       if (orientationRafId !== null) window.cancelAnimationFrame(orientationRafId)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('orientationchange', onOrientationChange)
+      window.visualViewport?.removeEventListener('resize', onVisualViewportResize)
       if (mq) {
         if (typeof mq.removeEventListener === 'function') mq.removeEventListener('change', onPointerChange)
         else mq.removeListener(onPointerChange)
@@ -946,7 +998,7 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
           <div
             className={`${
               isHeroCentered
-                ? 'home-loop-deck-controls mt-3.5 h-11 min-h-[44px] flex items-center gap-4'
+                ? 'home-loop-deck-controls flex items-center'
                 : `${DECK_CONTROLS_ROW_BASE_CLASS} min-h-[44px]`
             } ${variant === 'hero' && !centered ? 'justify-end' : 'justify-center'}`}
           >
@@ -966,9 +1018,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(-1)}
                   aria-label="Previous athlete"
-                  className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className={`glass-pill ${
+                    isHeroCentered ? 'home-loop-deck-ctrl-btn' : 'w-11 h-11'
+                  } rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer shrink-0`}
                 >
-                  <ArrowLeft size={16} weight="bold" aria-hidden="true" />
+                  <ArrowLeft size={16} weight="bold" aria-hidden="true" className={isHeroCentered ? 'home-loop-ctrl-icon' : undefined} />
                 </button>
 
                 <div className="flex items-center gap-2" role="group" aria-label="Choose athlete card">
@@ -1000,9 +1054,11 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                   type="button"
                   onClick={() => handleStep(1)}
                   aria-label="Next athlete"
-                  className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer"
+                  className={`glass-pill ${
+                    isHeroCentered ? 'home-loop-deck-ctrl-btn' : 'w-11 h-11'
+                  } rounded-full active:scale-[0.96] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright cursor-pointer shrink-0`}
                 >
-                  <ArrowRight size={16} weight="bold" aria-hidden="true" />
+                  <ArrowRight size={16} weight="bold" aria-hidden="true" className={isHeroCentered ? 'home-loop-ctrl-icon' : undefined} />
                 </button>
               </>
             )}
@@ -1013,13 +1069,17 @@ export const AthleteDeck: React.FC<AthleteDeckProps> = ({
                 disabled={isShuffling || isDealingPhase}
                 aria-label="Shuffle athletes"
                 aria-busy={isShuffling || undefined}
-                className="glass-pill w-11 h-11 rounded-full active:scale-[0.96] transition-[background-color,color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                className={`glass-pill ${
+                  isHeroCentered ? 'home-loop-deck-ctrl-btn' : 'w-11 h-11'
+                } rounded-full active:scale-[0.96] transition-[background-color,color,transform,opacity] duration-150 motion-reduce:transition-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0`}
               >
                 <Shuffle
                   size={16}
                   weight="bold"
                   aria-hidden="true"
-                  className={isShuffling ? 'animate-spin motion-reduce:animate-none' : undefined}
+                  className={`${isHeroCentered ? 'home-loop-ctrl-icon ' : ''}${
+                    isShuffling ? 'animate-spin motion-reduce:animate-none' : ''
+                  }`.trim() || undefined}
                 />
               </button>
             )}

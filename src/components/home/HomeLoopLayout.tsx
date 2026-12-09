@@ -6,7 +6,12 @@ import { LazyNavigationMenu } from '../layout/LazyNavigationMenu'
 import { ErrorBoundary } from '../layout/ErrorBoundary'
 import { HomeBackdrop } from './HomeBackdrop'
 import { renderBallSvg } from './HeroBalls'
-import { measureStableViewportHeight } from './heroViewport'
+import {
+  HERO_PHONE_MAX_WIDTH,
+  computeHeroScale,
+  measureHeaderHeight,
+  measureStableViewportHeight
+} from './heroViewport'
 import { TickerStrip } from './TickerStrip'
 import { SportCardsGrid } from './SportCardsGrid'
 import { QuickLinks } from './QuickLinks'
@@ -37,18 +42,18 @@ export interface HomeLoopLayoutProps {
   LazyAthleteDeck: React.LazyExoticComponent<React.ComponentType<LazyAthleteDeckComponentProps>>
 }
 
-const LOOP_BALL_CLASS = 'w-7 h-7 sm:w-8 sm:h-8 shrink-0'
+const LOOP_BALL_CLASS = 'home-loop-ball shrink-0'
 
 const LOOP_HERO_ACTION_CLASS =
-  'glass-pill min-h-[44px] px-5 py-2.5 rounded-full font-sans font-medium text-sm active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation'
+  'home-loop-action-btn glass-pill rounded-full font-sans font-medium active:scale-[0.985] transition-[background-color,color,transform] motion-reduce:transition-none inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg whitespace-nowrap cursor-pointer touch-manipulation'
 
 const LoopDeckPlaceholder: React.FC = () => (
   <div aria-hidden="true" className="w-full mx-auto">
     <div className="home-loop-deck-stage relative flex items-center justify-center">
       <div className="home-loop-deck-card aspect-[5/7] rounded-[12px] athlete-card-rim athlete-card-back athlete-card-back-shadow" />
     </div>
-    <div className="home-loop-deck-controls mt-4 h-11 min-h-[44px] flex items-center justify-center gap-4">
-      <div className="w-11 h-11 rounded-full bg-surface-2/60 shrink-0" />
+    <div className="home-loop-deck-controls flex items-center justify-center">
+      <div className="home-loop-deck-ctrl-btn rounded-full bg-surface-2/60 shrink-0" />
     </div>
   </div>
 )
@@ -68,21 +73,22 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
   LazyAthleteDeck
 }) => {
   const heroRef = useRef<HTMLElement>(null)
+  const stackRef = useRef<HTMLDivElement>(null)
   const wordmarkRef = useRef<HTMLSpanElement>(null)
   const ballsRef = useRef<HTMLDivElement>(null)
 
-  // Fit the tone-on-tone Fieldr wordmark across all widths:
-  // - Uses the scaleY-aware visible-height ratio and ~118% width cap (about 9% crop per side).
-  // - On phones (<= 640px): fills the existing bottom band (>= 20px below Shuffle) without adding extra padding.
-  // - On tablet/desktop (> 640px): caps visible wordmark height at 32% of stable svh height and fits hero + header
-  //   within one screen while keeping tallest glyph tops >= 16px below the controls row.
-  // - Ignores height-only resize events (mobile/tablet browser toolbar show/hide); recalculates only on mount,
-  //   initial font load, viewport width change, or orientation change.
+  // Scale hero proportions via --hero-scale and fit the tone-on-tone Fieldr wordmark:
+  // - Recomputes on mount, font load, width change, orientation change, and visualViewport width/scale change.
+  // - Ignores height-only resize events so mobile browser toolbar show/hide never jumps layout.
+  // - On tablet/desktop (> 640px): wordmark is purely width-driven (~118% of hero width), keeping
+  //   tallest glyph tops >= 16px (scaled) below the controls row and never crowding the sport balls.
+  // - On phones (<= 640px): wordmark fills the scaled bottom band below the controls without pushing layout.
   useLayoutEffect(() => {
     if (typeof window === 'undefined') return
     const heroEl = heroRef.current
+    const stackEl = stackRef.current
     const wordEl = wordmarkRef.current
-    if (!heroEl || !wordEl) return
+    if (!heroEl || !stackEl || !wordEl) return
 
     let rafId: number | null = null
     let orientationRafId: number | null = null
@@ -90,9 +96,13 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     let cancelled = false
     let lastHeroWidth = 0
     let lastViewportWidth = window.innerWidth
+    let lastVvWidth = window.visualViewport ? Math.round(window.visualViewport.width) : 0
+    let lastVvScale = window.visualViewport ? Math.round(window.visualViewport.scale * 100) : 100
     let lockedViewportHeight = measureStableViewportHeight()
+    let lastHeaderHeight = measureHeaderHeight()
     let lastBandMetric = -1
     let lastAppliedFs = ''
+    let lastAppliedScale = ''
 
     const fontsApi = typeof document !== 'undefined' ? document.fonts : undefined
     const isSyneReady = () => {
@@ -114,17 +124,29 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const heroWidth = heroEl.clientWidth
       if (heroWidth <= 0) return
 
-      const viewportHeight = lockedViewportHeight
-      const isPhoneWidth = heroWidth <= 640
-      const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
-      const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
+      const viewportHeight = lockedViewportHeight || measureStableViewportHeight() || 800
+      const headerHeight = lastHeaderHeight || measureHeaderHeight()
+      const isPhoneWidth = heroWidth <= HERO_PHONE_MAX_WIDTH
+
+      // Apply --hero-scale before measuring controls/actions so layout reflects the current scale
+      const heroScale = computeHeroScale(heroWidth, viewportHeight, isPhoneWidth, headerHeight)
+      const nextScaleValue = String(heroScale)
+      const scaleChanged = nextScaleValue !== lastAppliedScale
+      if (scaleChanged) {
+        heroEl.style.setProperty('--hero-scale', nextScaleValue)
+        lastAppliedScale = nextScaleValue
+      }
 
       // On phones the wordmark fills the existing bottom band without pushing layout
       if (isPhoneWidth && heroEl.style.getPropertyValue('--loop-wordmark-extra-pb') !== '0px') {
         heroEl.style.setProperty('--loop-wordmark-extra-pb', '0px')
       }
 
+      const controlsEl = heroEl.querySelector<HTMLElement>('.home-loop-deck-controls')
+      const actionsEl = heroEl.querySelector<HTMLElement>('.home-loop-actions')
+
       const heroRect = heroEl.getBoundingClientRect()
+      const stackRect = stackEl.getBoundingClientRect()
       const controlsRect = controlsEl?.getBoundingClientRect() ?? null
       const actionsRect = actionsEl?.getBoundingClientRect() ?? null
 
@@ -135,16 +157,17 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         controlsRect && actionsRect
           ? Math.round(Math.max(0, actionsRect.bottom - controlsRect.bottom))
           : -1
-      const controlsBottomInHero = controlsRect
-        ? Math.round(Math.max(0, controlsRect.bottom - heroRect.top))
+      const controlsBottomInStack = controlsRect
+        ? Math.round(Math.max(0, controlsRect.bottom - stackRect.top))
         : -1
 
       const bandMetric = isPhoneWidth
         ? bandBelowControls
-        : controlsGap * 10000 + controlsBottomInHero
+        : controlsGap * 10000 + controlsBottomInStack
 
       if (
         !force &&
+        !scaleChanged &&
         lastAppliedFs &&
         heroWidth === lastHeroWidth &&
         bandMetric === lastBandMetric
@@ -157,15 +180,22 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const currentWidth = wordEl.scrollWidth
       if (!Number.isFinite(currentFs) || currentFs <= 0 || currentWidth <= 0) return
 
-      // Syne ExtraBold (line-height: 0.78, margin-bottom: -0.16em, transform-origin: bottom center):
+      // Syne ExtraBold (line-height: 0.78, transform-origin: bottom center):
       // tallest glyph ("i" dot at 0.747em above baseline, 0.812em above span bottom) scales with --loop-wordmark-scaley
-      const defaultScaleY = isPhoneWidth ? 1.3 : 1.22
+      const defaultScaleY = isPhoneWidth ? 1.22 : 1
       const rawScaleY = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-scaley'))
       const scaleY =
         Number.isFinite(rawScaleY) && rawScaleY > 0 ? Math.min(1.4, rawScaleY) : defaultScaleY
-      const visibleHeightRatio = (0.747 + 0.065) * scaleY - 0.16
+      const defaultCropEm = isPhoneWidth ? 0.16 : 0.24
+      const rawCropEm = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-crop-em'))
+      const cropEm =
+        Number.isFinite(rawCropEm) && rawCropEm >= 0 ? Math.min(0.4, rawCropEm) : defaultCropEm
+      const visibleHeightRatio = Math.max(0.35, (0.747 + 0.065) * scaleY - cropEm)
 
-      const clearanceBelowControls = isPhoneWidth ? 20 : 16
+      const clearanceBelowControls = isPhoneWidth
+        ? Math.max(12, Math.round(20 * Math.min(1, heroScale)))
+        : Math.max(12, Math.round(16 * Math.min(1, heroScale)))
+      const basePb = Math.round(20 * heroScale)
       const maxWidthRatio = 1.18
       const maxFsByWidth = Math.max(
         24,
@@ -182,53 +212,44 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             Math.floor(((bandBelowControls - clearanceBelowControls) / visibleHeightRatio) * 2) / 2
           )
           nextFs = Math.min(fsByHeight, maxFsByWidth)
+        } else if (bandBelowControls >= 0) {
+          nextFs = 24
         }
-      } else {
-        const basePb = 48
-        const baseD = controlsGap >= 0 ? controlsGap + basePb : 112
-        const maxVisibleByViewportRatio = viewportHeight > 0 ? viewportHeight * 0.32 : Infinity
-
-        let maxVisibleByScreenFit = Infinity
-        if (viewportHeight > 0 && controlsBottomInHero >= 0) {
-          const heroTopAtRest = Math.max(0, Math.round(heroRect.top + window.scrollY))
-          const availBelowControlsInViewport =
-            viewportHeight - (heroTopAtRest + controlsBottomInHero)
-          const maxDForOneScreen = Math.max(baseD, availBelowControlsInViewport)
-          maxVisibleByScreenFit = Math.max(24, Math.floor(maxDForOneScreen - clearanceBelowControls - 1))
-        }
-
-        const maxVisibleHeight = Math.min(maxVisibleByViewportRatio, maxVisibleByScreenFit)
-        if (Number.isFinite(maxVisibleHeight) && maxVisibleHeight > 0) {
-          const maxFsByHeight = Math.max(
-            24,
-            Math.floor((maxVisibleHeight / visibleHeightRatio) * 2) / 2
-          )
-          nextFs = Math.min(nextFs, maxFsByHeight)
-        }
-
-        if (controlsGap >= 0) {
-          const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
-          extraPb = Math.max(0, Math.ceil(neededD - baseD))
-        }
+      } else if (controlsGap >= 0) {
+        // Tablet/desktop: purely width-driven (~118% of hero width) with extraPb keeping 16px clearance below controls
+        const baseD = controlsGap + basePb
+        const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
+        extraPb = Math.max(0, Math.ceil(neededD - baseD))
       }
 
       // Guard against unusually short viewports so the wordmark never crowds the sport balls
       const ballsEl = ballsRef.current
       if (ballsEl) {
         const ballsRect = ballsEl.getBoundingClientRect()
-        const projectedHeroBottom = isPhoneWidth
-          ? heroRect.bottom
-          : heroRect.top +
-            (controlsBottomInHero >= 0
-              ? controlsBottomInHero + (controlsGap >= 0 ? controlsGap + 48 : 112) + extraPb
-              : heroRect.height)
-        const availBelowBalls = projectedHeroBottom - (ballsRect.bottom + 24)
+        const ballsClearance = Math.max(12, Math.round(24 * Math.min(1, heroScale)))
+        let availBelowBalls = heroRect.bottom - (ballsRect.bottom + ballsClearance)
+        if (!isPhoneWidth && controlsBottomInStack >= 0) {
+          const baseD = controlsGap >= 0 ? controlsGap + basePb : Math.round(80 * heroScale)
+          const projectedStackH = controlsBottomInStack + baseD + extraPb
+          const minHeroH = Math.max(120, viewportHeight - headerHeight)
+          const projectedHeroH = Math.max(minHeroH, projectedStackH)
+          const topCenterOffset = Math.max(0, (projectedHeroH - projectedStackH) / 2)
+          const ballsBottomInStack = Math.max(0, ballsRect.bottom - stackRect.top)
+          availBelowBalls = projectedHeroH - (topCenterOffset + ballsBottomInStack) - ballsClearance
+        }
         if (availBelowBalls > 0) {
           const maxFsByBalls = Math.max(
             24,
             Math.floor((availBelowBalls / visibleHeightRatio) * 2) / 2
           )
-          if (maxFsByBalls < nextFs) nextFs = maxFsByBalls
+          if (maxFsByBalls < nextFs) {
+            nextFs = maxFsByBalls
+            if (!isPhoneWidth && controlsGap >= 0) {
+              const baseD = controlsGap + basePb
+              const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
+              extraPb = Math.max(0, Math.ceil(neededD - baseD))
+            }
+          }
         }
       }
 
@@ -243,7 +264,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2
           )
           if (!isPhoneWidth && controlsGap >= 0) {
-            const baseD = controlsGap + 48
+            const baseD = controlsGap + basePb
             const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
             extraPb = Math.max(0, Math.ceil(neededD - baseD))
           }
@@ -300,6 +321,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       if (nextWidth === lastViewportWidth) return
       lastViewportWidth = nextWidth
       lockedViewportHeight = measureStableViewportHeight()
+      lastHeaderHeight = measureHeaderHeight()
       scheduleFit(true)
     }
 
@@ -308,7 +330,30 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const nextHeroWidth = heroEl.clientWidth
       if (nextHeroWidth === lastHeroWidth) return
       lockedViewportHeight = measureStableViewportHeight()
+      lastHeaderHeight = measureHeaderHeight()
       scheduleFit(false)
+    }
+
+    // Recompute on visualViewport width/scale change (browser zoom), ignoring height-only toolbar toggles
+    const onVisualViewportResize = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+      const nextVvWidth = Math.round(vv.width)
+      const nextVvScale = Math.round(vv.scale * 100)
+      const nextWinWidth = window.innerWidth
+      if (
+        nextVvWidth === lastVvWidth &&
+        nextVvScale === lastVvScale &&
+        nextWinWidth === lastViewportWidth
+      ) {
+        return
+      }
+      lastVvWidth = nextVvWidth
+      lastVvScale = nextVvScale
+      lastViewportWidth = nextWinWidth
+      lockedViewportHeight = measureStableViewportHeight()
+      lastHeaderHeight = measureHeaderHeight()
+      scheduleFit(true)
     }
 
     const onOrientationChange = () => {
@@ -317,7 +362,12 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         orientationRafId = null
         if (cancelled) return
         lastViewportWidth = window.innerWidth
+        if (window.visualViewport) {
+          lastVvWidth = Math.round(window.visualViewport.width)
+          lastVvScale = Math.round(window.visualViewport.scale * 100)
+        }
         lockedViewportHeight = measureStableViewportHeight()
+        lastHeaderHeight = measureHeaderHeight()
         scheduleFit(true)
       })
     }
@@ -326,6 +376,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
     ro?.observe(heroEl)
     window.addEventListener('resize', onWindowResize, { passive: true })
     window.addEventListener('orientationchange', onOrientationChange, { passive: true })
+    window.visualViewport?.addEventListener('resize', onVisualViewportResize, { passive: true })
 
     return () => {
       cancelled = true
@@ -335,6 +386,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       ro?.disconnect()
       window.removeEventListener('resize', onWindowResize)
       window.removeEventListener('orientationchange', onOrientationChange)
+      window.visualViewport?.removeEventListener('resize', onVisualViewportResize)
     }
   }, [])
 
@@ -380,16 +432,19 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
             </div>
 
             {/* Foreground centered hero stack */}
-            <div className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto px-6 pt-6 sm:pt-8 pb-8">
+            <div
+              ref={stackRef}
+              className="home-loop-hero-stack relative z-10 flex flex-col items-center justify-center w-full max-w-5xl mx-auto"
+            >
               <h1 className="sr-only">Fieldr Auctions</h1>
 
-              <p className="home-loop-tagline min-h-[28px] leading-[28px] whitespace-nowrap font-syne font-medium tracking-[0.01em] text-[clamp(16px,4.2vw,20px)] text-center">
+              <p className="home-loop-tagline whitespace-nowrap font-syne font-medium tracking-[0.01em] text-center">
                 Draft. Bid. Win.
               </p>
 
               <div
                 ref={ballsRef}
-                className="home-loop-balls mt-4 min-h-[28px] sm:min-h-[32px] flex items-center justify-center gap-4 select-none"
+                className="home-loop-balls flex items-center justify-center select-none"
               >
                 {renderBallSvg('cricket', LOOP_BALL_CLASS)}
                 {renderBallSvg('futsal', LOOP_BALL_CLASS)}
@@ -409,14 +464,14 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                 </div>
               </ErrorBoundary>
 
-              <div className="home-loop-actions mt-6 mb-4 min-h-[44px] grid grid-cols-2 gap-4 w-full max-w-[328px] sm:max-w-[340px]">
+              <div className="home-loop-actions grid grid-cols-2 w-full">
                 <button
                   type="button"
                   onClick={onScrollToRosters}
                   className={LOOP_HERO_ACTION_CLASS}
                 >
                   <span>Rosters</span>
-                  <ArrowDown size={15} weight="bold" aria-hidden="true" />
+                  <ArrowDown size={15} weight="bold" aria-hidden="true" className="home-loop-action-icon shrink-0" />
                 </button>
                 <Link
                   to="/teams"
@@ -426,7 +481,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
                   className={LOOP_HERO_ACTION_CLASS}
                 >
                   <span>Teams</span>
-                  <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
+                  <ArrowUpRight size={15} weight="bold" aria-hidden="true" className="home-loop-action-icon shrink-0" />
                 </Link>
               </div>
             </div>

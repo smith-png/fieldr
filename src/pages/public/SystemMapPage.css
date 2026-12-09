@@ -2,7 +2,8 @@
 
 .system-map-page {
   --sm-stage-bg: color-mix(in srgb, var(--surface) 88%, var(--bg));
-  --sm-group-bg: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  --sm-group-bg: color-mix(in srgb, var(--surface-2) 52%, transparent);
+  --sm-group-collapsed-bg: var(--surface);
   --sm-group-border: var(--border);
   --sm-node-bg: var(--surface);
   --sm-node-border: var(--border);
@@ -14,12 +15,18 @@
   --sm-actor-bg: color-mix(in srgb, var(--accent) 12%, var(--surface));
   --sm-actor-border: color-mix(in srgb, var(--accent) 45%, var(--border));
   --sm-db-bg: color-mix(in srgb, var(--surface-2) 85%, var(--surface));
-  --sm-edge-idle: color-mix(in srgb, var(--text-muted) 62%, var(--border));
+  --sm-edge-summary: color-mix(in srgb, var(--text-muted) 56%, var(--border));
   --sm-edge-preview: color-mix(in srgb, var(--accent-bright) 72%, var(--text));
   --sm-edge-active: var(--accent-bright);
   --sm-shadow-node: 0 2px 8px -2px color-mix(in srgb, var(--text) 8%, transparent);
   --sm-shadow-active: 0 0 0 3px color-mix(in srgb, var(--accent-bright) 18%, transparent),
     0 6px 18px -6px color-mix(in srgb, var(--accent-bright) 28%, transparent);
+}
+
+.system-map-page .sm-toolbar {
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .system-map-page .sm-stage-viewport {
@@ -43,22 +50,75 @@
   will-change: transform;
 }
 
+/* Layer 1: Group frames */
 .system-map-page .sm-group {
   position: absolute;
+  z-index: 1;
   border-radius: 1rem;
   border: 1px dashed var(--sm-group-border);
   background: var(--sm-group-bg);
   pointer-events: none;
 }
 
-.system-map-page .sm-group-head {
+.system-map-page .sm-group-collapsed {
   position: absolute;
-  top: 10px;
-  left: 14px;
-  right: 14px;
+  z-index: 4;
+  border-radius: 1rem;
+  border: 1px solid var(--sm-node-border);
+  background: var(--sm-group-collapsed-bg);
+  color: var(--text);
+  box-shadow: var(--sm-shadow-node);
+  padding: 16px 20px;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.system-map-page .sm-group-collapsed:hover {
+  border-color: var(--sm-node-hover-border);
+  z-index: 5;
+}
+
+.system-map-page .sm-group-collapsed:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+  z-index: 7;
+}
+
+.system-map-page .sm-group-collapsed.is-highlighted {
+  border-color: var(--sm-node-neighbor-border);
+  background: var(--sm-node-neighbor-bg);
+}
+
+/* Layer 8: Opaque group title chips sit above everything (never crossed by lines or labels) */
+.system-map-page .sm-group-chip {
+  position: absolute;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 4px -1px color-mix(in srgb, var(--text) 10%, transparent);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.system-map-page .sm-group-chip:hover {
+  border-color: var(--sm-node-hover-border);
+}
+
+.system-map-page .sm-group-chip:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
 }
 
 .system-map-page .sm-group-code {
@@ -66,16 +126,20 @@
   font-size: 11px;
   letter-spacing: 0.14em;
   color: var(--accent-bright);
+  line-height: 1;
 }
 
 .system-map-page .sm-group-title {
   font-family: 'Syne', 'Syne Fallback', sans-serif;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
+  letter-spacing: 0.03em;
+  color: var(--text);
+  line-height: 1;
+  white-space: nowrap;
 }
 
+/* Layer 2: Edges SVG */
 .system-map-page .sm-svg-edges {
   position: absolute;
   inset: 0;
@@ -83,39 +147,75 @@
   z-index: 2;
 }
 
+/* Layer 3: Edge labels SVG (strictly below nodes at z-index 4 and group chips at z-index 8) */
 .system-map-page .sm-svg-labels {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 6;
+  z-index: 3;
+}
+
+.system-map-page .sm-edge-summary {
+  fill: none;
+  stroke: var(--sm-edge-summary);
+  stroke-width: 1.5;
+  opacity: 0.42;
+  transition: opacity 0.18s ease, stroke 0.18s ease;
+}
+
+.system-map-page .sm-edge-summary-badge-rect {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.system-map-page .sm-edge-summary-badge-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--text-muted);
 }
 
 .system-map-page .sm-edge {
   fill: none;
-  stroke: var(--sm-edge-idle);
-  stroke-width: 1.35;
-  opacity: 0.34;
-  transition: opacity 0.18s ease, stroke 0.18s ease, stroke-width 0.18s ease;
+  stroke: var(--sm-edge-active);
+  stroke-width: 1.8;
+  opacity: 0.82;
+  transition: opacity 0.16s ease, stroke 0.16s ease, stroke-width 0.16s ease;
 }
 
 .system-map-page .sm-edge.is-dashed {
-  stroke-dasharray: 4 4;
-}
-
-.system-map-page .sm-edge.is-dim {
-  opacity: 0.08;
+  stroke-dasharray: 5 4;
 }
 
 .system-map-page .sm-edge.is-preview {
   stroke: var(--sm-edge-preview);
-  stroke-width: 1.75;
+  stroke-width: 1.7;
   opacity: 0.72;
 }
 
 .system-map-page .sm-edge.is-hi {
   stroke: var(--sm-edge-active);
-  stroke-width: 2.1;
+  stroke-width: 2;
+  opacity: 0.92;
+}
+
+.system-map-page .sm-edge.is-hovered {
+  stroke: var(--sm-edge-active);
+  stroke-width: 2.7;
   opacity: 1;
+}
+
+.system-map-page .sm-edge.is-muted-by-hover {
+  opacity: 0.25;
+}
+
+.system-map-page .sm-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
 }
 
 .system-map-page .sm-edge-label-rect {
@@ -131,6 +231,7 @@
   fill: var(--text);
 }
 
+/* Layer 4-6: Nodes (strictly above edge labels at z-index 3) */
 .system-map-page .sm-node {
   position: absolute;
   z-index: 4;
@@ -150,8 +251,7 @@
     border-color 0.16s ease,
     background-color 0.16s ease,
     box-shadow 0.16s ease,
-    opacity 0.18s ease,
-    transform 0.14s ease;
+    opacity 0.18s ease;
 }
 
 .system-map-page .sm-node:hover {
@@ -180,7 +280,7 @@
 }
 
 .system-map-page .sm-node.is-dim {
-  opacity: 0.24;
+  opacity: 0.28;
 }
 
 .system-map-page .sm-node.is-neighbor {
@@ -204,16 +304,20 @@
   z-index: 6;
 }
 
+/* Allow node titles to wrap cleanly to 2 lines instead of truncating mid-word */
 .system-map-page .sm-node-title {
   font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.22;
   color: var(--text);
   max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .system-map-page .sm-node-file {
@@ -221,7 +325,7 @@
   font-size: 10px;
   line-height: 1.3;
   color: var(--text-muted);
-  margin-top: 2px;
+  margin-top: 3px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -263,7 +367,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .system-map-page .sm-edge,
-  .system-map-page .sm-node {
+  .system-map-page .sm-edge-summary,
+  .system-map-page .sm-node,
+  .system-map-page .sm-group-collapsed,
+  .system-map-page .sm-group-chip {
     transition: none;
   }
 }
@@ -299,12 +406,6 @@
     margin: 0 !important;
   }
 
-  .system-map-page .sm-desktop-canvas {
-    display: block !important;
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
   .system-map-page .sm-stage-viewport {
     border: 1px solid #D5D9D0 !important;
     background: #FFFFFF !important;
@@ -314,16 +415,18 @@
   }
 
   .system-map-page .sm-canvas-inner {
-    transform: scale(0.54) !important;
+    transform: scale(0.5) !important;
     transform-origin: top left !important;
   }
 
+  .system-map-page .sm-edge-summary,
   .system-map-page .sm-edge {
-    opacity: 0.45 !important;
+    opacity: 0.65 !important;
     stroke: #5A6158 !important;
   }
 
-  .system-map-page .sm-node {
+  .system-map-page .sm-node,
+  .system-map-page .sm-group-collapsed {
     opacity: 1 !important;
     box-shadow: none !important;
   }
