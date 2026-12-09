@@ -538,13 +538,47 @@ button, input, select, textarea {
     background-color: rgba(255, 255, 255, 0.19);
   }
 
+  /* Tint-only modifiers for .glass-pill arrow controls over sport art or solid surface cards */
+  .glass-pill-art {
+    background-color: color-mix(in srgb, var(--surface) 64%, transparent);
+  }
+
+  .group:hover .glass-pill-art {
+    background-color: color-mix(in srgb, var(--surface) 80%, transparent);
+  }
+
+  [data-theme="dark"] .glass-pill-art {
+    background-color: rgba(255, 255, 255, 0.14);
+  }
+
+  [data-theme="dark"] .group:hover .glass-pill-art {
+    background-color: rgba(255, 255, 255, 0.22);
+  }
+
+  .glass-pill-surface {
+    background-color: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+
+  .group:hover .glass-pill-surface {
+    background-color: color-mix(in srgb, var(--text) 12%, transparent);
+  }
+
+  [data-theme="dark"] .glass-pill-surface {
+    background-color: rgba(255, 255, 255, 0.12);
+  }
+
+  [data-theme="dark"] .group:hover .glass-pill-surface {
+    background-color: rgba(255, 255, 255, 0.2);
+  }
+
   @supports not ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
     .glass-pill {
       background-color: color-mix(in srgb, var(--surface) 92%, transparent);
       @apply backdrop-filter-none;
     }
 
-    .glass-pill:hover:not(:disabled) {
+    .glass-pill:hover:not(:disabled),
+    .group:hover .glass-pill-art {
       background-color: var(--surface-2);
     }
 
@@ -552,8 +586,25 @@ button, input, select, textarea {
       background-color: color-mix(in srgb, var(--surface-2) 92%, #ffffff 8%);
     }
 
-    [data-theme="dark"] .glass-pill:hover:not(:disabled) {
+    [data-theme="dark"] .glass-pill:hover:not(:disabled),
+    [data-theme="dark"] .group:hover .glass-pill-art {
       background-color: color-mix(in srgb, var(--surface-2) 86%, #ffffff 14%);
+    }
+
+    .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--text) 9%, var(--surface));
+    }
+
+    .group:hover .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--text) 14%, var(--surface));
+    }
+
+    [data-theme="dark"] .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--surface-2) 90%, #ffffff 10%);
+    }
+
+    [data-theme="dark"] .group:hover .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--surface-2) 82%, #ffffff 18%);
     }
   }
 
@@ -563,7 +614,8 @@ button, input, select, textarea {
       @apply backdrop-filter-none;
     }
 
-    .glass-pill:hover:not(:disabled) {
+    .glass-pill:hover:not(:disabled),
+    .group:hover .glass-pill-art {
       background-color: var(--surface-2);
     }
 
@@ -571,8 +623,25 @@ button, input, select, textarea {
       background-color: color-mix(in srgb, var(--surface-2) 92%, #ffffff 8%);
     }
 
-    [data-theme="dark"] .glass-pill:hover:not(:disabled) {
+    [data-theme="dark"] .glass-pill:hover:not(:disabled),
+    [data-theme="dark"] .group:hover .glass-pill-art {
       background-color: color-mix(in srgb, var(--surface-2) 86%, #ffffff 14%);
+    }
+
+    .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--text) 9%, var(--surface));
+    }
+
+    .group:hover .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--text) 14%, var(--surface));
+    }
+
+    [data-theme="dark"] .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--surface-2) 90%, #ffffff 10%);
+    }
+
+    [data-theme="dark"] .group:hover .glass-pill-surface {
+      background-color: color-mix(in srgb, var(--surface-2) 82%, #ffffff 18%);
     }
   }
 }

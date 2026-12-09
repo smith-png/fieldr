@@ -5,7 +5,6 @@ import { ArrowLeft, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import {
-  PUBLIC_BACK_LINK,
   PUBLIC_INPUT,
   PUBLIC_CARD,
   PUBLIC_KICKER,
@@ -517,7 +516,7 @@ export const RosterSportPage: React.FC = () => {
             onMouseEnter={() => prefetchRoute('/rosters')}
             onFocus={() => prefetchRoute('/rosters')}
             onTouchStart={() => prefetchRoute('/rosters')}
-            className={PUBLIC_BACK_LINK}
+            className="glass-pill inline-flex items-center gap-2 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-medium active:scale-[0.985] transition-[background-color,color,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 hover:text-accent-bright dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
           >
             <ArrowLeft size={14} weight="regular" />
             <span>All sports rosters</span>

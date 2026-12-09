@@ -43,7 +43,7 @@ const SportCard: React.FC<SportCardProps> = ({ slug, label, index, count, counts
       </div>
 
       <div className="flex items-center justify-end z-10">
-        <div className="w-9 h-9 rounded-full bg-surface/80 dark:bg-bg/55 border border-border flex items-center justify-center text-text dark:text-on-media group-hover:text-accent-bright dark:group-hover:text-on-media group-hover:border-accent-bright transition-colors shrink-0">
+        <div className="glass-pill glass-pill-art w-9 h-9 rounded-full flex items-center justify-center text-text dark:text-on-media group-hover:text-accent-bright dark:group-hover:text-on-media transition-[background-color,color] duration-150 motion-reduce:transition-none shrink-0">
           <ArrowUpRight
             size={17}
             weight="bold"

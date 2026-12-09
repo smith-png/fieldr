@@ -72,7 +72,7 @@ const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, c
 
         <span
           aria-hidden="true"
-          className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center text-muted group-hover:text-accent-bright group-hover:border-accent-bright/50 transition-colors shrink-0"
+          className="glass-pill glass-pill-surface w-9 h-9 rounded-full flex items-center justify-center group-hover:text-accent-bright transition-[background-color,color] duration-150 motion-reduce:transition-none shrink-0"
         >
           <ArrowUpRight
             size={17}
