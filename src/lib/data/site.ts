@@ -198,6 +198,7 @@ const supabaseSiteService: SiteService = {
     }
     syncCachedPrimaryIcon(normalizePrimaryIcon(result.primary_icon))
     syncCachedHomeLayout(normalizeHomeLayout(result.home_layout))
+    syncCachedHeroSweep(normalizeHeroSweep(result.hero_sweep))
     return result
   },
 
@@ -425,6 +426,108 @@ async function getPrimaryIconSetting(force = false): Promise<PrimaryIconVariant>
     if (pendingPrimaryIconPromise === promise) {
       pendingPrimaryIconPromise = null
     }
+  }
+}
+
+const PUBLIC_HERO_SWEEP_CACHE_KEY = 'fieldr_public_hero_sweep_v1'
+
+export const DEFAULT_HERO_SWEEP = true
+
+export function normalizeHeroSweep(raw: unknown): boolean {
+  if (raw === false || raw === 'false' || raw === 0) return false
+  if (raw === true || raw === 'true' || raw === 1) return true
+  return DEFAULT_HERO_SWEEP
+}
+
+function readStoredHeroSweep(): { value: boolean; timestamp: number } | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null
+    const raw = window.localStorage.getItem(PUBLIC_HERO_SWEEP_CACHE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const obj = parsed as { value?: unknown; timestamp?: unknown }
+    if (typeof obj.timestamp !== 'number' || !Number.isFinite(obj.timestamp)) return null
+    return { value: normalizeHeroSweep(obj.value), timestamp: obj.timestamp }
+  } catch {
+    return null
+  }
+}
+
+const initialStoredHeroSweep = readStoredHeroSweep()
+let cachedHeroSweep: boolean = initialStoredHeroSweep?.value ?? DEFAULT_HERO_SWEEP
+let cachedHeroSweepAt: number = initialStoredHeroSweep?.timestamp ?? 0
+let pendingHeroSweepPromise: Promise<boolean> | null = null
+const heroSweepListeners = new Set<() => void>()
+
+function syncCachedHeroSweep(value: boolean, timestamp = Date.now()): void {
+  const normalized = normalizeHeroSweep(value)
+  const changed = cachedHeroSweep !== normalized
+  cachedHeroSweep = normalized
+  cachedHeroSweepAt = timestamp
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(
+        PUBLIC_HERO_SWEEP_CACHE_KEY,
+        JSON.stringify({ value: normalized, timestamp })
+      )
+    }
+  } catch {
+    // Ignore localStorage errors
+  }
+  if (publicCache.siteSettings.loaded) {
+    publicCache.siteSettings = {
+      loaded: true,
+      value: { ...publicCache.siteSettings.value, hero_sweep: normalized }
+    }
+  }
+  if (changed) {
+    for (const listener of heroSweepListeners) listener()
+  }
+}
+
+export function getHeroSweepSnapshot(): boolean {
+  return cachedHeroSweep
+}
+
+export function subscribeHeroSweep(listener: () => void): () => void {
+  heroSweepListeners.add(listener)
+  void getHeroSweepSetting()
+  return () => {
+    heroSweepListeners.delete(listener)
+  }
+}
+
+async function getHeroSweepSetting(force = false): Promise<boolean> {
+  if (!force && cachedHeroSweepAt > 0 && Date.now() - cachedHeroSweepAt < HOME_CACHE_TTL_MS) {
+    return cachedHeroSweep
+  }
+  if (!force && pendingHeroSweepPromise) return pendingHeroSweepPromise
+
+  const run = async (): Promise<boolean> => {
+    try {
+      if (!supabase) return cachedHeroSweep
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('key, value')
+        .eq('key', 'hero_sweep')
+        .limit(1)
+        .maybeSingle()
+      if (error) return cachedHeroSweep
+      const resolved = normalizeHeroSweep(data?.value)
+      syncCachedHeroSweep(resolved)
+      return resolved
+    } catch {
+      return cachedHeroSweep
+    }
+  }
+
+  const promise = run()
+  pendingHeroSweepPromise = promise
+  try {
+    return await promise
+  } finally {
+    if (pendingHeroSweepPromise === promise) pendingHeroSweepPromise = null
   }
 }
 
@@ -895,6 +998,8 @@ export const updateSiteSetting = async (key: string, value: unknown) => {
     writeCachedTickerSpeed(value)
   } else if (key === 'primary_icon') {
     syncCachedPrimaryIcon(normalizePrimaryIcon(value))
+  } else if (key === 'hero_sweep') {
+    syncCachedHeroSweep(normalizeHeroSweep(value))
   } else if (key === 'home_layout') {
     syncCachedHomeLayout(normalizeHomeLayout(value))
     invalidateCachedPublicHome()

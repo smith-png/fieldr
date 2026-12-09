@@ -263,6 +263,7 @@ export interface SiteSettings {
   }
   primary_icon?: PrimaryIconVariant
   home_layout?: HomeLayoutVariant
+  hero_sweep?: boolean
   [key: string]: unknown
 }
 

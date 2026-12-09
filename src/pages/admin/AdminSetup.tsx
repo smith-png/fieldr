@@ -39,6 +39,7 @@ import {
   getSports,
   getTeams,
   getTickerSpeedMultiplier,
+  normalizeHeroSweep,
   normalizeHomeLayout,
   normalizePrimaryIcon,
   normalizeTickerSpeed,
@@ -321,6 +322,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   const [homeLayoutSaved, setHomeLayoutSaved] = useState<boolean>(false)
   const [homeLayoutError, setHomeLayoutError] = useState<string | null>(null)
   const homeLayoutSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [heroSweep, setHeroSweep] = useState<boolean>(true)
+  const [isSavingHeroSweep, setIsSavingHeroSweep] = useState<boolean>(false)
+  const [heroSweepError, setHeroSweepError] = useState<string | null>(null)
 
   // Test Confetti on Projector State (4s cooldown, 3s error message)
   const [isConfettiTestCoolingDown, setIsConfettiTestCoolingDown] = useState<boolean>(false)
@@ -481,6 +485,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       const loadedPrimaryIcon = normalizePrimaryIcon(settings.primary_icon)
       setSavedPrimaryIcon(loadedPrimaryIcon)
       setPrimaryIcon(loadedPrimaryIcon)
+      setHeroSweep(normalizeHeroSweep(settings.hero_sweep))
       const loadedHomeLayout = normalizeHomeLayout(settings.home_layout)
       setSavedHomeLayout(loadedHomeLayout)
       setHomeLayout(loadedHomeLayout)
@@ -935,6 +940,26 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       }
     }
   }, [])
+
+  const handleToggleHeroSweep = async () => {
+    if (isSavingHeroSweep) return
+    const next = !heroSweep
+    try {
+      setIsSavingHeroSweep(true)
+      setHeroSweepError(null)
+      await updateSiteSetting('hero_sweep', next)
+      setHeroSweep(next)
+      setSiteSettings((prev) => {
+        const merged = { ...prev, hero_sweep: next }
+        publicCache.siteSettings = { loaded: true, value: merged }
+        return merged
+      })
+    } catch (err) {
+      setHeroSweepError(getErrorMessage(err, 'Failed to save hero light sweep'))
+    } finally {
+      setIsSavingHeroSweep(false)
+    }
+  }
 
   const isHomeLayoutDirty = homeLayout !== savedHomeLayout
 
@@ -1882,6 +1907,50 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   Save
                 </Button>
               </div>
+            </section>
+
+            {/* Card: Hero light sweep */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Hero light sweep
+                  </h2>
+                  <p className="text-xs text-muted">
+                    A very subtle highlight that drifts across the Fieldr wordmark on the Loop home hero. Saves instantly.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={heroSweep}
+                  aria-label="Hero light sweep"
+                  disabled={isSavingHeroSweep}
+                  onClick={() => void handleToggleHeroSweep()}
+                  className="inline-flex items-center gap-2.5 min-h-[44px] px-3 py-1.5 rounded-full bg-bg border border-border hover:border-text/30 transition-colors shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <span
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                      heroSweep ? 'bg-accent-bright' : 'bg-surface-2 border border-border'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        heroSweep ? 'translate-x-5 bg-white' : 'translate-x-0.5 bg-muted'
+                      }`}
+                    />
+                  </span>
+                  <span className="text-xs font-medium text-text min-w-[22px] text-left">
+                    {heroSweep ? 'On' : 'Off'}
+                  </span>
+                </button>
+              </div>
+              {heroSweepError && (
+                <p role="alert" className="text-xs text-error">
+                  {heroSweepError}
+                </p>
+              )}
             </section>
 
             {/* Card 3: Home layout */}
