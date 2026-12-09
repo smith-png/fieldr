@@ -137,6 +137,24 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         lastAppliedScale = nextScaleValue
       }
 
+      // Card typography follows the real card width (which can be capped by 64vw / 52vw on narrow screens)
+      const cardScale = isPhoneWidth
+        ? Math.min(heroScale, (heroWidth * 0.52) / 200)
+        : Math.min(heroScale, (heroWidth * 0.64) / 245)
+      const nextCardScaleValue = String(Math.round(cardScale * 10000) / 10000)
+      if (heroEl.style.getPropertyValue('--hero-card-scale') !== nextCardScaleValue) {
+        heroEl.style.setProperty('--hero-card-scale', nextCardScaleValue)
+      }
+
+      // Hero + ticker must fit exactly one screen below the header
+      const tickerEl = document.querySelector<HTMLElement>('.home-loop-ticker')
+      const tickerHeight = tickerEl ? Math.round(tickerEl.getBoundingClientRect().height) : 0
+      const availHeroHeight = Math.max(120, viewportHeight - headerHeight - tickerHeight)
+      const nextMinHeroValue = `${availHeroHeight}px`
+      if (heroEl.style.getPropertyValue('--loop-hero-min-h') !== nextMinHeroValue) {
+        heroEl.style.setProperty('--loop-hero-min-h', nextMinHeroValue)
+      }
+
       // On phones the wordmark fills the existing bottom band without pushing layout
       if (isPhoneWidth && heroEl.style.getPropertyValue('--loop-wordmark-extra-pb') !== '0px') {
         heroEl.style.setProperty('--loop-wordmark-extra-pb', '0px')
@@ -182,11 +200,11 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
 
       // Syne ExtraBold (line-height: 0.78, transform-origin: bottom center):
       // tallest glyph ("i" dot at 0.747em above baseline, 0.812em above span bottom) scales with --loop-wordmark-scaley
-      const defaultScaleY = isPhoneWidth ? 1.22 : 1
+      const defaultScaleY = isPhoneWidth ? 1.3 : 1.22
       const rawScaleY = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-scaley'))
       const scaleY =
         Number.isFinite(rawScaleY) && rawScaleY > 0 ? Math.min(1.4, rawScaleY) : defaultScaleY
-      const defaultCropEm = isPhoneWidth ? 0.16 : 0.24
+      const defaultCropEm = 0.16
       const rawCropEm = parseFloat(wordStyle.getPropertyValue('--loop-wordmark-crop-em'))
       const cropEm =
         Number.isFinite(rawCropEm) && rawCropEm >= 0 ? Math.min(0.4, rawCropEm) : defaultCropEm
@@ -195,8 +213,9 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       const clearanceBelowControls = isPhoneWidth
         ? Math.max(12, Math.round(20 * Math.min(1, heroScale)))
         : Math.max(12, Math.round(16 * Math.min(1, heroScale)))
-      const basePb = Math.round(20 * heroScale)
-      const maxWidthRatio = 1.18
+      const basePb = Math.round(10 * heroScale)
+      // Tablet/desktop reference (67% zoom look): about 100% of hero width; phones keep ~118%
+      const maxWidthRatio = isPhoneWidth ? 1.18 : 1.0
       const maxFsByWidth = Math.max(
         24,
         Math.floor(currentFs * ((heroWidth * maxWidthRatio) / currentWidth) * 2) / 2
@@ -220,6 +239,23 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
         const baseD = controlsGap + basePb
         const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
         extraPb = Math.max(0, Math.ceil(neededD - baseD))
+      }
+
+      // Keep hero + ticker inside one screen: shrink the wordmark first (never below 70% of its width fit)
+      if (!isPhoneWidth && controlsGap >= 0) {
+        const prevExtraPb = parseFloat(heroEl.style.getPropertyValue('--loop-wordmark-extra-pb')) || 0
+        const stackBaseHeight = Math.max(0, stackRect.height - prevExtraPb)
+        const allowedExtraPb = Math.max(0, availHeroHeight - stackBaseHeight)
+        if (extraPb > allowedExtraPb) {
+          const baseD = controlsGap + basePb
+          const fsByRoom = Math.floor(
+            (((baseD + allowedExtraPb - clearanceBelowControls) / visibleHeightRatio)) * 2
+          ) / 2
+          const floorFs = Math.floor(nextFs * 0.7 * 2) / 2
+          nextFs = Math.max(24, Math.min(nextFs, Math.max(floorFs, fsByRoom)))
+          const neededD = Math.ceil(nextFs * visibleHeightRatio + clearanceBelowControls)
+          extraPb = Math.max(0, Math.ceil(neededD - baseD))
+        }
       }
 
       // Guard against unusually short viewports so the wordmark never crowds the sport balls
@@ -258,7 +294,7 @@ export const HomeLoopLayout: React.FC<HomeLoopLayoutProps> = ({
       if (heroEl.style.getPropertyValue('--loop-wordmark-fs') !== candidateFsValue) {
         heroEl.style.setProperty('--loop-wordmark-fs', candidateFsValue)
         const afterWidth = wordEl.scrollWidth
-        if (afterWidth > heroWidth * 1.185 && afterWidth > 0) {
+        if (afterWidth > heroWidth * (maxWidthRatio + 0.005) && afterWidth > 0) {
           nextFs = Math.max(
             24,
             Math.floor(nextFs * ((heroWidth * maxWidthRatio) / afterWidth) * 2) / 2

@@ -251,12 +251,12 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                   <div className="athlete-card-top-row pointer-events-none absolute inset-x-2.5 top-2.5 z-[4] flex items-center justify-between gap-2">
                     <span
                       aria-hidden="true"
-                      className="w-[22px] h-[22px] rounded-[22%] bg-accent text-white font-syne font-extrabold syne-display text-[13px] leading-none flex items-center justify-center shrink-0"
+                      className="athlete-card-badge w-[22px] h-[22px] rounded-[22%] bg-accent text-white font-syne font-extrabold syne-display text-[13px] leading-none flex items-center justify-center shrink-0"
                     >
                       F
                     </span>
                     {player.academic_year && (
-                      <span className="font-sans text-[12px] leading-tight text-muted text-right truncate">
+                      <span className="athlete-card-year font-sans text-[12px] leading-tight text-muted text-right truncate">
                         {player.academic_year} Year
                       </span>
                     )}
@@ -266,14 +266,14 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
                   <div className="athlete-card-bottom-block pointer-events-none absolute inset-x-3 bottom-2.5 z-[4] flex flex-col items-start text-left gap-0.5">
                     <span
                       title={roleText}
-                      className="font-sans font-medium text-[13px] leading-snug text-points max-w-full truncate"
+                      className="athlete-card-role font-sans font-medium text-[13px] leading-snug text-points max-w-full truncate"
                     >
                       {roleText}
                     </span>
                     <span className="athlete-card-name font-syne font-extrabold syne-display text-lg sm:text-xl text-text leading-tight tracking-tight line-clamp-2">
                       {player.name}
                     </span>
-                    <span className="font-sans text-[13px] leading-snug text-muted max-w-full truncate">
+                    <span className="athlete-card-sport font-sans text-[13px] leading-snug text-muted max-w-full truncate">
                       {player.sport}
                     </span>
                   </div>
@@ -287,11 +287,11 @@ export const AthleteCard: React.FC<AthleteCardProps> = React.memo(
 
                 {/* Footer strip below the photo, separated by a 1px hairline */}
                 <div className="athlete-card-footer shrink-0 mt-2 pt-1.5 border-t border-border flex items-center justify-between gap-2 px-0.5">
-                  <span className="font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-muted uppercase tabular-nums">
+                  <span className="athlete-card-id font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-muted uppercase tabular-nums">
                     #{formattedCode}
                   </span>
                   {hasBasePrice && (
-                    <span className="font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-points uppercase tabular-nums shrink-0">
+                    <span className="athlete-card-pts font-dot text-[11px] sm:text-[12px] leading-none tracking-[0.08em] text-points uppercase tabular-nums shrink-0">
                       {formatPoints(player.base_points)} PTS
                     </span>
                   )}
