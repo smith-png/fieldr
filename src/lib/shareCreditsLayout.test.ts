@@ -76,7 +76,7 @@ describe('shareCreditsLayout', () => {
     expect(broken.join('')).toBe(longWord)
   })
 
-  it('lays out full graphic as 1-col core, 2-col organizers, 3-col contributors and omits empty sections', () => {
+  it('lays out full graphic as 3-col core, 4-col organizers, 6-col contributors and omits empty sections', () => {
     const people: CreditPerson[] = [
       makePerson('c1', 'core', 'Aarav Mehta', 'Platform Lead'),
       makePerson('c2', 'core', 'Diya Kulkarni', 'Design'),
@@ -102,14 +102,14 @@ describe('shareCreditsLayout', () => {
     expect(page.mainTitle).toBe('Credits')
     expect(page.year).toBe('2026')
     expect(page.sections.map((s) => s.key)).toEqual(['core', 'organizers', 'contributors'])
-    expect(page.sections[0].typography.cols).toBe(1)
-    expect(page.sections[0].rows).toHaveLength(2)
-    expect(page.sections[1].typography.cols).toBe(2)
-    expect(page.sections[1].rows).toHaveLength(2)
-    expect(page.sections[2].typography.cols).toBe(3)
-    expect(page.sections[2].rows).toHaveLength(2)
-    expect(page.sections[2].typography.nameSize).toBeGreaterThanOrEqual(18)
-    expect(page.sections[2].typography.roleSize).toBeGreaterThanOrEqual(14)
+    expect(page.sections[0].typography.cols).toBe(3)
+    expect(page.sections[0].rows).toHaveLength(1)
+    expect(page.sections[1].typography.cols).toBe(4)
+    expect(page.sections[1].rows).toHaveLength(1)
+    expect(page.sections[2].typography.cols).toBe(6)
+    expect(page.sections[2].rows).toHaveLength(1)
+    expect(page.sections[2].typography.photoRadius).toBe('circle')
+    expect(page.sections[0].typography.card).toBe(true)
 
     // Omitting empty sections
     const coreOnlyPages = planCreditsPages({
@@ -120,7 +120,7 @@ describe('shareCreditsLayout', () => {
     expect(coreOnlyPages[0].sections.map((s) => s.key)).toEqual(['core'])
   })
 
-  it('uses section title as main heading and 2 columns for solo Contributors export', () => {
+  it('uses section title as main heading and 6 columns for solo Contributors export', () => {
     const people: CreditPerson[] = [
       makePerson('c1', 'core', 'Aarav Mehta', 'Lead'),
       makePerson('x1', 'contributor', 'Neha Sharma', 'Event Photography & Editing'),
@@ -139,8 +139,8 @@ describe('shareCreditsLayout', () => {
     expect(contribPages[0].mainTitle).toBe('Contributors')
     expect(contribPages[0].sections).toHaveLength(1)
     expect(contribPages[0].sections[0].showTitle).toBe(false)
-    expect(contribPages[0].sections[0].typography.cols).toBe(2)
-    expect(contribPages[0].sections[0].rows).toHaveLength(2)
+    expect(contribPages[0].sections[0].typography.cols).toBe(6)
+    expect(contribPages[0].sections[0].rows).toHaveLength(1)
 
     // Empty solo section produces no pages
     const orgPages = planCreditsPages({

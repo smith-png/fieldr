@@ -20,7 +20,7 @@ const HOLD_END_MS = 4000
 const CROSSFADE_DURATION_S = 0.6
 const FINAL_ROW_STAGGER_S = 0.06
 const FINAL_ROW_STAGGER_CAP_S = 1.5
-const BASE_SPEED_PX_PER_SEC_AT_1080 = 70
+const BASE_SPEED_PX_PER_SEC_AT_1080 = 56
 const PHOTO_DECODE_TIMEOUT_MS = 6000
 const ERROR_RETRY_DELAY_MS = 5000
 const MEASURE_DELTA_THRESHOLD_PX = 1.5
@@ -52,6 +52,7 @@ interface FinalListDensity {
   roleClass: string
   rowGapClass: string
   truncateText: boolean
+  avatarClass: string
 }
 
 function getFinalListDensity(totalGridRows: number): FinalListDensity {
@@ -69,7 +70,8 @@ function getFinalListDensity(totalGridRows: number): FinalListDensity {
       nameClass: 'text-[clamp(1.15rem,4vh,4.25rem)]',
       roleClass: 'text-[clamp(0.8rem,1.9vh,2rem)]',
       rowGapClass: 'gap-[0.4vh]',
-      truncateText: false
+      truncateText: false,
+      avatarClass: 'w-[8vh] h-[8vh]'
     }
   }
 
@@ -87,7 +89,8 @@ function getFinalListDensity(totalGridRows: number): FinalListDensity {
       nameClass: 'text-[clamp(1rem,3.2vh,3.5rem)]',
       roleClass: 'text-[clamp(0.75rem,1.65vh,1.7rem)]',
       rowGapClass: 'gap-[0.3vh]',
-      truncateText: false
+      truncateText: false,
+      avatarClass: 'w-[6.5vh] h-[6.5vh]'
     }
   }
 
@@ -105,7 +108,8 @@ function getFinalListDensity(totalGridRows: number): FinalListDensity {
       nameClass: 'text-[clamp(0.9rem,2.5vh,2.75rem)]',
       roleClass: 'text-[clamp(0.7rem,1.4vh,1.45rem)]',
       rowGapClass: 'gap-[0.25vh]',
-      truncateText: true
+      truncateText: true,
+      avatarClass: 'w-[5.5vh] h-[5.5vh]'
     }
   }
 
@@ -123,7 +127,8 @@ function getFinalListDensity(totalGridRows: number): FinalListDensity {
       nameClass: 'text-[clamp(0.8rem,1.95vh,2.15rem)]',
       roleClass: 'text-[clamp(0.65rem,1.2vh,1.25rem)]',
       rowGapClass: 'gap-[0.15vh]',
-      truncateText: true
+      truncateText: true,
+      avatarClass: 'w-[4.6vh] h-[4.6vh]'
     }
   }
 
@@ -140,7 +145,8 @@ function getFinalListDensity(totalGridRows: number): FinalListDensity {
     nameClass: 'text-[clamp(0.72rem,1.65vh,1.8rem)]',
     roleClass: 'text-[clamp(0.62rem,1.15vh,1.2rem)]',
     rowGapClass: 'gap-x-2',
-    truncateText: true
+    truncateText: true,
+    avatarClass: 'w-[3.8vh] h-[3.8vh]'
   }
 }
 
@@ -781,10 +787,10 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
   const isRollMode = phase === 'roll'
   const showFinalList = shouldReduceMotion || phase === 'final'
 
-  // Final list columns: core team 1 per row, organizers 2 per row, contributors 3 per row
-  const coreColumns = 1
-  const organizerColumns = organizers.length > 0 ? Math.min(2, organizers.length) : 1
-  const contribColumns = contributors.length > 0 ? Math.min(3, contributors.length) : 1
+  // Final list columns: core team 2 per row, organizers 3 per row, contributors 4 per row (everyone has a photo)
+  const coreColumns = corePeople.length > 0 ? Math.min(2, corePeople.length) : 1
+  const organizerColumns = organizers.length > 0 ? Math.min(3, organizers.length) : 1
+  const contribColumns = contributors.length > 0 ? Math.min(4, contributors.length) : 1
   const maxColumns = Math.max(
     corePeople.length > 0 ? coreColumns : 1,
     organizers.length > 0 ? organizerColumns : 1,
@@ -801,14 +807,17 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
       : 0
 
   const gridColsClass = (cols: number) => {
+    if (cols === 4) return 'grid-cols-4'
     if (cols === 3) return 'grid-cols-3'
     if (cols === 2) return 'grid-cols-2'
     return 'grid-cols-1'
   }
 
   const finalContainerMaxW =
-    maxColumns === 3
-      ? 'max-w-[min(92vw,96rem)]'
+    maxColumns === 4
+      ? 'max-w-[min(94vw,100rem)]'
+      : maxColumns === 3
+        ? 'max-w-[min(92vw,96rem)]'
       : maxColumns === 2
         ? 'max-w-[min(90vw,78rem)]'
         : 'max-w-[min(86vw,54rem)]'
@@ -816,43 +825,34 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
   const renderFinalRow = (person: CreditPerson, globalIndex: number) => {
     const textTruncate = density.truncateText
       ? 'truncate max-w-full'
-      : 'break-words [overflow-wrap:anywhere] [text-wrap:balance] max-w-full'
+      : 'break-words [overflow-wrap:anywhere] max-w-full'
 
-    const rowInner = density.stackRole ? (
+    const rowInner = (
       <>
-        <span
-          className={`font-syne font-bold text-text tracking-tight leading-[1.12] ${density.nameClass} ${textTruncate}`}
-        >
-          {person.name}
-        </span>
-        {person.role && (
+        <CreditAvatar
+          name={person.name}
+          photoUrl={getSafePhotoUrl(person.photo_url)}
+          className={`${density.avatarClass} rounded-full shrink-0`}
+          initialsClassName="text-[clamp(0.6rem,1.5vh,1.6rem)]"
+        />
+        <div className="flex flex-col min-w-0 text-left">
           <span
-            className={`font-sans font-normal text-muted leading-[1.22] ${density.roleClass} ${textTruncate}`}
+            className={`font-syne font-semibold text-text tracking-tight leading-[1.12] ${density.nameClass} ${textTruncate}`}
           >
-            {person.role}
+            {person.name}
           </span>
-        )}
+          {person.role && (
+            <span
+              className={`font-sans font-normal text-muted leading-[1.22] ${density.roleClass} ${textTruncate}`}
+            >
+              {person.role}
+            </span>
+          )}
+        </div>
       </>
-    ) : (
-      <div className="w-full min-w-0 flex items-baseline justify-center gap-x-2">
-        <span
-          className={`font-syne font-bold text-text tracking-tight leading-[1.15] shrink-0 max-w-[62%] truncate ${density.nameClass}`}
-        >
-          {person.name}
-        </span>
-        {person.role && (
-          <span
-            className={`font-sans font-normal text-muted leading-[1.2] shrink min-w-0 truncate ${density.roleClass}`}
-          >
-            {person.role}
-          </span>
-        )}
-      </div>
     )
 
-    const rowClassName = density.stackRole
-      ? `flex flex-col items-center text-center min-w-0 w-full ${density.rowGapClass}`
-      : 'flex items-center justify-center text-center min-w-0 w-full'
+    const rowClassName = 'flex items-center gap-[1.2vh] min-w-0 w-full'
 
     if (shouldReduceMotion) {
       return (
@@ -925,7 +925,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
   const peopleSections = (
     <div
       ref={peopleRef}
-      className="w-full flex flex-col items-center gap-[clamp(2rem,8vh,6.5rem)]"
+      className="w-full flex flex-col items-center gap-[clamp(3rem,14vh,10rem)]"
     >
       {corePeople.length > 0 && (
         <div className="w-full flex flex-col items-center gap-[clamp(1.25rem,3.5vh,3.75rem)]">
@@ -1084,7 +1084,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
                     </div>
 
                     <ul
-                      className={`w-full grid ${gridColsClass(coreColumns)} ${density.gridGapClass} items-start justify-items-center`}
+                      className={`w-full grid ${gridColsClass(coreColumns)} ${density.gridGapClass} items-center justify-items-stretch`}
                     >
                       {corePeople.map((person, index) => renderFinalRow(person, index))}
                     </ul>
@@ -1104,7 +1104,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
                     </div>
 
                     <ul
-                      className={`w-full grid ${gridColsClass(organizerColumns)} ${density.gridGapClass} items-start justify-items-center`}
+                      className={`w-full grid ${gridColsClass(organizerColumns)} ${density.gridGapClass} items-center justify-items-stretch`}
                     >
                       {organizers.map((person, index) =>
                         renderFinalRow(person, corePeople.length + index)
@@ -1126,7 +1126,7 @@ export const CreditsScene: React.FC<CreditsSceneProps> = ({ seasonName, skipRoll
                     </div>
 
                     <ul
-                      className={`w-full grid ${gridColsClass(contribColumns)} ${density.gridGapClass} items-start justify-items-center`}
+                      className={`w-full grid ${gridColsClass(contribColumns)} ${density.gridGapClass} items-center justify-items-stretch`}
                     >
                       {contributors.map((person, index) =>
                         renderFinalRow(person, corePeople.length + organizers.length + index)

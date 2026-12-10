@@ -2082,3 +2082,23 @@ button, input, select, textarea {
 
 
 
+
+/* Credits page scroll reveal */
+.credits-reveal {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+  transition: opacity 600ms ease, transform 600ms ease;
+}
+
+.credits-reveal-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .credits-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

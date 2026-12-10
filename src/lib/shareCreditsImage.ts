@@ -16,7 +16,9 @@ import {
 } from './shareCreditsLayout'
 import {
   drawTrackedText,
+  loadImageAnonymous,
   releaseCanvas,
+  roundedRectPath,
   renderScaledCanvasToPngBlob,
   shareOrDownloadPng,
   triggerPngDownload,
@@ -188,11 +190,53 @@ function drawSlimHeader(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): v
   )
 }
 
+type PhotoMap = Map<string, HTMLImageElement>
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+function drawCreditPhoto(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null,
+  name: string,
+  x: number,
+  y: number,
+  typo: PlannedSectionChunk['typography']
+): void {
+  const w = typo.photoW
+  const h = typo.photoH
+  const radius = typo.photoRadius === 'circle' ? Math.min(w, h) / 2 : typo.photoRadius
+
+  ctx.save()
+  roundedRectPath(ctx, x, y, w, h, radius)
+  ctx.clip()
+  ctx.fillStyle = '#E4E8E0'
+  ctx.fillRect(x, y, w, h)
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+    const dw = img.naturalWidth * scale
+    const dh = img.naturalHeight * scale
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh)
+  } else {
+    ctx.fillStyle = 'rgba(11, 11, 11, 0.16)'
+    ctx.font = creditsFont('syne', 700, Math.round(Math.min(w, h) * 0.36))
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(getInitials(name), x + w / 2, y + h / 2)
+  }
+  ctx.restore()
+}
+
 function drawSectionChunk(
   ctx: CanvasRenderingContext2D,
   chunk: PlannedSectionChunk,
   startY: number,
-  canvasWidth: number
+  canvasWidth: number,
+  photos: PhotoMap
 ): void {
   const m = LAYOUT_METRICS
   const centerX = canvasWidth / 2
@@ -227,8 +271,8 @@ function drawSectionChunk(
   y = startY + chunk.headerHeight
 
   const typo = chunk.typography
-  const nameFont = creditsFont('sans', 500, typo.nameSize)
-  const roleFont = creditsFont('sans', 400, typo.roleSize)
+  const nameFont = creditsFont('syne', 600, typo.nameSize)
+  const roleFont = creditsFont('sans', typo.rolePill ? 500 : 400, typo.roleSize)
 
   chunk.rows.forEach((row, rowIdx) => {
     const count = row.cells.length
@@ -236,12 +280,32 @@ function drawSectionChunk(
     const rowStartX = CREDITS_PAD_X + (CREDITS_CONTENT_W - rowWidth) / 2
 
     row.cells.forEach((cell, colIdx) => {
-      const cellCenterX =
-        typo.cols === 1
-          ? centerX
-          : rowStartX + colIdx * (typo.colWidth + typo.colGap) + typo.colWidth / 2
+      const cellX = rowStartX + colIdx * (typo.colWidth + typo.colGap)
+      const cellCenterX = cellX + typo.colWidth / 2
 
-      let textY = y
+      if (typo.card) {
+        ctx.save()
+        roundedRectPath(ctx, cellX + 0.5, y + 0.5, typo.colWidth - 1, row.height - 1, typo.cardRadius)
+        ctx.fillStyle = '#FFFFFF'
+        ctx.fill()
+        ctx.strokeStyle = CREDITS_PALETTE.hairline
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      const photoX = cellX + (typo.colWidth - typo.photoW) / 2
+      const photoY = y + typo.cardPad
+      drawCreditPhoto(
+        ctx,
+        photos.get(cell.person.photo_url?.trim() ?? '') ?? null,
+        cell.person.name,
+        photoX,
+        photoY,
+        typo
+      )
+
+      let textY = photoY + typo.photoH + typo.photoToName
 
       ctx.fillStyle = CREDITS_PALETTE.ink
       ctx.font = nameFont
@@ -252,13 +316,33 @@ function drawSectionChunk(
       }
 
       if (cell.roleLines.length > 0) {
-        textY += typo.nameRoleGap
-        ctx.fillStyle = CREDITS_PALETTE.muted
+        textY += typo.nameToRole
         ctx.font = roleFont
         ctx.textAlign = 'center'
-        for (const line of cell.roleLines) {
-          ctx.fillText(line, cellCenterX, textY)
-          textY += typo.roleLineH
+        if (typo.rolePill) {
+          const widest = cell.roleLines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0)
+          const pillW = Math.min(typo.colWidth - typo.cardPad * 2, widest + 28)
+          const pillH = cell.roleLines.length * typo.roleLineH + 12
+          ctx.save()
+          roundedRectPath(ctx, cellCenterX - pillW / 2, textY, pillW, pillH, Math.min(pillH / 2, 22))
+          ctx.fillStyle = 'rgba(4, 117, 84, 0.10)'
+          ctx.fill()
+          ctx.strokeStyle = 'rgba(4, 117, 84, 0.35)'
+          ctx.lineWidth = 1
+          ctx.stroke()
+          ctx.restore()
+          ctx.fillStyle = '#047554'
+          let lineY = textY + 6
+          for (const line of cell.roleLines) {
+            ctx.fillText(line, cellCenterX, lineY)
+            lineY += typo.roleLineH
+          }
+        } else {
+          ctx.fillStyle = CREDITS_PALETTE.muted
+          for (const line of cell.roleLines) {
+            ctx.fillText(line, cellCenterX, textY)
+            textY += typo.roleLineH
+          }
         }
       }
     })
@@ -309,7 +393,11 @@ function drawFooter(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): void 
   ctx.restore()
 }
 
-function drawCreditsPage(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): void {
+function drawCreditsPage(
+  ctx: CanvasRenderingContext2D,
+  page: CreditsPagePlan,
+  photos: PhotoMap
+): void {
   // Always light paper background — no gradients, no glow, no amber.
   // Extend by 1 logical px so rounded backing buffers at 2.5x / 1.5x have no unpainted edge.
   ctx.fillStyle = CREDITS_PALETTE.paper
@@ -332,7 +420,7 @@ function drawCreditsPage(ctx: CanvasRenderingContext2D, page: CreditsPagePlan): 
       drawHairline(ctx, cursorY + LAYOUT_METRICS.dividerTopGap, CREDITS_PALETTE.hairline)
       cursorY += dividerH
     }
-    drawSectionChunk(ctx, chunk, cursorY, page.width)
+    drawSectionChunk(ctx, chunk, cursorY, page.width, photos)
     cursorY += chunk.totalHeight
   })
 
@@ -433,13 +521,33 @@ export async function shareCreditsImage(
 
   if (pages.length === 0) return { outcome: 'empty' }
 
+  // Load every photo shown in this export once, in parallel. Missing or blocked photos fall back to initials.
+  const photoUrls = new Set<string>()
+  for (const page of pages) {
+    for (const sec of page.sections) {
+      for (const row of sec.rows) {
+        for (const cell of row.cells) {
+          const url = cell.person.photo_url?.trim()
+          if (url) photoUrls.add(url)
+        }
+      }
+    }
+  }
+  const photos: PhotoMap = new Map()
+  await Promise.all(
+    Array.from(photoUrls).map(async (url) => {
+      const img = await loadImageAnonymous(url)
+      if (img) photos.set(url, img)
+    })
+  )
+
   const parts: Array<{ blob: Blob; filename: string }> = []
   let appliedScale = 3
   for (const page of pages) {
     const exported = await renderScaledCanvasToPngBlob(
       page.width,
       page.height,
-      (ctx) => drawCreditsPage(ctx, page),
+      (ctx) => drawCreditsPage(ctx, page, photos),
       'Failed to export credits image.'
     )
     appliedScale = Math.min(appliedScale, exported.scale)

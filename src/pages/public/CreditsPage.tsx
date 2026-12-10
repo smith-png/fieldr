@@ -7,9 +7,9 @@ import { CreditsSection } from '../../components/credits/CreditsSection'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
+  PUBLIC_KICKER,
   PUBLIC_MAIN_NARROW,
-  PUBLIC_PAGE_SHELL,
-  PUBLIC_PAGE_TITLE
+  PUBLIC_PAGE_SHELL
 } from '../../components/public/publicStyles'
 import { EmptyState, SkeletonText } from '../../components/ui'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
@@ -110,10 +110,15 @@ export const CreditsPage: React.FC = () => {
           </Link>
         </div>
 
-        <div className="pb-5 mb-6 border-b border-border">
-          <h1 className={PUBLIC_PAGE_TITLE}>Credits</h1>
-          <p className="mt-2 text-sm text-muted">The people behind Fieldr.</p>
-        </div>
+        <header className="pb-8 mb-10">
+          <span className={PUBLIC_KICKER}>{seasonName ?? 'The people behind Fieldr'}</span>
+          <h1 className="font-syne font-semibold text-[clamp(2.75rem,12vw,5.75rem)] leading-[0.95] tracking-[-0.03em] text-text break-words">
+            Credits
+          </h1>
+          <p className="mt-4 max-w-[46ch] text-[15px] font-light text-muted">
+            Thank you to everyone who built, ran and showed up for this auction.
+          </p>
+        </header>
 
         <CreditsSection
           showHeading={false}

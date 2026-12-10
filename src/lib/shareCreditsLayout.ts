@@ -24,6 +24,8 @@ export const CREDITS_PALETTE = {
 export const CREDITS_FONT_SPECS = [
   '600 56px "Syne"',
   '600 30px "Syne"',
+  '600 26px "Syne"',
+  '700 40px "Syne"',
   '700 22px "Syne"',
   '400 18px "DM Sans"',
   '500 24px "DM Sans"',
@@ -78,15 +80,29 @@ export const LAYOUT_METRICS = {
 export type MeasureTextFn = (font: string, text: string) => number
 
 export interface SectionTypography {
-  cols: 1 | 2 | 3
+  kind: CreditsGroupKey
+  cols: number
   colGap: number
   colWidth: number
+  /** Photo box size (core cards use a taller box, see photoH). */
+  photoW: number
+  photoH: number
+  /** Corner radius of the photo, or 'circle'. */
+  photoRadius: number | 'circle'
+  /** Bordered card around each person (core and organizers). */
+  card: boolean
+  cardRadius: number
+  cardPad: number
+  cardBottomPad: number
   nameSize: number
   nameLineH: number
   roleSize: number
   roleLineH: number
-  nameRoleGap: number
+  photoToName: number
+  nameToRole: number
   rowGap: number
+  /** Core roles are drawn as a pill (adds horizontal and vertical padding). */
+  rolePill: boolean
 }
 
 export interface MeasuredPersonCell {
@@ -245,104 +261,86 @@ export function buildCreditsFilename(
   return `${base}.png`
 }
 
-function getSectionTypography(
-  key: CreditsGroupKey,
-  isSolo: boolean,
-  people: CreditPerson[],
-  measureText: MeasureTextFn
-): SectionTypography {
+function getSectionTypography(key: CreditsGroupKey): SectionTypography {
   if (key === 'core') {
+    const colGap = 24
+    const colWidth = (CREDITS_CONTENT_W - colGap * 2) / 3
+    const cardPad = 14
+    const photoW = colWidth - cardPad * 2
     return {
-      cols: 1,
-      colGap: 0,
-      colWidth: 720,
-      nameSize: 30,
-      nameLineH: 38,
-      roleSize: 18,
-      roleLineH: 26,
-      nameRoleGap: 6,
-      rowGap: 34
-    }
-  }
-
-  if (key === 'organizers' || (key === 'contributors' && isSolo)) {
-    const colGap = 56
-    return {
-      cols: 2,
+      kind: key,
+      cols: 3,
       colGap,
-      colWidth: (CREDITS_CONTENT_W - colGap) / 2,
-      nameSize: 24,
-      nameLineH: 31,
-      roleSize: 16,
-      roleLineH: 23,
-      nameRoleGap: 5,
-      rowGap: 30
+      colWidth,
+      photoW,
+      photoH: Math.round(photoW * 1.1),
+      photoRadius: 18,
+      card: true,
+      cardRadius: 26,
+      cardPad,
+      cardBottomPad: 22,
+      nameSize: 26,
+      nameLineH: 32,
+      roleSize: 17,
+      roleLineH: 22,
+      photoToName: 18,
+      nameToRole: 10,
+      rowGap: 24,
+      rolePill: true
     }
   }
 
-  // Full graphic Contributors: 3 per row, gently scaled within a sensible minimum so names and roles fit cleanly.
-  const colGap = 32
-  const colWidth = (CREDITS_CONTENT_W - colGap * 2) / 3
-  const candidates: Array<{ nameSize: number; roleSize: number }> = [
-    { nameSize: 20, roleSize: 15 },
-    { nameSize: 19, roleSize: 14.5 },
-    { nameSize: 18, roleSize: 14 }
-  ]
-
-  let chosen = candidates[candidates.length - 1]
-  for (const candidate of candidates) {
-    const nameFont = creditsFont('sans', 500, candidate.nameSize)
-    const roleFont = creditsFont('sans', 400, candidate.roleSize)
-    let hasHardWordBreak = false
-    let multilineNames = 0
-
-    for (const person of people) {
-      const nameWords = person.name.trim().split(/\s+/).filter(Boolean)
-      for (const word of nameWords) {
-        if (measureText(nameFont, word) > colWidth) {
-          hasHardWordBreak = true
-          break
-        }
-      }
-      if (hasHardWordBreak) break
-
-      const nameLines = wrapTextLines(person.name, colWidth, (s) => measureText(nameFont, s))
-      if (nameLines.length > 2) {
-        multilineNames += 2
-      } else if (nameLines.length > 1) {
-        multilineNames += 1
-      }
-
-      const role = person.role?.trim()
-      if (role) {
-        const roleWords = role.split(/\s+/).filter(Boolean)
-        for (const word of roleWords) {
-          if (measureText(roleFont, word) > colWidth) {
-            hasHardWordBreak = true
-            break
-          }
-        }
-        if (hasHardWordBreak) break
-      }
-    }
-
-    const wrapRatio = people.length > 0 ? multilineNames / people.length : 0
-    if (!hasHardWordBreak && wrapRatio <= 0.35) {
-      chosen = candidate
-      break
+  if (key === 'organizers') {
+    const colGap = 20
+    const colWidth = (CREDITS_CONTENT_W - colGap * 3) / 4
+    const cardPad = 10
+    const photoW = colWidth - cardPad * 2
+    return {
+      kind: key,
+      cols: 4,
+      colGap,
+      colWidth,
+      photoW,
+      photoH: photoW,
+      photoRadius: 14,
+      card: true,
+      cardRadius: 20,
+      cardPad,
+      cardBottomPad: 14,
+      nameSize: 19,
+      nameLineH: 24,
+      roleSize: 13,
+      roleLineH: 18,
+      photoToName: 12,
+      nameToRole: 4,
+      rowGap: 20,
+      rolePill: false
     }
   }
 
+  const colGap = 14
+  const colWidth = (CREDITS_CONTENT_W - colGap * 5) / 6
+  const photo = Math.min(96, Math.round(colWidth - 20))
   return {
-    cols: 3,
+    kind: key,
+    cols: 6,
     colGap,
     colWidth,
-    nameSize: chosen.nameSize,
-    nameLineH: Math.round(chosen.nameSize * 1.32),
-    roleSize: chosen.roleSize,
-    roleLineH: Math.round(chosen.roleSize * 1.4),
-    nameRoleGap: 4,
-    rowGap: 26
+    photoW: photo,
+    photoH: photo,
+    photoRadius: 'circle',
+    card: false,
+    cardRadius: 0,
+    cardPad: 0,
+    cardBottomPad: 0,
+    nameSize: 16,
+    nameLineH: 20,
+    roleSize: 12,
+    roleLineH: 16,
+    photoToName: 10,
+    nameToRole: 2,
+    rowGap: 28,
+    rolePill: false
   }
 }
 
@@ -351,32 +349,42 @@ function measureSectionRows(
   typography: SectionTypography,
   measureText: MeasureTextFn
 ): MeasuredRow[] {
-  const nameFont = creditsFont('sans', 500, typography.nameSize)
-  const roleFont = creditsFont('sans', 400, typography.roleSize)
+  const nameFont = creditsFont('syne', 600, typography.nameSize)
+  const roleFont = creditsFont('sans', typography.rolePill ? 500 : 400, typography.roleSize)
+  const textWidth = typography.colWidth - typography.cardPad * 2 - (typography.rolePill ? 28 : 0)
+  const nameWidth = typography.colWidth - typography.cardPad * 2
   const measureName = (s: string) => measureText(nameFont, s)
   const measureRole = (s: string) => measureText(roleFont, s)
+  const showRole = typography.kind !== 'contributors'
 
   const rows: MeasuredRow[] = []
   for (let i = 0; i < people.length; i += typography.cols) {
     const slice = people.slice(i, i + typography.cols)
     const cells: MeasuredPersonCell[] = slice.map((person) => {
-      const nameLines = wrapTextLines(person.name, typography.colWidth, measureName)
-      const roleText = person.role?.trim() ?? ''
-      const roleLines = roleText
-        ? wrapTextLines(roleText, typography.colWidth, measureRole)
-        : []
+      const nameLines = wrapTextLines(person.name, nameWidth, measureName)
+      const roleText = showRole ? (person.role?.trim() ?? '') : ''
+      const roleLines = roleText ? wrapTextLines(roleText, textWidth, measureRole) : []
 
       const nameH = Math.max(1, nameLines.length) * typography.nameLineH
       const roleH =
         roleLines.length > 0
-          ? typography.nameRoleGap + roleLines.length * typography.roleLineH
+          ? typography.nameToRole +
+            roleLines.length * typography.roleLineH +
+            (typography.rolePill ? 12 : 0)
           : 0
+      const height =
+        typography.cardPad +
+        typography.photoH +
+        typography.photoToName +
+        nameH +
+        roleH +
+        typography.cardBottomPad
 
       return {
         person,
         nameLines: nameLines.length > 0 ? nameLines : [person.name.trim() || '—'],
         roleLines,
-        height: nameH + roleH
+        height
       }
     })
 
@@ -500,7 +508,7 @@ export function planCreditsPages(input: PlanCreditsInput): CreditsPagePlan[] {
 
   const preparedSections: PreparedSection[] = nonEmptyKeys.map((key, idx) => {
     const sectionPeople = peopleByKey[key]
-    const typography = getSectionTypography(key, isSolo, sectionPeople, input.measureText)
+    const typography = getSectionTypography(key)
     const rows = measureSectionRows(sectionPeople, typography, input.measureText)
     const countLabel = sectionPeople.length === 1 ? '1 PERSON' : `${sectionPeople.length} PEOPLE`
     const ordinal = String(idx + 1).padStart(2, '0')

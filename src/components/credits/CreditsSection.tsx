@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { getCreditsPeople } from '../../lib/data/credits'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import type { CreditPerson } from '../../types'
@@ -54,31 +54,136 @@ export const CreditAvatar: React.FC<{
   )
 }
 
-function renderTiles(list: CreditPerson[]): React.ReactNode {
+/** Fades and lifts its children in once they scroll into view. Shows instantly with reduced motion. */
+const Reveal: React.FC<{
+  index?: number
+  className?: string
+  children: React.ReactNode
+}> = ({ index = 0, className = '', children }) => {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [shown, setShown] = useState(false)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setShown(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShown(true)
+          observer.disconnect()
+        }
+      },
+      { threshold: 0.12 }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   return (
-    <div className="flex flex-wrap justify-center gap-3">
-      {list.map((person) => (
-        <div
-          key={person.id}
-          className="w-[calc(50%_-_0.375rem)] md:w-[calc((100%_-_1.5rem)/3)] lg:w-[calc((100%_-_2.25rem)/4)] bg-bg border border-border rounded-2xl px-3 py-4 flex flex-col items-center text-center gap-2.5 min-w-0"
-        >
-          <CreditAvatar
-            name={person.name}
-            photoUrl={person.photo_url}
-            className="w-14 h-14 rounded-full shrink-0"
-            initialsClassName="text-base"
-          />
-          <div className="min-w-0 w-full">
-            <div className="font-syne font-bold text-sm text-text tracking-tight leading-snug break-words [text-wrap:balance]">
+    <div
+      ref={ref}
+      style={{ transitionDelay: `${Math.min(index, 8) * 70}ms` }}
+      className={`credits-reveal ${shown ? 'credits-reveal-in' : ''} ${className}`}
+    >
+      {children}
+    </div>
+  )
+}
+
+const SectionHeading: React.FC<{
+  number: string
+  title: string
+  action?: React.ReactNode
+}> = ({ number, title, action }) => (
+  <Reveal>
+    <div className="flex items-center gap-3 pb-3 border-b border-border">
+      <span className="font-dot text-[11px] uppercase tracking-[0.18em] text-accent-bright">
+        {number}
+      </span>
+      <h2 className="font-syne font-semibold text-xl text-text tracking-tight flex-1 min-w-0">
+        {title}
+      </h2>
+      {action}
+    </div>
+  </Reveal>
+)
+
+function renderCore(list: CreditPerson[]): React.ReactNode {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+      {list.map((person, index) => (
+        <Reveal key={person.id} index={index % 3}>
+          <article className="h-full bg-surface border border-border rounded-[20px] p-2.5 pb-4 flex flex-col min-w-0">
+            <CreditAvatar
+              name={person.name}
+              photoUrl={person.photo_url}
+              className="w-full aspect-[10/11] rounded-[14px]"
+              initialsClassName="text-5xl sm:text-6xl opacity-40"
+            />
+            <h3 className="font-syne font-semibold text-base text-text tracking-tight leading-tight mt-3 px-0.5 break-words [text-wrap:balance]">
               {person.name}
-            </div>
+            </h3>
             {person.role && (
-              <div className="text-xs font-sans font-normal text-muted leading-snug mt-0.5 break-words [text-wrap:balance]">
+              <span className="self-start mt-1.5 mx-0.5 inline-flex max-w-full px-2.5 py-0.5 rounded-full border border-accent-bright/35 bg-accent-bright/10 text-[11px] font-sans font-medium text-accent-bright leading-snug break-words">
                 {person.role}
-              </div>
+              </span>
             )}
+          </article>
+        </Reveal>
+      ))}
+    </div>
+  )
+}
+
+function renderOrganizers(list: CreditPerson[]): React.ReactNode {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {list.map((person, index) => (
+        <Reveal key={person.id} index={index % 4}>
+          <article className="h-full bg-surface border border-border rounded-2xl p-2 flex flex-col gap-2 min-w-0">
+            <CreditAvatar
+              name={person.name}
+              photoUrl={person.photo_url}
+              className="w-full aspect-square rounded-xl"
+              initialsClassName="text-3xl opacity-40"
+            />
+            <div className="px-0.5 pb-1 min-w-0">
+              <h3 className="font-syne font-semibold text-[13px] text-text leading-tight break-words">
+                {person.name}
+              </h3>
+              {person.role && (
+                <p className="font-dot text-[9px] uppercase tracking-[0.12em] text-muted mt-1 break-words">
+                  {person.role}
+                </p>
+              )}
+            </div>
+          </article>
+        </Reveal>
+      ))}
+    </div>
+  )
+}
+
+function renderContributors(list: CreditPerson[]): React.ReactNode {
+  return (
+    <div className="grid grid-cols-3 sm:grid-cols-6 gap-x-2 gap-y-5">
+      {list.map((person, index) => (
+        <Reveal key={person.id} index={index % 6}>
+          <div className="flex flex-col items-center gap-1.5 text-center min-w-0">
+            <CreditAvatar
+              name={person.name}
+              photoUrl={person.photo_url}
+              className="w-full max-w-16 aspect-square rounded-full"
+              initialsClassName="text-lg opacity-40"
+            />
+            <span className="font-syne font-medium text-[11px] text-text leading-tight break-words [text-wrap:balance] w-full">
+              {person.name}
+            </span>
           </div>
-        </div>
+        </Reveal>
       ))}
     </div>
   )
@@ -153,18 +258,44 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   const visiblePeople = [...corePeople, ...organizers, ...contributors]
   const action = renderAction ? renderAction(visiblePeople) : null
 
+  const blocks: Array<{
+    key: 'core' | 'organizers' | 'contributors'
+    title: string
+    list: CreditPerson[]
+    body: React.ReactNode
+  }> = []
+  if (corePeople.length > 0) {
+    blocks.push({ key: 'core', title: 'Core team', list: corePeople, body: renderCore(corePeople) })
+  }
+  if (organizers.length > 0) {
+    blocks.push({
+      key: 'organizers',
+      title: 'Tournament Organizers',
+      list: organizers,
+      body: renderOrganizers(organizers)
+    })
+  }
+  if (contributors.length > 0) {
+    blocks.push({
+      key: 'contributors',
+      title: 'Contributors',
+      list: contributors,
+      body: renderContributors(contributors)
+    })
+  }
+
   return (
     <section
       aria-labelledby={showHeading ? 'credits-section-heading' : undefined}
       aria-label={showHeading ? undefined : 'Credits'}
-      className={`${className} bg-surface border border-border rounded-3xl p-6 sm:p-8 space-y-8 min-w-0`}
+      className={`${className} space-y-14 min-w-0`}
     >
       {(showHeading || action) && (
-        <div className="pb-5 border-b border-border flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           {showHeading ? (
             <h2
               id="credits-section-heading"
-              className="font-syne font-bold text-xl text-text tracking-tight"
+              className="font-syne font-semibold text-xl text-text tracking-tight"
             >
               Credits
             </h2>
@@ -175,83 +306,16 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
         </div>
       )}
 
-      {corePeople.length > 0 && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-syne font-bold text-lg text-text tracking-tight">Core team</h3>
-            {renderSectionAction?.('core', visiblePeople)}
-          </div>
-          <div className="flex flex-wrap justify-center gap-5">
-            {corePeople.map((person) => (
-              <div
-                key={person.id}
-                className="w-full sm:w-[calc(50%_-_0.625rem)] lg:w-[calc((100%_-_2.5rem)/3)] bg-bg border border-border rounded-3xl p-5 sm:p-6 flex flex-col items-center text-center gap-4 min-w-0"
-              >
-                <CreditAvatar
-                  name={person.name}
-                  photoUrl={person.photo_url}
-                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl shrink-0"
-                  initialsClassName="text-3xl sm:text-4xl"
-                />
-
-                <div className="flex flex-col items-center gap-2 flex-1 min-w-0 w-full">
-                  <h3 className="font-syne font-bold text-lg text-text tracking-tight leading-snug break-words [text-wrap:balance] max-w-full">
-                    {person.name}
-                  </h3>
-                  {person.role && (
-                    <span className="inline-flex max-w-full px-3 py-1 rounded-full border border-accent-bright/30 bg-accent-bright/10 text-xs font-sans font-medium text-accent-bright leading-snug break-words">
-                      {person.role}
-                    </span>
-                  )}
-                  {person.description && (
-                    <p className="text-xs sm:text-sm font-sans font-light text-muted leading-relaxed mt-1 whitespace-pre-wrap">
-                      {person.description}
-                    </p>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+      {blocks.map((block, index) => (
+        <div key={block.key} className="space-y-5">
+          <SectionHeading
+            number={String(index + 1).padStart(2, '0')}
+            title={block.title}
+            action={renderSectionAction?.(block.key, visiblePeople)}
+          />
+          {block.body}
         </div>
-      )}
-
-      {organizers.length > 0 && (
-        <div
-          className={`space-y-4 ${corePeople.length > 0 ? 'pt-2 border-t border-border' : ''}`}
-        >
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 ${
-              corePeople.length > 0 ? 'pt-4' : ''
-            }`}
-          >
-            <h3 className="font-syne font-bold text-lg text-text tracking-tight">
-              Tournament Organizers
-            </h3>
-            {renderSectionAction?.('organizers', visiblePeople)}
-          </div>
-          {renderTiles(organizers)}
-        </div>
-      )}
-
-      {contributors.length > 0 && (
-        <div
-          className={`space-y-4 ${
-            corePeople.length > 0 || organizers.length > 0 ? 'pt-2 border-t border-border' : ''
-          }`}
-        >
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 ${
-              corePeople.length > 0 || organizers.length > 0 ? 'pt-4' : ''
-            }`}
-          >
-            <h3 className="font-syne font-bold text-lg text-text tracking-tight">
-              Contributors
-            </h3>
-            {renderSectionAction?.('contributors', visiblePeople)}
-          </div>
-          {renderTiles(contributors)}
-        </div>
-      )}
+      ))}
     </section>
   )
 }
