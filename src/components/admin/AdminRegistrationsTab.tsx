@@ -4,6 +4,8 @@ import {
   CaretDown,
   Check,
   CheckCircle,
+  EnvelopeSimple,
+  PaperPlaneTilt,
   PencilSimple,
   Plus,
   Trash,
@@ -15,18 +17,24 @@ import {
 import type {
   AcademicYear,
   AthleteRegistration,
+  RegistrationContactStatus,
   RegistrationSportEntry,
   Sport
 } from '../../types'
 import {
+  NOTIFY_REGISTRATION_BATCH_SIZE,
   REGISTRATION_ROLL_NUMBER_ERROR,
+  adminGetRegistrationContacts,
   approveRegistration,
+  chunkIds,
   clearRegistrationHistory,
   deleteReviewedRegistrationEntry,
   formatAthleteCode,
   getPendingPhotoSignedUrls,
+  isDailyEmailLimitReason,
   isValidRegistrationRollNo,
   listAdminRegistrations,
+  notifyRegistrations,
   purgeRejectedAndIncompleteRegistrations,
   rejectRegistration
 } from '../../lib/data'
@@ -92,10 +100,18 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
   const [subView, setSubView] = useState<'pending' | 'history'>('pending')
   const [currentPage, setCurrentPage] = useState(1)
   const [registrations, setRegistrations] = useState<AthleteRegistration[]>([])
+  const [contactsById, setContactsById] = useState<Record<string, RegistrationContactStatus>>({})
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+
+  // Email notification state
+  const [retryingEmailId, setRetryingEmailId] = useState<string | null>(null)
+  const [pendingEmailProgress, setPendingEmailProgress] = useState<{
+    processed: number
+    total: number
+  } | null>(null)
 
   // Selection for bulk approve
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -163,6 +179,127 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
     }
   }, [isClearMenuOpen])
 
+  const fetchContactsForIds = useCallback(
+    async (ids: string[], options?: { replaceAll?: boolean }) => {
+      if (ids.length === 0) {
+        if (options?.replaceAll && isMountedRef.current) {
+          setContactsById({})
+        }
+        return
+      }
+      try {
+        const contactRows = await adminGetRegistrationContacts(ids)
+        if (!isMountedRef.current) return
+        setContactsById((prev) => {
+          const next: Record<string, RegistrationContactStatus> = options?.replaceAll
+            ? {}
+            : { ...prev }
+          for (const row of contactRows) {
+            next[row.id] = row
+          }
+          return next
+        })
+      } catch {
+        // Keep existing contact metadata if the contact status lookup fails transiently
+      }
+    },
+    []
+  )
+
+  const sendNotificationsForIds = useCallback(
+    async (
+      ids: string[],
+      options?: {
+        force?: boolean
+        mode?: 'auto' | 'retry' | 'batch'
+        onProgress?: (processed: number, total: number) => void
+      }
+    ) => {
+      const uniqueIds = Array.from(new Set(ids.filter(Boolean)))
+      if (uniqueIds.length === 0) return
+
+      const mode = options?.mode ?? 'auto'
+      const force = Boolean(options?.force)
+      const chunks = chunkIds(uniqueIds, NOTIFY_REGISTRATION_BATCH_SIZE)
+
+      let sent = 0
+      let skipped = 0
+      let failed = 0
+      let processed = 0
+      let dailyLimitHit = false
+      const touchedIds: string[] = []
+
+      for (const chunk of chunks) {
+        touchedIds.push(...chunk)
+        try {
+          const results = await notifyRegistrations({ registrationIds: chunk, force })
+          for (const item of results) {
+            if (item.status === 'sent') {
+              sent += 1
+            } else if (item.status === 'skipped') {
+              skipped += 1
+            } else {
+              failed += 1
+              if (isDailyEmailLimitReason(item.reason)) {
+                dailyLimitHit = true
+              }
+            }
+          }
+        } catch (err: unknown) {
+          const msg = getErrorMessage(err, '')
+          if (isDailyEmailLimitReason(msg)) {
+            dailyLimitHit = true
+          }
+          failed += chunk.length
+        }
+
+        processed += chunk.length
+        if (isMountedRef.current) {
+          options?.onProgress?.(processed, uniqueIds.length)
+        }
+        if (dailyLimitHit) break
+      }
+
+      await fetchContactsForIds(touchedIds)
+      if (!isMountedRef.current) return
+
+      if (dailyLimitHit) {
+        showToast(
+          sent > 0
+            ? `Sent ${sent} ${sent === 1 ? 'email' : 'emails'} before the daily email limit was reached. Try again tomorrow.`
+            : 'Daily email limit reached. Try again tomorrow.',
+          'error'
+        )
+        return
+      }
+
+      if (uniqueIds.length === 1) {
+        if (sent > 0) {
+          showToast('Email sent', 'success')
+        } else if (failed > 0) {
+          showToast('Email could not be sent', 'error')
+        } else if (mode === 'retry') {
+          showToast('No email to send for this registration', 'info')
+        }
+        return
+      }
+
+      if (sent > 0 && failed > 0) {
+        showToast(`Sent ${sent} emails, ${failed} failed`, 'info')
+      } else if (sent > 0) {
+        showToast(sent === 1 ? 'Email sent' : `Sent ${sent} emails`, 'success')
+      } else if (failed > 0) {
+        showToast(
+          failed === 1 ? 'Email could not be sent' : `${failed} emails could not be sent`,
+          'error'
+        )
+      } else if (mode === 'batch' && skipped > 0) {
+        showToast('No pending emails needed to be sent', 'info')
+      }
+    },
+    [fetchContactsForIds, showToast]
+  )
+
   const loadRegistrations = useCallback(
     async (options?: { manual?: boolean; resetPage?: boolean }) => {
       const reqId = ++latestReqIdRef.current
@@ -184,6 +321,12 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
 
         const pendingRows = safeRows.filter((r) => r.status === 'pending')
         onPendingCountChange(pendingRows.length)
+
+        // Fetch contact status metadata once for all listed registrations (never returns addresses)
+        void fetchContactsForIds(
+          safeRows.map((r) => r.id),
+          { replaceAll: true }
+        )
 
         // Batch-fetch signed URLs for all pending photos & thumbnails in one storage request
         const pathsToSign: string[] = []
@@ -222,7 +365,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         }
       }
     },
-    [onPendingCountChange, showToast]
+    [fetchContactsForIds, onPendingCountChange, showToast]
   )
 
   useEffect(() => {
@@ -241,6 +384,18 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
   const historyList = useMemo(
     () => registrations.filter((r) => r.status !== 'pending'),
     [registrations]
+  )
+
+  const pendingEmailIds = useMemo(
+    () =>
+      historyList
+        .filter((r) => {
+          if (r.status !== 'approved' && r.status !== 'rejected') return false
+          const contact = contactsById[r.id]
+          return Boolean(contact?.has_email && contact.notify_consent && !contact.notified_at)
+        })
+        .map((r) => r.id),
+    [historyList, contactsById]
   )
 
   const approvedHistoryCount = useMemo(
@@ -347,6 +502,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
             }`,
         'success'
       )
+      void sendNotificationsForIds([reg.id], { mode: 'auto' })
       await Promise.all([loadRegistrations({ manual: true }), onApprovedOrChanged()])
     } catch (err: unknown) {
       if (isStaleConflictError(err)) {
@@ -502,6 +658,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         },
         replacePhoto: editTarget.existing_athlete_id ? editReplacePhoto : true
       })
+      const approvedId = editTarget.id
       showToast(
         `Approved ${trimmedName} (#${formatAthleteCode(res.athlete_code)}) · ${res.players_created} ${
           res.players_created === 1 ? 'sport' : 'sports'
@@ -509,6 +666,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         'success'
       )
       setEditTarget(null)
+      void sendNotificationsForIds([approvedId], { mode: 'auto' })
       await Promise.all([loadRegistrations({ manual: true }), onApprovedOrChanged()])
     } catch (err: unknown) {
       if (isStaleConflictError(err)) {
@@ -526,12 +684,14 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
   const handleConfirmReject = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!rejectTarget || isRejecting) return
+    const rejectedId = rejectTarget.id
     try {
       setIsRejecting(true)
-      await rejectRegistration(rejectTarget.id, rejectReason.trim() || undefined)
+      await rejectRegistration(rejectedId, rejectReason.trim() || undefined)
       showToast(`Rejected ${rejectTarget.full_name}`, 'info')
       setRejectTarget(null)
       setRejectReason('')
+      void sendNotificationsForIds([rejectedId], { mode: 'auto' })
       await loadRegistrations({ manual: true })
     } catch (err: unknown) {
       if (isStaleConflictError(err)) {
@@ -556,7 +716,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
     }
 
     setIsBulkApproving(true)
-    let approved = 0
+    const approvedIds: string[] = []
     let failed = 0
     for (const reg of targets) {
       try {
@@ -566,11 +726,12 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
           registration: reg,
           replacePhoto: replaceExistingPhoto
         })
-        approved += 1
+        approvedIds.push(reg.id)
       } catch {
         failed += 1
       }
     }
+    const approved = approvedIds.length
     setIsBulkApproving(false)
     setIsBulkApproveDialogOpen(false)
     setSelectedIds(new Set())
@@ -584,7 +745,42 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
       )
     }
 
+    if (approvedIds.length > 0) {
+      void sendNotificationsForIds(approvedIds, { mode: 'auto' })
+    }
+
     await Promise.all([loadRegistrations({ manual: true }), onApprovedOrChanged()])
+  }
+
+  const handleRetryEmail = async (registrationId: string) => {
+    if (retryingEmailId || pendingEmailProgress) return
+    try {
+      setRetryingEmailId(registrationId)
+      await sendNotificationsForIds([registrationId], { force: false, mode: 'retry' })
+    } finally {
+      if (isMountedRef.current) {
+        setRetryingEmailId(null)
+      }
+    }
+  }
+
+  const handleSendPendingEmails = async () => {
+    if (pendingEmailIds.length === 0 || pendingEmailProgress || retryingEmailId) return
+    const idsToSend = [...pendingEmailIds]
+    setPendingEmailProgress({ processed: 0, total: idsToSend.length })
+    try {
+      await sendNotificationsForIds(idsToSend, {
+        force: false,
+        mode: 'batch',
+        onProgress: (processed, total) => {
+          setPendingEmailProgress({ processed, total })
+        }
+      })
+    } finally {
+      if (isMountedRef.current) {
+        setPendingEmailProgress(null)
+      }
+    }
   }
 
   const openClearDialog = (action: 'approved' | 'rejected_incomplete' | 'all') => {
@@ -673,6 +869,28 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            leftIcon={PaperPlaneTilt}
+            isLoading={Boolean(pendingEmailProgress)}
+            disabled={
+              pendingEmailIds.length === 0 ||
+              Boolean(pendingEmailProgress) ||
+              Boolean(retryingEmailId) ||
+              isBulkApproving ||
+              isLoading
+            }
+            onClick={() => void handleSendPendingEmails()}
+            className="rounded-full"
+          >
+            {pendingEmailProgress
+              ? `Sending ${pendingEmailProgress.processed}/${pendingEmailProgress.total}...`
+              : pendingEmailIds.length > 0
+              ? `Send pending emails (${pendingEmailIds.length})`
+              : 'Send pending emails'}
+          </Button>
           <Button
             type="button"
             variant="secondary"
@@ -988,74 +1206,142 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
         />
       ) : (
         <div className="space-y-2.5">
-          {pagedHistoryList.map((reg) => (
-            <div
-              key={reg.id}
-              className={`${ADMIN_WELL} px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-sm text-text">{reg.full_name}</span>
-                  <span
-                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                      reg.status === 'approved'
-                        ? 'bg-surface border-accent-bright text-accent-bright'
-                        : 'bg-error/10 border-error/40 text-error'
-                    }`}
-                  >
-                    {reg.status === 'approved' ? 'Approved' : 'Rejected'}
-                  </span>
-                  {reg.existing_athlete_code != null && reg.status === 'approved' && (
-                    <span className={ADMIN_COUNT_PILL}>
-                      #{formatAthleteCode(reg.existing_athlete_code)}
+          {pagedHistoryList.map((reg) => {
+            const contact = contactsById[reg.id]
+            const isEmailBusy = retryingEmailId === reg.id || Boolean(pendingEmailProgress)
+
+            return (
+              <div
+                key={reg.id}
+                className={`${ADMIN_WELL} px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}
+              >
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-sm text-text">{reg.full_name}</span>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                        reg.status === 'approved'
+                          ? 'bg-surface border-accent-bright text-accent-bright'
+                          : 'bg-error/10 border-error/40 text-error'
+                      }`}
+                    >
+                      {reg.status === 'approved' ? 'Approved' : 'Rejected'}
                     </span>
+                    {reg.existing_athlete_code != null && reg.status === 'approved' && (
+                      <span className={ADMIN_COUNT_PILL}>
+                        #{formatAthleteCode(reg.existing_athlete_code)}
+                      </span>
+                    )}
+                    {contact?.reg_code && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] font-mono tabular-nums text-muted">
+                        {contact.reg_code}
+                      </span>
+                    )}
+
+                    {/* Email notification status for reviewed rows only (never displays email addresses) */}
+                    {contact && (
+                      <>
+                        {!contact.has_email || !contact.notify_consent ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted">
+                            <EnvelopeSimple size={12} weight="regular" />
+                            <span>No email</span>
+                          </span>
+                        ) : contact.notified_at ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface border border-accent-bright/50 text-[11px] text-accent-bright">
+                            <EnvelopeSimple size={12} weight="regular" />
+                            <span>Email sent · {formatDateTimeShort(contact.notified_at)}</span>
+                          </span>
+                        ) : contact.notify_error ? (
+                          <span className="inline-flex items-center gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error/10 border border-error/40 text-[11px] text-error">
+                              <WarningCircle size={12} weight="regular" />
+                              <span>Email failed</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isEmailBusy}
+                              onClick={() => void handleRetryEmail(reg.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] font-medium text-text hover:border-accent-bright hover:text-accent-bright transition-colors cursor-pointer disabled:opacity-40"
+                            >
+                              <ArrowsClockwise size={11} weight="bold" />
+                              <span>{retryingEmailId === reg.id ? 'Retrying...' : 'Retry'}</span>
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted">
+                              <EnvelopeSimple size={12} weight="regular" />
+                              <span>Email pending</span>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isEmailBusy}
+                              onClick={() => void handleRetryEmail(reg.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] font-medium text-text hover:border-accent-bright hover:text-accent-bright transition-colors cursor-pointer disabled:opacity-40"
+                            >
+                              <PaperPlaneTilt size={11} weight="regular" />
+                              <span>{retryingEmailId === reg.id ? 'Sending...' : 'Send'}</span>
+                            </button>
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-muted">
+                    <span>{getAcademicYearLabel(reg.academic_year)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Roll {reg.roll_no}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Reviewed {formatDateTimeShort(reg.reviewed_at || reg.created_at)}</span>
+                  </div>
+
+                  {reg.status === 'rejected' && reg.rejection_reason && (
+                    <p className="text-xs text-error">Reason: {reg.rejection_reason}</p>
+                  )}
+
+                  {contact?.has_email &&
+                    contact.notify_consent &&
+                    !contact.notified_at &&
+                    contact.notify_error && (
+                      <p className="text-xs text-error break-words">
+                        Email error: {contact.notify_error}
+                      </p>
+                    )}
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                  <div className="flex flex-wrap gap-1.5">
+                    {reg.sport_entries.map((entry) => {
+                      const roleText = formatPlayingRoles(entry.playing_role, entry.playing_role_2)
+                      const label = `${entry.sport} · ${roleText}`
+                      return (
+                        <span
+                          key={`${reg.id}-hist-${entry.sport}`}
+                          title={label}
+                          className="inline-flex items-center max-w-[260px] px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted"
+                        >
+                          <span className="truncate">{label}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
+                  {(reg.status === 'approved' || reg.status === 'rejected') && (
+                    <button
+                      type="button"
+                      disabled={isClearing || Boolean(deletingHistoryId)}
+                      onClick={() => setDeleteHistoryTarget(reg)}
+                      aria-label={`Clear ${reg.full_name} from history`}
+                      title="Clear entry from history"
+                      className="h-8 w-8 rounded-full text-muted hover:text-error hover:bg-error/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                    >
+                      <Trash size={15} weight="regular" />
+                    </button>
                   )}
                 </div>
-
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-muted">
-                  <span>{getAcademicYearLabel(reg.academic_year)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Roll {reg.roll_no}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Reviewed {formatDateTimeShort(reg.reviewed_at || reg.created_at)}</span>
-                </div>
-
-                {reg.status === 'rejected' && reg.rejection_reason && (
-                  <p className="text-xs text-error">Reason: {reg.rejection_reason}</p>
-                )}
               </div>
-
-              <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                <div className="flex flex-wrap gap-1.5">
-                  {reg.sport_entries.map((entry) => {
-                    const roleText = formatPlayingRoles(entry.playing_role, entry.playing_role_2)
-                    const label = `${entry.sport} · ${roleText}`
-                    return (
-                      <span
-                        key={`${reg.id}-hist-${entry.sport}`}
-                        title={label}
-                        className="inline-flex items-center max-w-[260px] px-2.5 py-0.5 rounded-full bg-surface-2 border border-border text-[11px] text-muted"
-                      >
-                        <span className="truncate">{label}</span>
-                      </span>
-                    )
-                  })}
-                </div>
-                {(reg.status === 'approved' || reg.status === 'rejected') && (
-                  <button
-                    type="button"
-                    disabled={isClearing || Boolean(deletingHistoryId)}
-                    onClick={() => setDeleteHistoryTarget(reg)}
-                    aria-label={`Clear ${reg.full_name} from history`}
-                    title="Clear entry from history"
-                    className="h-8 w-8 rounded-full text-muted hover:text-error hover:bg-error/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                  >
-                    <Trash size={15} weight="regular" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+            )
+          })}
           {historyTotalPages > 1 && (
             <div className="py-3.5 px-4 rounded-2xl border border-border bg-surface-2/60">
               <Pagination

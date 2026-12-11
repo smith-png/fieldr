@@ -75,6 +75,13 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/register', () => import('../pages/public/RegisterPage'))
     return
   }
+  if (cleanPath === '/register/status') {
+    runOncePrefetch(
+      'route:/register/status',
+      () => import('../pages/public/PlayerRegistrationStatusPage')
+    )
+    return
+  }
   if (cleanPath.startsWith('/season/') && cleanPath.includes('/teams/')) {
     runOncePrefetch('route:/season/team', () => import('../pages/public/SeasonTeamDetailPage'))
     return

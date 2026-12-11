@@ -87,6 +87,11 @@ const ResultsPage = lazyWithRetry(() =>
 const RegisterPage = lazyWithRetry(() =>
   import('./pages/public/RegisterPage').then((m) => ({ default: m.RegisterPage }))
 )
+const PlayerRegistrationStatusPage = lazyWithRetry(() =>
+  import('./pages/public/PlayerRegistrationStatusPage').then((m) => ({
+    default: m.PlayerRegistrationStatusPage
+  }))
+)
 const ReelsPage = lazyWithRetry(() =>
   import('./pages/public/ReelsPage').then((m) => ({ default: m.ReelsPage }))
 )
@@ -163,6 +168,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <RegisterPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/register/status"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <PlayerRegistrationStatusPage />
                     </Suspense>
                   }
                 />

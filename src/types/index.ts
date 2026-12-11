@@ -297,7 +297,7 @@ export interface RulesDocument {
   created_at: string
 }
 
-type RegistrationStatus = 'pending' | 'approved' | 'rejected'
+export type RegistrationStatus = 'pending' | 'approved' | 'rejected'
 
 export interface RegistrationSportEntry {
   sport: string
@@ -357,6 +357,33 @@ export interface AthleteRegistration {
   existing_athlete_name: string | null
   existing_athlete_photo_thumb_url: string | null
   existing_athlete_photo_url: string | null
+}
+
+export interface PublicPlayerRegistration {
+  reg_code: string
+  status: RegistrationStatus
+  full_name: string
+  academic_year: AcademicYear
+  sport_entries: RegistrationSportEntry[]
+  created_at: string
+  reviewed_at: string | null
+  rejection_reason: string | null
+  player_code: number | string | null
+}
+
+export interface RegistrationContactStatus {
+  id: string
+  reg_code: string | null
+  has_email: boolean
+  notify_consent: boolean
+  notified_at: string | null
+  notify_error: string | null
+}
+
+export interface NotifyRegistrationResult {
+  id: string
+  status: 'sent' | 'skipped' | 'failed'
+  reason?: string
 }
 
 

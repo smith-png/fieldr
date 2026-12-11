@@ -2,10 +2,12 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle,
   Image as ImageIcon,
   Info,
   Lock,
+  MagnifyingGlass,
   Plus,
   Trash,
   UploadSimple,
@@ -14,6 +16,7 @@ import {
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { HumanCheck } from '../../components/public/HumanCheck'
+import { ReferenceCodeWell } from '../../components/public/ReferenceCodeWell'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
@@ -42,6 +45,7 @@ import {
   DEFAULT_CONFIRMATION_MESSAGE,
   REGISTRATION_ROLL_NUMBER_ERROR,
   getActiveSeason,
+  isValidOptionalEmail,
   isValidRegistrationRollNo,
   submitPublicRegistration
 } from '../../lib/data'
@@ -109,11 +113,13 @@ export const RegisterPage: React.FC = () => {
   const [honeypot, setHoneypot] = useState<string>('')
   const [humanVerified, setHumanVerified] = useState<boolean>(false)
 
-  // Form fields (no phone or email)
+  // Form fields
   const [fullName, setFullName] = useState<string>('')
   const [rollNo, setRollNo] = useState<string>('')
   const [rollNoError, setRollNoError] = useState<string | null>(null)
   const [academicYear, setAcademicYear] = useState<AcademicYear>('1st')
+  const [email, setEmail] = useState<string>('')
+  const [notifyConsent, setNotifyConsent] = useState<boolean>(false)
   const [sportRows, setSportRows] = useState<SportRowDraft[]>([])
   const [consent, setConsent] = useState<boolean>(false)
   const [registrationCode, setRegistrationCode] = useState<string>('')
@@ -135,6 +141,9 @@ export const RegisterPage: React.FC = () => {
     fullName: string
     academicYear: AcademicYear
     sportEntries: RegistrationSportEntry[]
+    regCode: string | null
+    receiptFailed: boolean
+    emailRequested: boolean
   } | null>(null)
 
   const rowCounterRef = useRef(0)
@@ -371,6 +380,18 @@ export const RegisterPage: React.FC = () => {
       return
     }
 
+    const trimmedEmail = email.trim()
+    if (!isValidOptionalEmail(trimmedEmail)) {
+      setFormError('Please enter a valid email address or leave the email field blank.')
+      return
+    }
+    if (trimmedEmail && !notifyConsent) {
+      setFormError(
+        'Tick "Email me when my registration is reviewed" to receive status emails, or leave the email field blank.'
+      )
+      return
+    }
+
     if (!consent) {
       setFormError('You must tick the consent checkbox to register.')
       return
@@ -393,7 +414,7 @@ export const RegisterPage: React.FC = () => {
     }
 
     try {
-      await submitPublicRegistration({
+      const submission = await submitPublicRegistration({
         fullName: trimmedName,
         rollNo: trimmedRoll,
         academicYear,
@@ -402,6 +423,8 @@ export const RegisterPage: React.FC = () => {
         registrationCode: trimmedCode,
         photoBlob: processedPhoto.photoBlob,
         thumbBlob: processedPhoto.thumbBlob,
+        email: trimmedEmail || undefined,
+        notifyConsent: Boolean(trimmedEmail && notifyConsent),
         honeypot,
         elapsedMs,
         onStepChange: (step) => setSubmitStep(step)
@@ -410,9 +433,13 @@ export const RegisterPage: React.FC = () => {
       setSubmittedSummary({
         fullName: trimmedName,
         academicYear,
-        sportEntries: validEntries
+        sportEntries: validEntries,
+        regCode: submission.regCode,
+        receiptFailed: submission.receiptFailed,
+        emailRequested: Boolean(trimmedEmail && notifyConsent)
       })
       clearSelectedPhoto()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err: unknown) {
       setFormError(getErrorMessage(err, 'Registration could not be submitted. Please try again.'))
     } finally {
@@ -463,9 +490,23 @@ export const RegisterPage: React.FC = () => {
             <h1 className={PUBLIC_PAGE_TITLE}>Register</h1>
           </div>
 
-          {seasonName && isRegistrationOpen && (
-            <span className={PUBLIC_COUNT_PILL}>{seasonName}</span>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {seasonName && isRegistrationOpen && (
+              <span className={PUBLIC_COUNT_PILL}>{seasonName}</span>
+            )}
+            {!isLoading && !submittedSummary && isRegistrationOpen && config && (
+              <Link
+                to="/register/status"
+                onMouseEnter={() => prefetchRoute('/register/status')}
+                onFocus={() => prefetchRoute('/register/status')}
+                onTouchStart={() => prefetchRoute('/register/status')}
+                className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs`}
+              >
+                <MagnifyingGlass size={15} weight="regular" />
+                <span>Check my registration</span>
+              </Link>
+            )}
+          </div>
         </header>
 
         {isLoading ? (
@@ -488,6 +529,53 @@ export const RegisterPage: React.FC = () => {
                 </p>
               </div>
             </div>
+
+            {submittedSummary.regCode ? (
+              <ReferenceCodeWell
+                label="Registration code"
+                code={submittedSummary.regCode}
+                statusPath={`/register/status?code=${encodeURIComponent(submittedSummary.regCode)}`}
+                helperText={
+                  submittedSummary.emailRequested
+                    ? 'Save this code to check your status anytime. Emails can land in spam, so check your spam folder.'
+                    : 'Save this code to check your registration status anytime.'
+                }
+                action={
+                  <Link
+                    to={`/register/status?code=${encodeURIComponent(submittedSummary.regCode)}`}
+                    onMouseEnter={() => prefetchRoute('/register/status')}
+                    onFocus={() => prefetchRoute('/register/status')}
+                    onTouchStart={() => prefetchRoute('/register/status')}
+                    className={`${PUBLIC_BTN_PRIMARY} min-h-[40px] px-4 text-xs shrink-0`}
+                  >
+                    <span>Check status</span>
+                    <ArrowRight size={14} weight="regular" />
+                  </Link>
+                }
+              />
+            ) : (
+              <div className={`${PUBLIC_WELL} p-4 sm:p-5 space-y-2.5 text-xs text-muted`}>
+                <p className="font-medium text-text">
+                  Your registration was submitted, but we could not generate your status receipt.
+                </p>
+                <p className="leading-relaxed">
+                  You do not need to register again. If you need your registration code or email
+                  updates, contact the organizers.
+                </p>
+                <div className="pt-1">
+                  <Link
+                    to="/support"
+                    onMouseEnter={() => prefetchRoute('/support')}
+                    onFocus={() => prefetchRoute('/support')}
+                    onTouchStart={() => prefetchRoute('/support')}
+                    className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs`}
+                  >
+                    <span>Contact the organizers</span>
+                    <ArrowRight size={14} weight="regular" />
+                  </Link>
+                </div>
+              </div>
+            )}
 
             <div className={`${PUBLIC_WELL} p-4 sm:p-5 space-y-3`}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -542,7 +630,17 @@ export const RegisterPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <Link
+                to="/register/status"
+                onMouseEnter={() => prefetchRoute('/register/status')}
+                onFocus={() => prefetchRoute('/register/status')}
+                onTouchStart={() => prefetchRoute('/register/status')}
+                className={`${PUBLIC_BTN_PRIMARY} min-h-[44px] px-5 text-sm`}
+              >
+                <MagnifyingGlass size={16} weight="regular" />
+                <span>Check my registration</span>
+              </Link>
               <Link
                 to="/"
                 className={`${PUBLIC_BACK_LINK} glass-pill-surface px-5 text-sm`}
@@ -710,6 +808,52 @@ export const RegisterPage: React.FC = () => {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Optional status email */}
+                <div className={`${PUBLIC_WELL} p-4 space-y-3`}>
+                  <div>
+                    <label htmlFor="reg-email" className={PUBLIC_LABEL}>
+                      Email (optional)
+                    </label>
+                    <input
+                      id="reg-email"
+                      type="email"
+                      inputMode="email"
+                      maxLength={254}
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value)
+                        if (formError) setFormError(null)
+                      }}
+                      placeholder="name@example.com"
+                      disabled={isBusy}
+                      className={PUBLIC_INPUT}
+                    />
+                  </div>
+
+                  <label className="flex items-start gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={notifyConsent}
+                      onChange={(e) => {
+                        setNotifyConsent(e.target.checked)
+                        if (formError) setFormError(null)
+                      }}
+                      required={email.trim().length > 0}
+                      disabled={isBusy}
+                      className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
+                    />
+                    <span className="text-sm text-text leading-relaxed">
+                      Email me when my registration is reviewed
+                      {email.trim().length > 0 ? ' *' : ''}
+                    </span>
+                  </label>
+
+                  <p className="text-xs text-muted leading-relaxed">
+                    Emails can land in spam, so check your spam folder.
+                  </p>
                 </div>
               </div>
 

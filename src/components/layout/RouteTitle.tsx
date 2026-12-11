@@ -7,6 +7,7 @@ const EXACT_TITLES: Record<string, string> = {
   '/teams': 'Teams',
   '/results': 'Results',
   '/register': 'Register',
+  '/register/status': 'Check registration status',
   '/reels': 'Reels',
   '/reels/register': 'Register for the reel competition',
   '/reels/status': 'Check reel registration',

@@ -1,20 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowCounterClockwise,
   ArrowLeft,
-  Check,
+  ArrowRight,
   CheckCircle,
-  Copy,
   InstagramLogo,
   Lock,
-  MagnifyingGlass,
-  PencilSimple,
-  WarningCircle
+  PencilSimple
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { HumanCheck } from '../../components/public/HumanCheck'
 import {
   REEL_PHONE_REGEX,
   ReelRegistrationFields,
@@ -23,12 +19,25 @@ import {
   validateReelRegistrationForm,
   type MemberDraft
 } from '../../components/public/ReelRegistrationFields'
+import { ReferenceCodeWell } from '../../components/public/ReferenceCodeWell'
+import {
+  LookupErrorBanner,
+  LookupHoneypot,
+  LookupHumanCheck,
+  LookupSubmitBar
+} from '../../components/public/RegistrationLookupFormParts'
+import {
+  REGISTRATION_STATUS_CHIP,
+  REGISTRATION_STATUS_DOT,
+  REGISTRATION_STATUS_LABEL,
+  RegistrationStatusHero
+} from '../../components/public/RegistrationStatusHero'
+import { RegistrationStatusTracker } from '../../components/public/RegistrationStatusTracker'
 import {
   PUBLIC_BACK_LINK,
   PUBLIC_BTN_PRIMARY,
   PUBLIC_BTN_SECONDARY,
   PUBLIC_CARD,
-  PUBLIC_ERROR_BANNER,
   PUBLIC_INPUT,
   PUBLIC_LABEL,
   PUBLIC_MAIN_NARROW,
@@ -38,12 +47,13 @@ import {
   PUBLIC_SECTION_TITLE,
   PUBLIC_WELL
 } from '../../components/public/publicStyles'
-import { EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { Dialog, EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
 import { getAcademicYearLabel } from '../../lib/academicYears'
 import {
   getCachedReelSettings,
   getReelRegistration,
   getReelSettings,
+  normaliseReelRefCode,
   updateReelRegistration
 } from '../../lib/data'
 import { getErrorMessage } from '../../lib/errors'
@@ -59,28 +69,51 @@ import type {
 
 type PageView = 'lookup' | 'status' | 'edit'
 
-const STATUS_LABEL: Record<ReelSubmissionStatus, string> = {
-  pending: 'Pending',
-  approved: 'Confirmed',
-  rejected: 'Rejected'
+const REEL_STATUS_TITLE: Record<ReelSubmissionStatus, string> = {
+  pending: 'Registration received',
+  approved: 'Entry confirmed',
+  rejected: 'Entry not approved'
 }
 
-const STATUS_EXPLANATION: Record<ReelSubmissionStatus, string> = {
-  pending: 'The organizers have not reviewed this yet',
-  approved: 'Your entry is confirmed',
-  rejected: 'Contact the organizers for details'
+function getReelNextStep(status: ReelSubmissionStatus, canEdit: boolean): string {
+  if (status === 'approved') {
+    return 'Your entry is confirmed for the reel competition. Keep your reference code handy.'
+  }
+  if (status === 'rejected') {
+    return 'This entry was not approved. Reach out to the organizers if you have questions.'
+  }
+  return canEdit
+    ? 'The organizers have not reviewed this entry yet. You can still update your details while editing is open.'
+    : 'The organizers have not reviewed this entry yet. Check back here for updates.'
 }
 
-const STATUS_CHIP: Record<ReelSubmissionStatus, string> = {
-  pending: 'bg-surface-2 border-border text-muted',
-  approved: 'bg-surface border-accent-bright text-accent-bright',
-  rejected: 'bg-surface border-error/50 text-error'
-}
-
-const STATUS_DOT: Record<ReelSubmissionStatus, string> = {
-  pending: 'bg-muted',
-  approved: 'bg-accent-bright',
-  rejected: 'bg-error'
+function serializeReelDraft(input: {
+  fullName: string
+  academicYear: AcademicYear | ''
+  whatsapp: string
+  instagram: string
+  participation: ReelParticipation
+  teamName: string
+  members: MemberDraft[]
+  category: string
+  concept: string
+}): string {
+  return JSON.stringify({
+    fullName: input.fullName,
+    academicYear: input.academicYear,
+    whatsapp: input.whatsapp,
+    instagram: input.instagram,
+    participation: input.participation,
+    teamName: input.teamName,
+    members: input.members.map((m) => ({
+      name: m.name,
+      roll_no: m.roll_no,
+      academic_year: m.academic_year,
+      whatsapp: m.whatsapp
+    })),
+    category: input.category,
+    concept: input.concept
+  })
 }
 
 export const ReelStatusPage: React.FC = () => {
@@ -94,7 +127,9 @@ export const ReelStatusPage: React.FC = () => {
   const [view, setView] = useState<PageView>('lookup')
 
   // Lookup state (phone is kept strictly in component state, never persisted or logged)
-  const [refInput, setRefInput] = useState(initialRefParam)
+  const [refInput, setRefInput] = useState(() =>
+    initialRefParam ? normaliseReelRefCode(initialRefParam) : ''
+  )
   const [whatsappInput, setWhatsappInput] = useState('')
   const [lookupHoneypot, setLookupHoneypot] = useState('')
   const [humanVerified, setHumanVerified] = useState(false)
@@ -105,13 +140,12 @@ export const ReelStatusPage: React.FC = () => {
   // Loaded registration state
   const [registration, setRegistration] = useState<PublicReelRegistration | null>(null)
   const [lookupWhatsapp, setLookupWhatsapp] = useState('')
-  const [copiedRef, setCopiedRef] = useState(false)
-  const copiedTimerRef = useRef<number | null>(null)
   const [savedBanner, setSavedBanner] = useState(false)
 
   // Edit form state
   const editOpenedAtRef = useRef<number>(Date.now())
   const memberCounterRef = useRef(0)
+  const initialEditSnapshotRef = useRef<string>('')
   const [editHoneypot, setEditHoneypot] = useState('')
   const [fullName, setFullName] = useState('')
   const [rollNo, setRollNo] = useState('')
@@ -126,6 +160,7 @@ export const ReelStatusPage: React.FC = () => {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [editError, setEditError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [showDiscardDialog, setShowDiscardDialog] = useState(false)
 
   useEffect(() => {
     let mounted = true
@@ -136,9 +171,6 @@ export const ReelStatusPage: React.FC = () => {
     })
     return () => {
       mounted = false
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current)
-      }
     }
   }, [])
 
@@ -156,12 +188,46 @@ export const ReelStatusPage: React.FC = () => {
     })
   }
 
+  const currentEditSnapshot = useMemo(
+    () =>
+      serializeReelDraft({
+        fullName,
+        academicYear,
+        whatsapp,
+        instagram,
+        participation,
+        teamName,
+        members,
+        category,
+        concept
+      }),
+    [fullName, academicYear, whatsapp, instagram, participation, teamName, members, category, concept]
+  )
+
+  const hasUnsavedChanges =
+    view === 'edit' &&
+    initialEditSnapshotRef.current.length > 0 &&
+    currentEditSnapshot !== initialEditSnapshotRef.current
+
+  useEffect(() => {
+    if (!hasUnsavedChanges || isSaving) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedChanges, isSaving])
+
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isLookingUp) return
     setLookupError(null)
 
-    const cleanRef = refInput.trim()
+    const cleanRef = normaliseReelRefCode(refInput)
+    if (cleanRef !== refInput) {
+      setRefInput(cleanRef)
+    }
     const cleanPhone = normaliseReelPhone(whatsappInput)
 
     if (!cleanRef) {
@@ -198,22 +264,6 @@ export const ReelStatusPage: React.FC = () => {
     }
   }
 
-  const handleCopyRef = async (refCode: string) => {
-    try {
-      await navigator.clipboard.writeText(refCode)
-      setCopiedRef(true)
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current)
-      }
-      copiedTimerRef.current = window.setTimeout(() => {
-        copiedTimerRef.current = null
-        setCopiedRef(false)
-      }, 2000)
-    } catch {
-      // Clipboard may be unavailable in restricted contexts
-    }
-  }
-
   const openEditMode = () => {
     if (!registration || !registration.can_edit) return
     memberCounterRef.current = registration.team_members.length
@@ -235,10 +285,23 @@ export const ReelStatusPage: React.FC = () => {
       })
     }
 
+    const nextWhatsapp = registration.whatsapp || lookupWhatsapp
+    initialEditSnapshotRef.current = serializeReelDraft({
+      fullName: registration.full_name,
+      academicYear: registration.academic_year,
+      whatsapp: nextWhatsapp,
+      instagram: registration.instagram,
+      participation: registration.participation,
+      teamName: registration.team_name,
+      members: draftMembers,
+      category: registration.category,
+      concept: registration.concept
+    })
+
     setFullName(registration.full_name)
     setRollNo(registration.roll_no)
     setAcademicYear(registration.academic_year)
-    setWhatsapp(registration.whatsapp || lookupWhatsapp)
+    setWhatsapp(nextWhatsapp)
     setInstagram(registration.instagram)
     setParticipation(registration.participation)
     setTeamName(registration.team_name)
@@ -249,8 +312,25 @@ export const ReelStatusPage: React.FC = () => {
     setFieldErrors({})
     setEditError(null)
     setSavedBanner(false)
+    setShowDiscardDialog(false)
     editOpenedAtRef.current = Date.now()
     setView('edit')
+  }
+
+  const exitEditMode = () => {
+    setShowDiscardDialog(false)
+    setEditError(null)
+    setFieldErrors({})
+    initialEditSnapshotRef.current = ''
+    setView('status')
+  }
+
+  const handleRequestCancelEdit = () => {
+    if (hasUnsavedChanges) {
+      setShowDiscardDialog(true)
+      return
+    }
+    exitEditMode()
   }
 
   const handleSelectParticipation = (next: ReelParticipation) => {
@@ -429,9 +509,8 @@ export const ReelStatusPage: React.FC = () => {
     ? normaliseReelName(registration.full_name) || registration.full_name
     : ''
 
-  const registeredText = formatReelDateTime(registration?.created_at)
-  const reviewedText = formatReelDateTime(registration?.reviewed_at)
-  const editedText = formatReelDateTime(registration?.edited_at)
+  const closesFormatted = formatReelDateTime(settings?.closes_at)
+  const hasStickyMobileEdit = view === 'status' && Boolean(registration?.can_edit)
 
   return (
     <div className={PUBLIC_PAGE_SHELL}>
@@ -486,21 +565,11 @@ export const ReelStatusPage: React.FC = () => {
 
             {view === 'lookup' && (
               <form onSubmit={handleLookup} className={`${PUBLIC_CARD} space-y-5`} noValidate>
-                <div
-                  aria-hidden="true"
-                  className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden opacity-0 pointer-events-none"
-                >
-                  <label htmlFor="status-website-hp">Website</label>
-                  <input
-                    id="status-website-hp"
-                    name="website"
-                    type="text"
-                    tabIndex={-1}
-                    autoComplete="off"
-                    value={lookupHoneypot}
-                    onChange={(e) => setLookupHoneypot(e.target.value)}
-                  />
-                </div>
+                <LookupHoneypot
+                  id="status-website-hp"
+                  value={lookupHoneypot}
+                  onChange={setLookupHoneypot}
+                />
 
                 <div className="space-y-1">
                   <h2 className={PUBLIC_SECTION_TITLE}>Find your entry</h2>
@@ -526,6 +595,7 @@ export const ReelStatusPage: React.FC = () => {
                         setRefInput(e.target.value)
                         setLookupError(null)
                       }}
+                      onBlur={() => setRefInput((prev) => normaliseReelRefCode(prev))}
                       placeholder="e.g. R-0005"
                       disabled={isLookingUp}
                       className={`${PUBLIC_INPUT} font-mono`}
@@ -561,39 +631,27 @@ export const ReelStatusPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div id="status-human-check" tabIndex={-1}>
-                  <HumanCheck
-                    key={humanCheckKey}
-                    onVerified={() => {
-                      setHumanVerified(true)
-                      setLookupError(null)
-                    }}
-                    disabled={isLookingUp}
-                  />
-                </div>
+                <LookupHumanCheck
+                  id="status-human-check"
+                  checkKey={humanCheckKey}
+                  onVerified={() => {
+                    setHumanVerified(true)
+                    setLookupError(null)
+                  }}
+                  disabled={isLookingUp}
+                />
 
-                {lookupError && (
-                  <div role="alert" className={PUBLIC_ERROR_BANNER}>
-                    <WarningCircle size={16} weight="regular" className="text-error shrink-0" />
-                    <span>{lookupError}</span>
-                  </div>
-                )}
+                <LookupErrorBanner error={lookupError} />
 
-                <div className="pt-4 border-t border-border flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={isLookingUp || !humanVerified}
-                    className={`${PUBLIC_BTN_PRIMARY} min-h-[46px] px-7 text-sm shrink-0`}
-                  >
-                    <MagnifyingGlass size={16} weight="regular" />
-                    <span>{isLookingUp ? 'Checking...' : 'Check registration'}</span>
-                  </button>
-                </div>
+                <LookupSubmitBar
+                  disabled={isLookingUp || !humanVerified}
+                  isLoading={isLookingUp}
+                />
               </form>
             )}
 
             {view === 'status' && registration && (
-              <div className="space-y-5">
+              <div className={`space-y-5 ${hasStickyMobileEdit ? 'pb-24 sm:pb-0' : ''}`}>
                 {savedBanner && (
                   <div
                     role="status"
@@ -609,61 +667,72 @@ export const ReelStatusPage: React.FC = () => {
                 )}
 
                 <section className={`${PUBLIC_CARD} space-y-6`}>
-                  {/* Status header */}
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="space-y-1.5 min-w-0">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium ${STATUS_CHIP[registration.status]}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[registration.status]}`}
-                        />
-                        <span>{STATUS_LABEL[registration.status]}</span>
-                      </span>
-                      <p className="text-sm text-muted leading-relaxed">
-                        {STATUS_EXPLANATION[registration.status]}
-                      </p>
-                    </div>
-
-                    {registration.can_edit && (
-                      <button
-                        type="button"
-                        onClick={openEditMode}
-                        className={`${PUBLIC_BTN_PRIMARY} min-h-[42px] px-5 text-xs shrink-0 self-start`}
-                      >
-                        <PencilSimple size={15} weight="regular" />
-                        <span>Edit registration</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Reference code well */}
-                  {registration.ref_code && (
-                    <div
-                      className={`${PUBLIC_WELL} p-4 sm:p-5 flex items-center justify-between gap-3`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-mono uppercase tracking-widest text-muted">
-                          Reference code
-                        </p>
-                        <p className="font-mono text-lg sm:text-xl font-medium text-text tabular-nums mt-0.5">
-                          {registration.ref_code}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyRef(registration.ref_code)}
-                        className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs shrink-0`}
-                      >
-                        {copiedRef ? (
-                          <Check size={15} weight="bold" />
-                        ) : (
-                          <Copy size={15} weight="regular" />
+                  <RegistrationStatusHero
+                    status={registration.status}
+                    title={REEL_STATUS_TITLE[registration.status]}
+                    nextStep={getReelNextStep(registration.status, registration.can_edit)}
+                    metaNote={
+                      <div className="space-y-2">
+                        {registration.can_edit && closesFormatted && (
+                          <p className="text-xs font-mono tabular-nums text-muted">
+                            Editable until {closesFormatted}
+                          </p>
                         )}
-                        <span>{copiedRef ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
+
+                        {!registration.can_edit && (
+                          <p className="text-xs font-medium text-muted">Editing is closed</p>
+                        )}
+
+                        {registration.status === 'rejected' && (
+                          <div className="flex flex-wrap items-center gap-3 pt-1">
+                            <Link
+                              to="/support"
+                              onMouseEnter={() => prefetchRoute('/support')}
+                              onFocus={() => prefetchRoute('/support')}
+                              onTouchStart={() => prefetchRoute('/support')}
+                              className={`${PUBLIC_BTN_SECONDARY} min-h-[40px] px-4 text-xs`}
+                            >
+                              <span>Contact the organizers</span>
+                              <ArrowRight size={14} weight="regular" />
+                            </Link>
+                          </div>
+                        )}
+
+                        {(registration.status === 'rejected' || !registration.can_edit) &&
+                          settings.contact_text.trim() && (
+                            <p className="text-xs text-muted leading-relaxed">
+                              {settings.contact_text.trim()}
+                            </p>
+                          )}
+                      </div>
+                    }
+                    action={
+                      registration.can_edit ? (
+                        <button
+                          type="button"
+                          onClick={openEditMode}
+                          className={`hidden sm:inline-flex ${PUBLIC_BTN_PRIMARY} min-h-[42px] px-5 text-xs shrink-0`}
+                        >
+                          <PencilSimple size={15} weight="regular" />
+                          <span>Edit registration</span>
+                        </button>
+                      ) : undefined
+                    }
+                  />
+
+                  <RegistrationStatusTracker
+                    status={registration.status}
+                    createdAt={registration.created_at}
+                    reviewedAt={registration.reviewed_at}
+                    editedAt={registration.edited_at}
+                  />
+
+                  {registration.ref_code && (
+                    <ReferenceCodeWell
+                      label="Reference code"
+                      code={registration.ref_code}
+                      statusPath={`/reels/status?ref=${encodeURIComponent(registration.ref_code)}`}
+                    />
                   )}
 
                   {/* Entry details */}
@@ -775,42 +844,6 @@ export const ReelStatusPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Dates */}
-                  <dl className="pt-5 border-t border-border grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <dt className="text-muted">Registered</dt>
-                      <dd className="mt-0.5 font-mono tabular-nums text-text">
-                        {registeredText || '-'}
-                      </dd>
-                    </div>
-                    {reviewedText && (
-                      <div>
-                        <dt className="text-muted">Last reviewed</dt>
-                        <dd className="mt-0.5 font-mono tabular-nums text-text">{reviewedText}</dd>
-                      </div>
-                    )}
-                    {editedText && (
-                      <div>
-                        <dt className="text-muted">Last edited</dt>
-                        <dd className="mt-0.5 font-mono tabular-nums text-text">{editedText}</dd>
-                      </div>
-                    )}
-                  </dl>
-
-                  {/* Non-editable note */}
-                  {!registration.can_edit && (
-                    <div className={`${PUBLIC_WELL} p-4 space-y-1.5 text-xs text-muted`}>
-                      <p className="font-medium text-text">
-                        {registration.status === 'rejected'
-                          ? 'This registration cannot be edited'
-                          : 'Editing is closed'}
-                      </p>
-                      {settings.contact_text.trim() && (
-                        <p className="leading-relaxed">{settings.contact_text.trim()}</p>
-                      )}
-                    </div>
-                  )}
-
                   {/* Footer action */}
                   <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3">
                     <button
@@ -828,34 +861,24 @@ export const ReelStatusPage: React.FC = () => {
 
             {view === 'edit' && registration && (
               <form onSubmit={handleSaveChanges} className={`${PUBLIC_CARD} space-y-6`} noValidate>
-                <div
-                  aria-hidden="true"
-                  className="absolute -left-[9999px] top-auto w-px h-px overflow-hidden opacity-0 pointer-events-none"
-                >
-                  <label htmlFor="edit-website-hp">Website</label>
-                  <input
-                    id="edit-website-hp"
-                    name="website"
-                    type="text"
-                    tabIndex={-1}
-                    autoComplete="off"
-                    value={editHoneypot}
-                    onChange={(e) => setEditHoneypot(e.target.value)}
-                  />
-                </div>
+                <LookupHoneypot
+                  id="edit-website-hp"
+                  value={editHoneypot}
+                  onChange={setEditHoneypot}
+                />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border">
                   <span className="text-xs font-mono tabular-nums text-muted">
                     Reference {registration.ref_code}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${STATUS_CHIP[registration.status]}`}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${REGISTRATION_STATUS_CHIP[registration.status]}`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[registration.status]}`}
+                      className={`w-1.5 h-1.5 rounded-full ${REGISTRATION_STATUS_DOT[registration.status]}`}
                     />
-                    <span>{STATUS_LABEL[registration.status]}</span>
+                    <span>{REGISTRATION_STATUS_LABEL[registration.status]}</span>
                   </span>
                 </div>
 
@@ -892,22 +915,13 @@ export const ReelStatusPage: React.FC = () => {
                   clearFieldError={clearFieldError}
                 />
 
-                {editError && (
-                  <div role="alert" className={PUBLIC_ERROR_BANNER}>
-                    <WarningCircle size={16} weight="regular" className="text-error shrink-0" />
-                    <span>{editError}</span>
-                  </div>
-                )}
+                <LookupErrorBanner error={editError} />
 
                 <div className="pt-4 border-t border-border flex flex-wrap items-center justify-end gap-3">
                   <button
                     type="button"
                     disabled={isSaving}
-                    onClick={() => {
-                      setEditError(null)
-                      setFieldErrors({})
-                      setView('status')
-                    }}
+                    onClick={handleRequestCancelEdit}
                     className={`${PUBLIC_BTN_SECONDARY} min-h-[46px] px-6 text-sm shrink-0 disabled:opacity-50`}
                   >
                     Cancel
@@ -925,6 +939,44 @@ export const ReelStatusPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {hasStickyMobileEdit && (
+        <div className="sm:hidden fixed inset-x-0 bottom-0 z-30 border-t border-border frost-strong px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+          <button
+            type="button"
+            onClick={openEditMode}
+            className={`${PUBLIC_BTN_PRIMARY} w-full min-h-[46px] px-5 text-sm`}
+          >
+            <PencilSimple size={16} weight="regular" />
+            <span>Edit registration</span>
+          </button>
+        </div>
+      )}
+
+      <Dialog
+        isOpen={showDiscardDialog}
+        onClose={() => setShowDiscardDialog(false)}
+        title="Discard unsaved changes?"
+        description="Your edits to this reel registration have not been saved yet."
+        size="sm"
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowDiscardDialog(false)}
+            className={`${PUBLIC_BTN_SECONDARY} min-h-[42px] px-4 text-xs`}
+          >
+            Keep editing
+          </button>
+          <button
+            type="button"
+            onClick={exitEditMode}
+            className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-full bg-error text-white text-xs font-medium hover:opacity-90 active:scale-[0.985] transition-[opacity,transform] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error"
+          >
+            Discard changes
+          </button>
+        </div>
+      </Dialog>
     </div>
   )
 }
