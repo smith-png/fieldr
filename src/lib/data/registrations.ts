@@ -2,11 +2,9 @@ import type {
   AcademicYear,
   AdminRegistrationSettings,
   AthleteRegistration,
-  NotifyRegistrationResult,
   PublicPlayerRegistration,
   PublicRegistrationConfig,
   PublicRegistrationSport,
-  RegistrationContactStatus,
   RegistrationSportEntry
 } from '../../types'
 import { AppError } from '../errors'
@@ -20,17 +18,9 @@ const REGISTRATION_PENDING_BUCKET = 'registration-pending'
 
 const REGISTRATION_ROLL_NUMBER_REGEX = /^[0-9]{5}$/
 export const REGISTRATION_ROLL_NUMBER_ERROR = 'Roll number must be exactly 5 digits.'
-const REGISTRATION_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-export const NOTIFY_REGISTRATION_BATCH_SIZE = 25
 
 export function isValidRegistrationRollNo(value: string): boolean {
   return REGISTRATION_ROLL_NUMBER_REGEX.test(value)
-}
-
-export function isValidOptionalEmail(value: string): boolean {
-  const trimmed = value.trim()
-  if (!trimmed) return true
-  return trimmed.length <= 254 && REGISTRATION_EMAIL_REGEX.test(trimmed)
 }
 
 /** Normalises reel reference input on blur (R-0005, r5, 5 -> R-0005). */
@@ -53,21 +43,6 @@ export function normalisePlayerLookupCode(value: string): string {
   const num = parseInt(match[1], 10)
   if (!Number.isFinite(num) || num <= 0) return trimmed
   return `P-${String(num).padStart(4, '0')}`
-}
-
-export function chunkIds(ids: string[], size = NOTIFY_REGISTRATION_BATCH_SIZE): string[][] {
-  const safeSize = Math.max(1, Math.floor(size))
-  const unique = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)))
-  const chunks: string[][] = []
-  for (let i = 0; i < unique.length; i += safeSize) {
-    chunks.push(unique.slice(i, i + safeSize))
-  }
-  return chunks
-}
-
-export function isDailyEmailLimitReason(message?: string | null): boolean {
-  if (!message) return false
-  return /daily[\s_-]*limit|limit[\s_-]*reached|try again tomorrow/i.test(message)
 }
 
 export const DEFAULT_CONFIRMATION_MESSAGE = 'Submitted. An admin will review your entry.'
@@ -247,8 +222,6 @@ export interface SubmitPublicRegistrationParams {
   sportEntries: RegistrationSportEntry[]
   consent: boolean
   registrationCode: string
-  email?: string | null
-  notifyConsent?: boolean
   photoBlob: Blob
   thumbBlob: Blob
   honeypot: string
@@ -262,23 +235,17 @@ export interface SubmitPublicRegistrationResult {
   receiptFailed: boolean
 }
 
-export async function setRegistrationReceipt(params: {
+export async function setRegistrationReceipt(
   registrationId: string
-  email?: string | null
-  notifyConsent?: boolean
-}): Promise<{ reg_code: string }> {
+): Promise<{ reg_code: string }> {
   if (!supabase) {
     throw new AppError('Supabase not configured')
   }
 
-  const trimmedEmail = typeof params.email === 'string' ? params.email.trim() : ''
-  const cleanEmail = trimmedEmail.length > 0 ? trimmedEmail : null
-  const cleanConsent = Boolean(cleanEmail && params.notifyConsent)
-
   const { data, error } = await supabase.rpc('set_registration_receipt', {
-    p_registration_id: params.registrationId,
-    p_email: cleanEmail,
-    p_notify_consent: cleanConsent
+    p_registration_id: registrationId,
+    p_email: null,
+    p_notify_consent: false
   })
 
   if (error) {
@@ -357,111 +324,6 @@ export async function getPlayerRegistration(params: {
   }
 }
 
-export async function adminGetRegistrationContacts(
-  ids: string[]
-): Promise<RegistrationContactStatus[]> {
-  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)))
-  if (uniqueIds.length === 0) return []
-
-  if (!supabase) {
-    throw new AppError('Supabase not configured')
-  }
-
-  const { data, error } = await supabase.rpc('admin_get_registration_contacts', {
-    p_ids: uniqueIds
-  })
-
-  if (error) {
-    throw new AppError(error.message || 'Failed to load email notification status.', {
-      original: error
-    })
-  }
-
-  if (!Array.isArray(data)) return []
-
-  return data
-    .filter((row): row is Record<string, unknown> => isRecord(row) && typeof row.id === 'string')
-    .map((row) => ({
-      id: String(row.id),
-      reg_code: typeof row.reg_code === 'string' && row.reg_code.trim() ? row.reg_code.trim() : null,
-      has_email: Boolean(row.has_email),
-      notify_consent: Boolean(row.notify_consent),
-      notified_at: typeof row.notified_at === 'string' ? row.notified_at : null,
-      notify_error:
-        typeof row.notify_error === 'string' && row.notify_error.trim()
-          ? row.notify_error.trim()
-          : null
-    }))
-}
-
-export async function notifyRegistrations(params: {
-  registrationIds: string[]
-  force?: boolean
-}): Promise<NotifyRegistrationResult[]> {
-  const cleanIds = Array.from(new Set(params.registrationIds.map((id) => id.trim()).filter(Boolean)))
-  if (cleanIds.length === 0) return []
-  if (cleanIds.length > NOTIFY_REGISTRATION_BATCH_SIZE) {
-    throw new AppError(`Cannot notify more than ${NOTIFY_REGISTRATION_BATCH_SIZE} registrations per call.`)
-  }
-
-  if (!supabase) {
-    throw new AppError('Supabase not configured')
-  }
-
-  const body: { registration_ids: string[]; force?: boolean } = {
-    registration_ids: cleanIds
-  }
-  if (params.force !== undefined) {
-    body.force = params.force
-  }
-
-  const { data, error } = await supabase.functions.invoke('notify-registration', { body })
-
-  if (error) {
-    let msg = error.message || 'Email notification failed.'
-    const dataError = isRecord(data) && typeof data.error === 'string' ? data.error : undefined
-    const errorContext = (error as { context?: { json?: () => Promise<unknown> } }).context
-    if (dataError) {
-      msg = dataError
-    } else if (errorContext && typeof errorContext.json === 'function') {
-      try {
-        const parsed = await errorContext.json()
-        if (isRecord(parsed) && typeof parsed.error === 'string' && parsed.error.trim()) {
-          msg = parsed.error.trim()
-        }
-      } catch {
-        // Ignore non-JSON error body
-      }
-    }
-    throw new AppError(msg, { original: error })
-  }
-
-  if (!isRecord(data) || data.ok !== true) {
-    const serverMsg =
-      isRecord(data) && typeof data.error === 'string' && data.error.trim()
-        ? data.error.trim()
-        : 'Email notification failed.'
-    throw new AppError(serverMsg)
-  }
-
-  const rawResults = Array.isArray(data.results) ? data.results : []
-  return rawResults
-    .filter((item): item is Record<string, unknown> => isRecord(item) && typeof item.id === 'string')
-    .map((item) => {
-      const statusVal = String(item.status || 'failed')
-      const status: NotifyRegistrationResult['status'] =
-        statusVal === 'sent' || statusVal === 'skipped' ? statusVal : 'failed'
-      const result: NotifyRegistrationResult = {
-        id: String(item.id),
-        status
-      }
-      if (typeof item.reason === 'string' && item.reason.trim()) {
-        result.reason = item.reason.trim()
-      }
-      return result
-    })
-}
-
 export async function submitPublicRegistration(
   params: SubmitPublicRegistrationParams
 ): Promise<SubmitPublicRegistrationResult> {
@@ -472,8 +334,6 @@ export async function submitPublicRegistration(
     sportEntries,
     consent,
     registrationCode,
-    email,
-    notifyConsent,
     photoBlob,
     thumbBlob,
     honeypot,
@@ -531,16 +391,11 @@ export async function submitPublicRegistration(
 
   const registrationId = rpcData.registration_id
 
-  // Step 1b: Generate receipt code and save optional email notification preference before photo upload.
-  // Never fail the registration if this call fails.
+  // Step 1b: Generate receipt code before photo upload. Never fail the registration if this call fails.
   let regCode: string | null = null
   let receiptFailed = false
   try {
-    const receipt = await setRegistrationReceipt({
-      registrationId,
-      email: email ?? null,
-      notifyConsent: Boolean(notifyConsent)
-    })
+    const receipt = await setRegistrationReceipt(registrationId)
     regCode = receipt.reg_code
   } catch {
     receiptFailed = true

@@ -371,22 +371,6 @@ export interface PublicPlayerRegistration {
   player_code: number | string | null
 }
 
-export interface RegistrationContactStatus {
-  id: string
-  reg_code: string | null
-  has_email: boolean
-  notify_consent: boolean
-  notified_at: string | null
-  notify_error: string | null
-}
-
-export interface NotifyRegistrationResult {
-  id: string
-  status: 'sent' | 'skipped' | 'failed'
-  reason?: string
-}
-
-
 export type ReelSubmissionStatus = 'pending' | 'approved' | 'rejected'
 export type ReelParticipation = 'solo' | 'team'
 

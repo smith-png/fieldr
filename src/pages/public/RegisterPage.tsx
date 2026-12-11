@@ -45,7 +45,6 @@ import {
   DEFAULT_CONFIRMATION_MESSAGE,
   REGISTRATION_ROLL_NUMBER_ERROR,
   getActiveSeason,
-  isValidOptionalEmail,
   isValidRegistrationRollNo,
   submitPublicRegistration
 } from '../../lib/data'
@@ -113,13 +112,11 @@ export const RegisterPage: React.FC = () => {
   const [honeypot, setHoneypot] = useState<string>('')
   const [humanVerified, setHumanVerified] = useState<boolean>(false)
 
-  // Form fields
+  // Form fields (no phone or email)
   const [fullName, setFullName] = useState<string>('')
   const [rollNo, setRollNo] = useState<string>('')
   const [rollNoError, setRollNoError] = useState<string | null>(null)
   const [academicYear, setAcademicYear] = useState<AcademicYear>('1st')
-  const [email, setEmail] = useState<string>('')
-  const [notifyConsent, setNotifyConsent] = useState<boolean>(false)
   const [sportRows, setSportRows] = useState<SportRowDraft[]>([])
   const [consent, setConsent] = useState<boolean>(false)
   const [registrationCode, setRegistrationCode] = useState<string>('')
@@ -143,7 +140,6 @@ export const RegisterPage: React.FC = () => {
     sportEntries: RegistrationSportEntry[]
     regCode: string | null
     receiptFailed: boolean
-    emailRequested: boolean
   } | null>(null)
 
   const rowCounterRef = useRef(0)
@@ -380,18 +376,6 @@ export const RegisterPage: React.FC = () => {
       return
     }
 
-    const trimmedEmail = email.trim()
-    if (!isValidOptionalEmail(trimmedEmail)) {
-      setFormError('Please enter a valid email address or leave the email field blank.')
-      return
-    }
-    if (trimmedEmail && !notifyConsent) {
-      setFormError(
-        'Tick "Email me when my registration is reviewed" to receive status emails, or leave the email field blank.'
-      )
-      return
-    }
-
     if (!consent) {
       setFormError('You must tick the consent checkbox to register.')
       return
@@ -423,8 +407,6 @@ export const RegisterPage: React.FC = () => {
         registrationCode: trimmedCode,
         photoBlob: processedPhoto.photoBlob,
         thumbBlob: processedPhoto.thumbBlob,
-        email: trimmedEmail || undefined,
-        notifyConsent: Boolean(trimmedEmail && notifyConsent),
         honeypot,
         elapsedMs,
         onStepChange: (step) => setSubmitStep(step)
@@ -435,8 +417,7 @@ export const RegisterPage: React.FC = () => {
         academicYear,
         sportEntries: validEntries,
         regCode: submission.regCode,
-        receiptFailed: submission.receiptFailed,
-        emailRequested: Boolean(trimmedEmail && notifyConsent)
+        receiptFailed: submission.receiptFailed
       })
       clearSelectedPhoto()
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -535,11 +516,7 @@ export const RegisterPage: React.FC = () => {
                 label="Registration code"
                 code={submittedSummary.regCode}
                 statusPath={`/register/status?code=${encodeURIComponent(submittedSummary.regCode)}`}
-                helperText={
-                  submittedSummary.emailRequested
-                    ? 'Save this code to check your status anytime. Emails can land in spam, so check your spam folder.'
-                    : 'Save this code to check your registration status anytime.'
-                }
+                helperText="Save this code to check your registration status anytime."
                 action={
                   <Link
                     to={`/register/status?code=${encodeURIComponent(submittedSummary.regCode)}`}
@@ -559,8 +536,8 @@ export const RegisterPage: React.FC = () => {
                   Your registration was submitted, but we could not generate your status receipt.
                 </p>
                 <p className="leading-relaxed">
-                  You do not need to register again. If you need your registration code or email
-                  updates, contact the organizers.
+                  You do not need to register again. If you need your registration code, contact
+                  the organizers.
                 </p>
                 <div className="pt-1">
                   <Link
@@ -808,52 +785,6 @@ export const RegisterPage: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                </div>
-
-                {/* Optional status email */}
-                <div className={`${PUBLIC_WELL} p-4 space-y-3`}>
-                  <div>
-                    <label htmlFor="reg-email" className={PUBLIC_LABEL}>
-                      Email (optional)
-                    </label>
-                    <input
-                      id="reg-email"
-                      type="email"
-                      inputMode="email"
-                      maxLength={254}
-                      autoComplete="email"
-                      value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value)
-                        if (formError) setFormError(null)
-                      }}
-                      placeholder="name@example.com"
-                      disabled={isBusy}
-                      className={PUBLIC_INPUT}
-                    />
-                  </div>
-
-                  <label className="flex items-start gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={notifyConsent}
-                      onChange={(e) => {
-                        setNotifyConsent(e.target.checked)
-                        if (formError) setFormError(null)
-                      }}
-                      required={email.trim().length > 0}
-                      disabled={isBusy}
-                      className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
-                    />
-                    <span className="text-sm text-text leading-relaxed">
-                      Email me when my registration is reviewed
-                      {email.trim().length > 0 ? ' *' : ''}
-                    </span>
-                  </label>
-
-                  <p className="text-xs text-muted leading-relaxed">
-                    Emails can land in spam, so check your spam folder.
-                  </p>
                 </div>
               </div>
 

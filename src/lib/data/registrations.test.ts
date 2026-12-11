@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   REGISTRATION_ROLL_NUMBER_ERROR,
-  chunkIds,
-  isDailyEmailLimitReason,
-  isValidOptionalEmail,
   isValidRegistrationRollNo,
   normalisePlayerLookupCode,
   normaliseReelRefCode
@@ -40,32 +37,5 @@ describe('normalisePlayerLookupCode', () => {
     expect(normalisePlayerLookupCode('#0001')).toBe('#0001')
     expect(normalisePlayerLookupCode('1')).toBe('1')
     expect(normalisePlayerLookupCode('')).toBe('')
-  })
-})
-
-describe('email validation and notification batching helpers', () => {
-  it('validates optional email addresses', () => {
-    expect(isValidOptionalEmail('')).toBe(true)
-    expect(isValidOptionalEmail('   ')).toBe(true)
-    expect(isValidOptionalEmail('player@example.com')).toBe(true)
-    expect(isValidOptionalEmail('not-an-email')).toBe(false)
-    expect(isValidOptionalEmail('missing@domain')).toBe(false)
-  })
-
-  it('chunks unique IDs into batches of 25', () => {
-    const ids = Array.from({ length: 53 }, (_, idx) => `id-${idx + 1}`)
-    ids.push('id-1')
-    const chunks = chunkIds(ids, 25)
-    expect(chunks).toHaveLength(3)
-    expect(chunks[0]).toHaveLength(25)
-    expect(chunks[1]).toHaveLength(25)
-    expect(chunks[2]).toHaveLength(3)
-  })
-
-  it('detects daily email limit messages', () => {
-    expect(isDailyEmailLimitReason('Daily limit reached')).toBe(true)
-    expect(isDailyEmailLimitReason('daily_limit_exceeded')).toBe(true)
-    expect(isDailyEmailLimitReason('Invalid recipient')).toBe(false)
-    expect(isDailyEmailLimitReason(null)).toBe(false)
   })
 })
