@@ -54,7 +54,7 @@ const PAD_X = 76
 const CONTENT_W = CANVAS_WIDTH - PAD_X * 2
 const MAX_TEAMS_SHOWN = 6
 
-export const COLORS = {
+const COLORS = {
   bg: '#0B0D0B',
   surface: '#121513',
   surfaceFeatured: '#151B17',
@@ -96,7 +96,7 @@ async function waitForFonts(): Promise<void> {
   ])
 }
 
-export function drawTopDotMatrixBand(ctx: CanvasRenderingContext2D, bandHeight: number): void {
+function drawTopDotMatrixBand(ctx: CanvasRenderingContext2D, bandHeight: number): void {
   const spacing = 18
   const radius = 1.9
   const startY = 14
@@ -124,7 +124,7 @@ export function drawTopDotMatrixBand(ctx: CanvasRenderingContext2D, bandHeight: 
   ctx.restore()
 }
 
-export function drawCircularAvatarOrInitials(
+function drawCircularAvatarOrInitials(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | null,
   name: string,
@@ -179,7 +179,7 @@ export function drawCircularAvatarOrInitials(
   ctx.restore()
 }
 
-export function fitSyneHeadlineSize(
+function fitSyneHeadlineSize(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,

@@ -33,6 +33,11 @@ import type {
   SeasonPlayerLookupResult
 } from './types'
 
+const PLAYER_COLUMNS =
+  'id, season_id, name, sport, playing_role, playing_role_2, year_batch, roll_no, photo_url, photo_thumb_url, base_points, status, team_id, purchase_price, notes, created_at, academic_year, player_code, athlete_id'
+
+const PLAYER_WITH_ATHLETE_SELECT = `${PLAYER_COLUMNS}, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)`
+
 function mapJoinedPlayer(row: Record<string, unknown>, pubRow?: PublicPlayer, athRow?: Athlete): Player {
   const embeddedAth = Array.isArray(row.athletes)
     ? (row.athletes[0] as Athlete | undefined)
@@ -248,7 +253,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
     // Fetch season players joined with athletes (admin-only endpoint)
     let query = supabase
       .from('players')
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
       .eq('season_id', seasonId)
 
     if (sport && sport !== 'all') {
@@ -437,7 +442,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
           academic_year: playerData.academic_year
         }
       ])
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
       .single()
 
     if (error) {
@@ -533,7 +538,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
     const { data, error } = await supabase
       .from('players')
       .insert(rowsToInsert)
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
 
     if (!error) {
       markLocalMutation(['players', 'athletes', 'auction'])
@@ -563,9 +568,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
               academic_year: entry.academic_year || '1st'
             }
           ])
-          .select(
-            '*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)'
-          )
+          .select(PLAYER_WITH_ATHLETE_SELECT)
           .single()
 
         if (singleErr) {
@@ -611,7 +614,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       .from('players')
       .update(payload)
       .eq('id', id)
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
       .single()
 
     if (error) {
@@ -677,7 +680,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
 
     const { data: updatedPlayer, error: pErr } = await supabase
       .from('players')
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
       .eq('id', playerId)
       .single()
     if (pErr || !updatedPlayer) {
@@ -724,7 +727,7 @@ const supabasePlayersService: PlayersServiceWithRefund = {
 
     const { data: updatedPlayer, error: pErr } = await supabase
       .from('players')
-      .select('*, athletes(id, athlete_code, name, photo_url, photo_thumb_url, roll_no, academic_year)')
+      .select(PLAYER_WITH_ATHLETE_SELECT)
       .eq('id', playerId)
       .single()
     if (pErr || !updatedPlayer) {

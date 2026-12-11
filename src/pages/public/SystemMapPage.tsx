@@ -1769,5 +1769,3 @@ export const SystemMapPage: React.FC = () => {
     </div>
   )
 }
-
-export default SystemMapPage

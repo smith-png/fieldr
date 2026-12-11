@@ -29,6 +29,7 @@ import {
   uploadAsset
 } from '../../lib/data'
 import { getErrorMessage } from '../../lib/errors'
+import { SPORT_ORDER } from '../../lib/sports'
 import { getValidTeamColor, parseNonNegativeNumber } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
@@ -49,8 +50,6 @@ import {
   ADMIN_TABLE_SHELL,
   ADMIN_WELL
 } from '../../components/admin/adminStyles'
-
-const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball']
 
 interface CoOwnerDraft {
   localKey: string

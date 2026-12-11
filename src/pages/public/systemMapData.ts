@@ -1,28 +1,28 @@
 export type GroupId = 'shared' | 'live' | 'public' | 'admin' | 'data'
 export type FilterGroupId = 'people' | GroupId
-export type NodeKind = 'actor' | 'db'
-export type PortSide = 't' | 'b' | 'l' | 'r'
+type NodeKind = 'actor' | 'db'
+type PortSide = 't' | 'b' | 'l' | 'r'
 
-export interface Rect {
+interface Rect {
   x: number
   y: number
   w: number
   h: number
 }
 
-export interface Point {
+interface Point {
   x: number
   y: number
 }
 
-export interface GroupDefinition {
+interface GroupDefinition {
   id: FilterGroupId
   label: string
   code: string
   summary: string
 }
 
-export interface MapNodeDefinition {
+interface MapNodeDefinition {
   id: string
   label: string
   file: string
@@ -31,7 +31,7 @@ export interface MapNodeDefinition {
   kind?: NodeKind
 }
 
-export interface MapGroup extends Rect {
+interface MapGroup extends Rect {
   id: FilterGroupId
   label: string
   code: string
@@ -43,7 +43,7 @@ export interface MapGroup extends Rect {
 
 export interface MapNode extends MapNodeDefinition, Rect {}
 
-export interface RawEdge {
+interface RawEdge {
   from: string
   to: string
   label: string
@@ -121,7 +121,7 @@ export const ALL_GROUP_IDS: readonly FilterGroupId[] = [
   'data'
 ]
 
-export const GROUP_DEFINITIONS: readonly GroupDefinition[] = [
+const GROUP_DEFINITIONS: readonly GroupDefinition[] = [
   {
     id: 'people',
     code: '00',
@@ -167,7 +167,7 @@ export const FILTER_GROUPS: ReadonlyArray<{ id: FilterGroupId; label: string; co
     code: g.id === 'people' ? undefined : g.code
   }))
 
-export const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
+const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
   // People
   {
     id: 'spectator',
@@ -461,7 +461,7 @@ export const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
   }
 ]
 
-export const RAW_EDGES: readonly RawEdge[] = [
+const RAW_EDGES: readonly RawEdge[] = [
   // People
   { from: 'spectator', to: 'app', label: 'opens app', dashed: true },
   { from: 'participant', to: 'register', label: 'submits athlete form', dashed: true },
@@ -841,9 +841,6 @@ export function computeMapLayout(
 // Default full-detail layout used as canonical reference for NODES, NODES_BY_ID, and metadata
 const FULL_DETAIL_LAYOUT = computeMapLayout(new Set(ALL_GROUP_IDS))
 
-export const CANVAS_W = FULL_DETAIL_LAYOUT.width
-export const CANVAS_H = FULL_DETAIL_LAYOUT.height
-export const GROUPS: readonly MapGroup[] = FULL_DETAIL_LAYOUT.groups
 export const NODES: readonly MapNode[] = FULL_DETAIL_LAYOUT.nodes
 export const NODES_BY_ID: Record<string, MapNode> = FULL_DETAIL_LAYOUT.nodesById
 

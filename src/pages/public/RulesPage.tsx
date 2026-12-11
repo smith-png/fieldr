@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { Suspense, lazy, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   getRulesPublicUrl,
   getSafeRulesDownloadFilename
 } from '../../lib/data/rules'
+import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import {
@@ -41,7 +42,7 @@ import {
 import type { PageContentSetting, RulesDocument } from '../../types'
 
 // Full markdown renderer loads after first paint; MarkdownLite covers the gap.
-const MarkdownContent = lazy(() =>
+const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
     default: m.MarkdownContent
   }))

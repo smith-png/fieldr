@@ -8,7 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
-import { focusElementById } from '../../components/public/ReelRegistrationFields'
+import { focusElementById } from '../../components/public/focusElement'
 import { ReferenceCodeWell } from '../../components/public/ReferenceCodeWell'
 import {
   LookupErrorBanner,
@@ -33,13 +33,13 @@ import {
   PUBLIC_WELL
 } from '../../components/public/publicStyles'
 import { getAcademicYearLabel } from '../../lib/academicYears'
+import { formatAthleteCode } from '../../lib/data/client'
 import {
   REGISTRATION_ROLL_NUMBER_ERROR,
-  formatAthleteCode,
   getPlayerRegistration,
   isValidRegistrationRollNo,
   normalisePlayerLookupCode
-} from '../../lib/data'
+} from '../../lib/data/registrations'
 import { getErrorMessage } from '../../lib/errors'
 import { prefetchRoute } from '../../lib/queryCache'
 import {
@@ -111,7 +111,7 @@ export const PlayerRegistrationStatusPage: React.FC = () => {
     }
 
     if (!cleanCode) {
-      setLookupError('Enter your registration code (e.g. P-0042) or Player ID (e.g. #0001).')
+      setLookupError('Enter your registration code (like P-0042) or Player ID (like #0001).')
       focusElementById('player-status-code')
       return
     }
@@ -226,12 +226,12 @@ export const PlayerRegistrationStatusPage: React.FC = () => {
                       setLookupError(null)
                     }}
                     onBlur={() => setCodeInput((prev) => normalisePlayerLookupCode(prev))}
-                    placeholder="e.g. P-0042 or #0001"
+                    placeholder="P-0042"
                     disabled={isLookingUp}
                     className={`${PUBLIC_INPUT} font-mono`}
                   />
                   <p className="mt-1.5 text-xs text-muted">
-                    Accepts P-0042, p42, #0001, or 1.
+                    Use P-0042 style for a registration code, or #0001 style for a Player ID.
                   </p>
                 </div>
 
@@ -262,12 +262,12 @@ export const PlayerRegistrationStatusPage: React.FC = () => {
                       setRollInput(sanitizeRollNo(raw))
                       setLookupError(null)
                     }}
-                    placeholder="e.g. 23131"
+                    placeholder="23131"
                     disabled={isLookingUp}
                     className={`${PUBLIC_INPUT} font-mono`}
                   />
                   <p className="mt-1.5 text-xs text-muted">
-                    Digits only, 5 digits. Never stored in your browser.
+                    Digits only. Not saved on this device.
                   </p>
                 </div>
               </div>

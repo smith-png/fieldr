@@ -11,9 +11,9 @@ import {
   PUBLIC_WELL
 } from './publicStyles'
 
-export const REEL_ROLL_REGEX = /^\d{1,5}$/
+const REEL_ROLL_REGEX = /^\d{1,5}$/
 export const REEL_PHONE_REGEX = /^[6-9]\d{9}$/
-export const REEL_INSTAGRAM_REGEX = /^[A-Za-z0-9._]{1,30}$/
+const REEL_INSTAGRAM_REGEX = /^[A-Za-z0-9._]{1,30}$/
 export const REEL_CONCEPT_MAX = 300
 
 const MEMBER_INPUT =
@@ -29,7 +29,7 @@ export function normaliseReelPhone(value: string): string {
   return digits.slice(0, 10)
 }
 
-export function cleanInstagram(value: string): string {
+function cleanInstagram(value: string): string {
   return value.trim().replace(/^@+/, '')
 }
 
@@ -245,18 +245,6 @@ export function validateReelRegistrationForm(options: {
       category: effectiveCategory
     }
   }
-}
-
-export function focusElementById(elementId: string): void {
-  window.requestAnimationFrame(() => {
-    const el = document.getElementById(elementId)
-    if (!el) return
-    el.focus({ preventScroll: true })
-    const prefersReduced =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'center' })
-  })
 }
 
 interface ReelRegistrationFieldsProps {

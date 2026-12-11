@@ -588,6 +588,179 @@ export const SeasonTeamDetailPage: React.FC = () => {
     Boolean(ownerPhotoUrl) && failedOwnerPhotoUrl !== ownerPhotoUrl
   const showOwnerSection = Boolean(ownerName) || showOwnerPhoto || coOwners.length > 0
 
+  const squadRoleGroups = useMemo(() => {
+    const orderedRoleKeys = [
+      ...sportRoles,
+      ...Array.from(
+        new Set(
+          teamPlayers
+            .map((p) => p.playing_role)
+            .filter(
+              (r) =>
+                !sportRoles.some(
+                  (sr) => sr.toLowerCase() === r.toLowerCase()
+                )
+            )
+        )
+      )
+    ]
+
+    // Group by primary playing_role only so multi-role players are not duplicated across sections
+    return orderedRoleKeys
+      .map((role) => ({
+        role,
+        players: teamPlayers.filter(
+          (p) => p.playing_role.toLowerCase() === role.toLowerCase()
+        )
+      }))
+      .filter((g) => g.players.length > 0)
+  }, [sportRoles, teamPlayers])
+
+  const ownerPanelData = useMemo(() => {
+    if (!ownerOverview) return null
+
+    const rawPlayers =
+      ownerOverview.players ??
+      ownerOverview.players_bought ??
+      ownerOverview.bought_players ??
+      ownerOverview.squad ??
+      []
+    let list: Array<Record<string, unknown> | null> = []
+    if (typeof rawPlayers === 'string') {
+      try {
+        const parsed = JSON.parse(rawPlayers)
+        list = Array.isArray(parsed) ? parsed : []
+      } catch {
+        list = []
+      }
+    } else if (Array.isArray(rawPlayers)) {
+      list = rawPlayers
+    }
+
+    const teamPlayerRole2ByCode = new Map<string, string | null>()
+    for (const tp of teamPlayers) {
+      teamPlayerRole2ByCode.set(
+        formatAthleteCode(tp.athlete_code || tp.player_code),
+        tp.playing_role_2 ?? null
+      )
+    }
+
+    const boughtPlayers = list.filter(Boolean).map((p, index: number) => {
+      const rawPhoto = p?.photo_thumb_url ?? p?.photo_url ?? null
+      const photoUrl =
+        typeof rawPhoto === 'string' && rawPhoto.trim() ? rawPhoto.trim() : null
+      const rawSoldAt = (p?.sold_at ??
+        p?.purchased_at ??
+        p?.sale_at ??
+        p?.bought_at ??
+        p?.created_at ??
+        null) as string | number | null
+      const parsedSoldAt =
+        rawSoldAt && !Number.isNaN(new Date(rawSoldAt).getTime())
+          ? new Date(rawSoldAt)
+          : null
+      const code = formatAthleteCode(
+        (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
+      )
+      const role2 =
+        typeof p?.playing_role_2 === 'string' && p.playing_role_2.trim()
+          ? p.playing_role_2.trim()
+          : typeof p?.role_2 === 'string' && p.role_2.trim()
+          ? p.role_2.trim()
+          : teamPlayerRole2ByCode.get(code) ?? null
+      return {
+        index,
+        athlete_code: code,
+        name: String(p?.name || p?.player_name || 'Unnamed Player'),
+        playing_role: String(p?.playing_role || p?.role || 'Player'),
+        playing_role_2: role2,
+        purchase_price: Number(p?.purchase_price ?? p?.price ?? p?.amount ?? 0),
+        photo_url: photoUrl,
+        sold_at: parsedSoldAt
+      }
+    })
+
+    const purseSpent = (ownerOverview.purse_spent ??
+      ownerOverview.spent ??
+      ownerOverview.spent_purse ??
+      (ownerOverview.initial_purse != null && ownerOverview.current_purse != null
+        ? Math.max(0, Number(ownerOverview.initial_purse) - Number(ownerOverview.current_purse))
+        : boughtPlayers.reduce((sum, p) => sum + p.purchase_price, 0))) as number
+
+    const currentPurse = (ownerOverview.current_purse ??
+      ownerOverview.purse_remaining ??
+      ownerOverview.remaining_purse ??
+      0) as number
+
+    const rosterCount = (ownerOverview.roster_count ??
+      ownerOverview.player_count ??
+      boughtPlayers.length) as number
+
+    const safeSpent = Math.max(0, Number(purseSpent) || 0)
+    const safeRemaining = Math.max(0, Number(currentPurse) || 0)
+    const totalPurse = safeSpent + safeRemaining
+    const spentRatio =
+      totalPurse > 0 ? Math.min(1, Math.max(0, safeSpent / totalPurse)) : 0
+
+    // 1. Squad by academic year (counts only, from the loaded team roster)
+    const yearCounts = ACADEMIC_YEARS.map((y) => ({
+      value: y.value as string,
+      label: y.label,
+      count: teamPlayers.filter((tp) => tp.academic_year === y.value).length
+    }))
+
+    // 2. Acquisition log (newest first; rows without a time go last)
+    const acquisitionLog = boughtPlayers
+      .map((bp) => {
+        const rawTime = ownerSoldAtByCode[bp.athlete_code]
+        const parsedTime = rawTime ? new Date(rawTime) : bp.sold_at
+        return {
+          key: `${bp.athlete_code}-${bp.index}`,
+          index: bp.index,
+          athlete_code: bp.athlete_code,
+          name: bp.name,
+          price: bp.purchase_price,
+          sold_at: parsedTime && !Number.isNaN(parsedTime.getTime()) ? parsedTime : null
+        }
+      })
+      .sort((a, b) => {
+        const at = a.sold_at ? a.sold_at.getTime() : null
+        const bt = b.sold_at ? b.sold_at.getTime() : null
+        if (at !== null && bt !== null && at !== bt) return bt - at
+        if (at !== null && bt === null) return -1
+        if (at === null && bt !== null) return 1
+        return a.index - b.index
+      })
+
+    // 3. Role coverage in the sport's configured role order (count player under each of their roles)
+    const roleCoverageCounts = sportRoles.map((role) => {
+      const target = role.trim().toLowerCase()
+      const count = boughtPlayers.filter((bp) => {
+        const r1 = bp.playing_role.trim().toLowerCase()
+        const r2 = (bp.playing_role_2 || '').trim().toLowerCase()
+        return r1 === target || (r2.length > 0 && r2 === target)
+      }).length
+      return { role, count }
+    })
+
+    const ownerSharePayload = {
+      spent: safeSpent,
+      remaining: safeRemaining
+    }
+
+    return {
+      boughtPlayers,
+      purseSpent,
+      currentPurse,
+      rosterCount,
+      spentRatio,
+      yearCounts,
+      acquisitionLog,
+      roleCoverageCounts,
+      ownerSharePayload
+    }
+  }, [ownerOverview, teamPlayers, ownerSoldAtByCode, sportRoles])
+
   const handleSharePublicSquad = async () => {
     if (!team || isSharingPublic) return
     if (teamPlayers.length === 0) {
@@ -597,24 +770,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
 
     setIsSharingPublic(true)
     try {
-      const orderedRoleKeys = [
-        ...sportRoles,
-        ...Array.from(
-          new Set(
-            teamPlayers
-              .map((p) => p.playing_role)
-              .filter(
-                (r) =>
-                  !sportRoles.some((sr) => sr.toLowerCase() === r.toLowerCase())
-              )
-          )
-        )
-      ]
-      const orderedPlayers = orderedRoleKeys.flatMap((role) =>
-        teamPlayers.filter(
-          (p) => p.playing_role.toLowerCase() === role.toLowerCase()
-        )
-      )
+      const orderedPlayers = squadRoleGroups.flatMap((group) => group.players)
       const playersForShare = (orderedPlayers.length > 0 ? orderedPlayers : teamPlayers).map(
         (p) => ({
           name: p.name,
@@ -1133,141 +1289,24 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 onRetry={() => void fetchOwnerOverview()}
                 isRetrying={isLoadingOverview}
               />
-            ) : ownerOverview && (() => {
-              const rawPlayers =
-                ownerOverview.players ??
-                ownerOverview.players_bought ??
-                ownerOverview.bought_players ??
-                ownerOverview.squad ??
-                []
-              let list: Array<Record<string, unknown> | null> = []
-              if (typeof rawPlayers === 'string') {
-                try {
-                  const parsed = JSON.parse(rawPlayers)
-                  list = Array.isArray(parsed) ? parsed : []
-                } catch {
-                  list = []
-                }
-              } else if (Array.isArray(rawPlayers)) {
-                list = rawPlayers
-              }
-
-              const teamPlayerRole2ByCode = new Map<string, string | null>()
-              for (const tp of teamPlayers) {
-                teamPlayerRole2ByCode.set(
-                  formatAthleteCode(tp.athlete_code || tp.player_code),
-                  tp.playing_role_2 ?? null
-                )
-              }
-
-              const boughtPlayers = list.filter(Boolean).map((p, index: number) => {
-                const rawPhoto = p?.photo_thumb_url ?? p?.photo_url ?? null
-                const photoUrl =
-                  typeof rawPhoto === 'string' && rawPhoto.trim() ? rawPhoto.trim() : null
-                const rawSoldAt = (p?.sold_at ??
-                  p?.purchased_at ??
-                  p?.sale_at ??
-                  p?.bought_at ??
-                  p?.created_at ??
-                  null) as string | number | null
-                const parsedSoldAt =
-                  rawSoldAt && !Number.isNaN(new Date(rawSoldAt).getTime())
-                    ? new Date(rawSoldAt)
-                    : null
-                const code = formatAthleteCode(
-                  (p?.athlete_code ?? p?.player_code ?? p?.code ?? p?.id) as string | number | null | undefined
-                )
-                const role2 =
-                  typeof p?.playing_role_2 === 'string' && p.playing_role_2.trim()
-                    ? p.playing_role_2.trim()
-                    : typeof p?.role_2 === 'string' && p.role_2.trim()
-                    ? p.role_2.trim()
-                    : teamPlayerRole2ByCode.get(code) ?? null
-                return {
-                  index,
-                  athlete_code: code,
-                  name: String(p?.name || p?.player_name || 'Unnamed Player'),
-                  playing_role: String(p?.playing_role || p?.role || 'Player'),
-                  playing_role_2: role2,
-                  purchase_price: Number(p?.purchase_price ?? p?.price ?? p?.amount ?? 0),
-                  photo_url: photoUrl,
-                  sold_at: parsedSoldAt
-                }
-              })
-
-              const purseSpent = (ownerOverview.purse_spent ??
-                ownerOverview.spent ??
-                ownerOverview.spent_purse ??
-                (ownerOverview.initial_purse != null && ownerOverview.current_purse != null
-                  ? Math.max(0, Number(ownerOverview.initial_purse) - Number(ownerOverview.current_purse))
-                  : boughtPlayers.reduce((sum, p) => sum + p.purchase_price, 0))) as number
-
-              const currentPurse = (ownerOverview.current_purse ??
-                ownerOverview.purse_remaining ??
-                ownerOverview.remaining_purse ??
-                0) as number
-
-              const rosterCount = (ownerOverview.roster_count ??
-                ownerOverview.player_count ??
-                boughtPlayers.length) as number
-
-              const safeSpent = Math.max(0, Number(purseSpent) || 0)
-              const safeRemaining = Math.max(0, Number(currentPurse) || 0)
-              const totalPurse = safeSpent + safeRemaining
-              const spentRatio =
-                totalPurse > 0 ? Math.min(1, Math.max(0, safeSpent / totalPurse)) : 0
+            ) : ownerPanelData && (() => {
+              const {
+                boughtPlayers,
+                purseSpent,
+                currentPurse,
+                rosterCount,
+                spentRatio,
+                yearCounts,
+                acquisitionLog,
+                roleCoverageCounts,
+                ownerSharePayload
+              } = ownerPanelData
               const updatedTimeLabel = overviewUpdatedAt
                 ? overviewUpdatedAt.toLocaleTimeString([], {
                     hour: 'numeric',
                     minute: '2-digit'
                   })
                 : null
-
-              // 1. Squad by academic year (counts only, from the loaded team roster)
-              const yearCounts = ACADEMIC_YEARS.map((y) => ({
-                value: y.value as string,
-                label: y.label,
-                count: teamPlayers.filter((tp) => tp.academic_year === y.value).length
-              }))
-
-              // 2. Acquisition log (newest first; rows without a time go last)
-              const acquisitionLog = boughtPlayers
-                .map((bp) => {
-                  const rawTime = ownerSoldAtByCode[bp.athlete_code]
-                  const parsedTime = rawTime ? new Date(rawTime) : bp.sold_at
-                  return {
-                    key: `${bp.athlete_code}-${bp.index}`,
-                    index: bp.index,
-                    athlete_code: bp.athlete_code,
-                    name: bp.name,
-                    price: bp.purchase_price,
-                    sold_at: parsedTime && !Number.isNaN(parsedTime.getTime()) ? parsedTime : null
-                  }
-                })
-                .sort((a, b) => {
-                  const at = a.sold_at ? a.sold_at.getTime() : null
-                  const bt = b.sold_at ? b.sold_at.getTime() : null
-                  if (at !== null && bt !== null && at !== bt) return bt - at
-                  if (at !== null && bt === null) return -1
-                  if (at === null && bt !== null) return 1
-                  return a.index - b.index
-                })
-
-              // 3. Role coverage in the sport's configured role order (count player under each of their roles)
-              const roleCoverageCounts = sportRoles.map((role) => {
-                const target = role.trim().toLowerCase()
-                const count = boughtPlayers.filter((bp) => {
-                  const r1 = bp.playing_role.trim().toLowerCase()
-                  const r2 = (bp.playing_role_2 || '').trim().toLowerCase()
-                  return r1 === target || (r2.length > 0 && r2 === target)
-                }).length
-                return { role, count }
-              })
-
-              const ownerSharePayload = {
-                spent: safeSpent,
-                remaining: safeRemaining
-              }
 
               return (
                 <div className={`${PUBLIC_CARD} relative overflow-hidden`}>
@@ -1578,85 +1617,57 @@ export const SeasonTeamDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="space-y-9">
-                  {(() => {
-                    const orderedRoleKeys = [
-                      ...sportRoles,
-                      ...Array.from(
-                        new Set(
-                          teamPlayers
-                            .map((p) => p.playing_role)
-                            .filter(
-                              (r) =>
-                                !sportRoles.some(
-                                  (sr) => sr.toLowerCase() === r.toLowerCase()
-                                )
-                            )
-                        )
-                      )
-                    ]
-
-                    // Group by primary playing_role only so multi-role players are not duplicated across sections
-                    const groups = orderedRoleKeys
-                      .map((role) => ({
-                        role,
-                        players: teamPlayers.filter(
-                          (p) => p.playing_role.toLowerCase() === role.toLowerCase()
-                        )
-                      }))
-                      .filter((g) => g.players.length > 0)
-
-                    return groups.map((group, groupIndex) => (
-                      <div key={group.role} className="space-y-4">
-                        <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-border">
-                          <div className="flex items-baseline gap-2.5">
-                            <span className={PUBLIC_FOLIO}>
-                              {String(groupIndex + 1).padStart(2, '0')}
-                            </span>
-                            <h3 className="font-syne font-bold text-base sm:text-lg text-text tracking-tight">
-                              {group.role}
-                            </h3>
-                          </div>
-                          <span className="font-mono text-xs tabular-nums text-muted">
-                            {group.players.length}{' '}
-                            {group.players.length === 1 ? 'player' : 'players'}
+                  {squadRoleGroups.map((group, groupIndex) => (
+                    <div key={group.role} className="space-y-4">
+                      <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-border">
+                        <div className="flex items-baseline gap-2.5">
+                          <span className={PUBLIC_FOLIO}>
+                            {String(groupIndex + 1).padStart(2, '0')}
                           </span>
+                          <h3 className="font-syne font-bold text-base sm:text-lg text-text tracking-tight">
+                            {group.role}
+                          </h3>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                          {group.players.map((p) => {
-                            const athleteSports = p.athlete_id
-                              ? sportsByAthleteId.get(p.athlete_id)
-                              : undefined
-                            const otherSports = athleteSports
-                              ? athleteSports.filter((sp) => sp !== p.sport)
-                              : []
-
-                            return (
-                              <RosterPlayerCard
-                                key={p.id}
-                                player={{
-                                  id: p.id,
-                                  player_code: p.player_code,
-                                  athlete_code: p.athlete_code,
-                                  name: p.name,
-                                  sport: p.sport,
-                                  playing_role: p.playing_role,
-                                  playing_role_2: p.playing_role_2,
-                                  academic_year: p.academic_year,
-                                  season_id: p.season_id,
-                                  photo_url: p.photo_url,
-                                  photo_thumb_url: p.photo_thumb_url,
-                                  purchase_price: p.purchase_price,
-                                  base_points: p.base_points
-                                }}
-                                team={team}
-                                otherSports={otherSports}
-                              />
-                            )
-                          })}
-                        </div>
+                        <span className="font-mono text-xs tabular-nums text-muted">
+                          {group.players.length}{' '}
+                          {group.players.length === 1 ? 'player' : 'players'}
+                        </span>
                       </div>
-                    ))
-                  })()}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {group.players.map((p) => {
+                          const athleteSports = p.athlete_id
+                            ? sportsByAthleteId.get(p.athlete_id)
+                            : undefined
+                          const otherSports = athleteSports
+                            ? athleteSports.filter((sp) => sp !== p.sport)
+                            : []
+
+                          return (
+                            <RosterPlayerCard
+                              key={p.id}
+                              player={{
+                                id: p.id,
+                                player_code: p.player_code,
+                                athlete_code: p.athlete_code,
+                                name: p.name,
+                                sport: p.sport,
+                                playing_role: p.playing_role,
+                                playing_role_2: p.playing_role_2,
+                                academic_year: p.academic_year,
+                                season_id: p.season_id,
+                                photo_url: p.photo_url,
+                                photo_thumb_url: p.photo_thumb_url,
+                                purchase_price: p.purchase_price,
+                                base_points: p.base_points
+                              }}
+                              team={team}
+                              otherSports={otherSports}
+                            />
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

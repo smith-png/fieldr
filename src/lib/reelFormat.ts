@@ -96,3 +96,13 @@ export function normaliseReelName(value: string): string {
   return collapsed
 }
 
+/** Normalises reel reference input on blur (R-0012, r12, 12 -> R-0012). */
+export function normaliseReelRefCode(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const match = /^(?:r[\s-]*)?0*(\d{1,6})$/i.exec(trimmed)
+  if (!match) return trimmed
+  const num = parseInt(match[1], 10)
+  if (!Number.isFinite(num) || num <= 0) return trimmed
+  return `R-${String(num).padStart(4, '0')}`
+}

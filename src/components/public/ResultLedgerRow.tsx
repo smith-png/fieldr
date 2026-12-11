@@ -1,5 +1,6 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useVisibleSecondTick } from '../../hooks/useVisibleSecondTick'
 import { formatAthleteCode } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
 import type { PublicResultRow } from '../../lib/resultsPoller'
@@ -21,51 +22,10 @@ function formatTimeAgo(iso: string | null, nowMs: number): string {
   return `${diffDays}d ago`
 }
 
-// One shared 1s clock for every "sold X ago" label instead of one timer per card.
-const soldTickListeners = new Set<() => void>()
-let soldTickTimer: ReturnType<typeof setInterval> | null = null
-
-function notifySoldTick(): void {
-  soldTickListeners.forEach((listener) => listener())
-}
-
-function handleSoldTickVisibility(): void {
-  if (document.visibilityState === 'hidden') {
-    if (soldTickTimer !== null) {
-      clearInterval(soldTickTimer)
-      soldTickTimer = null
-    }
-  } else if (soldTickTimer === null && soldTickListeners.size > 0) {
-    soldTickTimer = setInterval(notifySoldTick, 1000)
-    notifySoldTick()
-  }
-}
-
-function subscribeSoldTick(listener: () => void): () => void {
-  soldTickListeners.add(listener)
-  if (soldTickListeners.size === 1) {
-    document.addEventListener('visibilitychange', handleSoldTickVisibility)
-    if (document.visibilityState !== 'hidden') {
-      soldTickTimer = setInterval(notifySoldTick, 1000)
-    }
-  }
-  return () => {
-    soldTickListeners.delete(listener)
-    if (soldTickListeners.size === 0) {
-      document.removeEventListener('visibilitychange', handleSoldTickVisibility)
-      if (soldTickTimer !== null) {
-        clearInterval(soldTickTimer)
-        soldTickTimer = null
-      }
-    }
-  }
-}
-
 const SoldTimeAgo: React.FC<{ soldAt: string | null }> = ({ soldAt }) => {
-  const label = useSyncExternalStore(
-    subscribeSoldTick,
-    () => (soldAt ? formatTimeAgo(soldAt, Date.now()) : ''),
-    () => ''
+  const label = useVisibleSecondTick(
+    (nowMs) => (soldAt ? formatTimeAgo(soldAt, nowMs) : ''),
+    ''
   )
   if (!label) return null
   return (

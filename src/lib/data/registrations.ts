@@ -23,17 +23,6 @@ export function isValidRegistrationRollNo(value: string): boolean {
   return REGISTRATION_ROLL_NUMBER_REGEX.test(value)
 }
 
-/** Normalises reel reference input on blur (R-0005, r5, 5 -> R-0005). */
-export function normaliseReelRefCode(value: string): string {
-  const trimmed = value.trim()
-  if (!trimmed) return ''
-  const match = /^(?:r[\s-]*)?0*(\d{1,6})$/i.exec(trimmed)
-  if (!match) return trimmed
-  const num = parseInt(match[1], 10)
-  if (!Number.isFinite(num) || num <= 0) return trimmed
-  return `R-${String(num).padStart(4, '0')}`
-}
-
 /** Normalises P-prefixed player registration codes (p42 -> P-0042), preserving Player IDs (#0001, 1) as-is. */
 export function normalisePlayerLookupCode(value: string): string {
   const trimmed = value.trim()
@@ -235,7 +224,7 @@ export interface SubmitPublicRegistrationResult {
   receiptFailed: boolean
 }
 
-export async function setRegistrationReceipt(
+async function setRegistrationReceipt(
   registrationId: string
 ): Promise<{ reg_code: string }> {
   if (!supabase) {

@@ -69,6 +69,7 @@ const HoloScene = lazyWithRetry(() => import('../../features/holo'))
 
 const PRELOAD_BATCH_CONCURRENCY = 4
 const BROADCAST_IMAGE_REVOKE_DELAY_MS = 450
+const broadcastStripEase: [number, number, number, number] = [0.22, 1, 0.36, 1]
 
 async function decodeBroadcastImage(src: string): Promise<{ width: number; height: number }> {
   const img = new Image()
@@ -1904,8 +1905,6 @@ export const ProjectorPage: React.FC = () => {
       setBoardActive(true)
     }
   }, [showBoardBroadcast])
-
-  const broadcastStripEase: [number, number, number, number] = [0.22, 1, 0.36, 1]
 
   const broadcastStripVariants = useMemo(
     () =>

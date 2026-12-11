@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CaretRight, Shield, Users } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -27,6 +27,7 @@ import {
   setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
+import { SPORT_ORDER } from '../../lib/sports'
 import { getValidTeamColor } from '../../lib/utils'
 import type { PublicPlayer, PublicTeam, Season } from '../../types'
 
@@ -60,8 +61,6 @@ function getCachedTeamsPageState(): {
     players: cachedPlayers || []
   }
 }
-
-const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball']
 
 export const TeamsPage: React.FC = () => {
   const initial = getCachedTeamsPageState()
@@ -149,24 +148,37 @@ export const TeamsPage: React.FC = () => {
   }, [])
 
   // Fixed sports first, then any other sport names found in the data (new sports added in admin)
-  const extraSports: string[] = []
-  const knownSports = new Set(SPORT_ORDER.map((s) => s.toLowerCase()))
-  for (const t of teams) {
-    const name = t.sport.trim()
-    const key = name.toLowerCase()
-    if (name && !knownSports.has(key)) {
-      knownSports.add(key)
-      extraSports.push(name)
+  const groupedSports = useMemo(() => {
+    const extraSports: string[] = []
+    const knownSports = new Set(SPORT_ORDER.map((s) => s.toLowerCase()))
+    for (const t of teams) {
+      const name = t.sport.trim()
+      const key = name.toLowerCase()
+      if (name && !knownSports.has(key)) {
+        knownSports.add(key)
+        extraSports.push(name)
+      }
     }
-  }
-  extraSports.sort((a, b) => a.localeCompare(b))
+    extraSports.sort((a, b) => a.localeCompare(b))
 
-  const groupedSports = [...SPORT_ORDER, ...extraSports].map((sportName) => ({
-    sport: sportName,
-    teams: teams.filter(
-      (t) => t.sport.trim().toLowerCase() === sportName.toLowerCase()
-    )
-  })).filter((group) => group.teams.length > 0)
+    return [...SPORT_ORDER, ...extraSports]
+      .map((sportName) => ({
+        sport: sportName,
+        teams: teams.filter(
+          (t) => t.sport.trim().toLowerCase() === sportName.toLowerCase()
+        )
+      }))
+      .filter((group) => group.teams.length > 0)
+  }, [teams])
+
+  const playerCountByTeamId = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const p of players) {
+      if (!p.team_id) continue
+      counts.set(p.team_id, (counts.get(p.team_id) ?? 0) + 1)
+    }
+    return counts
+  }, [players])
 
   return (
     <div className={PUBLIC_PAGE_SHELL}>
@@ -287,7 +299,7 @@ export const TeamsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                   {group.teams.map((team) => {
-                    const assignedCount = players.filter((p) => p.team_id === team.id).length
+                    const assignedCount = playerCountByTeamId.get(team.id) ?? 0
                     const teamPath = `/season/${team.season_id}/teams/${team.id}`
                     const teamColor = getValidTeamColor(team.color)
                     return (

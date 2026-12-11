@@ -320,7 +320,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
 }) => {
   const { success, error } = useToast()
 
-  const safeTeams = Array.isArray(teams) ? teams : []
+  const safeTeams = useMemo(() => (Array.isArray(teams) ? teams : []), [teams])
 
   const availableSports = useMemo(
     () => (Array.isArray(sportsProp) && sportsProp.length > 0 ? sportsProp : DEFAULT_SPORTS),

@@ -8,10 +8,10 @@ export const SHARE_FONT_MONO =
 const IMAGE_TIMEOUT_MS = 8000
 const FONT_LOAD_SAMPLE_TEXT = 'Fieldr Credits 0123456789'
 
-export const EXPORT_SCALE_STEPS = [3, 2.5, 2, 1.5, 1] as const
-export const MIN_PREFERRED_EXPORT_SCALE = 2
-export const MAX_EXPORT_CANVAS_WIDTH = 4096
-export const MAX_EXPORT_CANVAS_PIXELS = 24_000_000
+const EXPORT_SCALE_STEPS = [3, 2.5, 2, 1.5, 1] as const
+const MIN_PREFERRED_EXPORT_SCALE = 2
+const MAX_EXPORT_CANVAS_WIDTH = 4096
+const MAX_EXPORT_CANVAS_PIXELS = 24_000_000
 
 export function resolveShareColor(
   color: string | null | undefined,
@@ -245,7 +245,7 @@ export function releaseCanvas(canvas: HTMLCanvasElement): void {
  * total pixels exceed 24,000,000. Never starts below 2; falls back to 1.5 then 1
  * only if exporting at higher scales fails.
  */
-export function getExportScaleCandidates(
+function getExportScaleCandidates(
   logicalWidth: number,
   logicalHeight: number,
   options?: {

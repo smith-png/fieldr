@@ -4,11 +4,11 @@ import { ArrowLeft, Check, CheckCircle, Copy, Lock, WarningCircle } from '@phosp
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { HumanCheck } from '../../components/public/HumanCheck'
+import { focusElementById } from '../../components/public/focusElement'
 import {
   REEL_CONCEPT_MAX,
   ReelRegistrationFields,
   digitsOnly,
-  focusElementById,
   isAcademicYear,
   validateReelRegistrationForm,
   type MemberDraft

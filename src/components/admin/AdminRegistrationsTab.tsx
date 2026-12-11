@@ -18,18 +18,18 @@ import type {
   RegistrationSportEntry,
   Sport
 } from '../../types'
+import { formatAthleteCode } from '../../lib/data/client'
 import {
   REGISTRATION_ROLL_NUMBER_ERROR,
   approveRegistration,
   clearRegistrationHistory,
   deleteReviewedRegistrationEntry,
-  formatAthleteCode,
   getPendingPhotoSignedUrls,
   isValidRegistrationRollNo,
   listAdminRegistrations,
   purgeRejectedAndIncompleteRegistrations,
   rejectRegistration
-} from '../../lib/data'
+} from '../../lib/data/registrations'
 import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import { useToast } from '../../lib/ToastContext'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'

@@ -22,18 +22,19 @@ import {
   type ResultsAuctionStats
 } from '../../components/public/results/StatsSection'
 import { EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { useVisibleSecondTick } from '../../hooks/useVisibleSecondTick'
 import {
   usePublicResults,
   type PublicResultRow,
   type PublicResultStatus
 } from '../../lib/resultsPoller'
+import { SPORT_ORDER } from '../../lib/sports'
 import { useToast } from '../../lib/ToastContext'
 
 const DotMatrixBoard = React.lazy(() => import('../../components/public/DotMatrixBoard'))
 
 const FEED_PAGE_SIZE = 20
 const DEFAULT_FEED_LIMIT = 5
-const SPORT_ORDER = ['Cricket', 'Futsal', 'Volleyball']
 
 type StatusFilter = ResultsStatusFilter
 
@@ -53,59 +54,14 @@ function formatElapsedClock(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
-function useVisibleNowMs(enabled: boolean): number {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now())
-
-  useEffect(() => {
-    if (!enabled) return
-    let intervalId: ReturnType<typeof setInterval> | null = null
-
-    const startTick = () => {
-      if (intervalId !== null) return
-      setNowMs(Date.now())
-      intervalId = setInterval(() => {
-        setNowMs(Date.now())
-      }, 1000)
-    }
-
-    const stopTick = () => {
-      if (intervalId !== null) {
-        clearInterval(intervalId)
-        intervalId = null
-      }
-    }
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        stopTick()
-      } else {
-        startTick()
-      }
-    }
-
-    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-      startTick()
-    }
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisibility)
-    }
-
-    return () => {
-      stopTick()
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibility)
-      }
-    }
-  }, [enabled])
-
-  return nowMs
-}
-
 const UpdatedAgoText: React.FC<{ lastCheckedAt: number }> = ({ lastCheckedAt }) => {
-  const nowMs = useVisibleNowMs(true)
+  const elapsed = useVisibleSecondTick(
+    (nowMs) => formatElapsedClock(nowMs - lastCheckedAt),
+    '0:00'
+  )
   return (
     <span className="font-mono text-xs tabular-nums text-muted">
-      Updated {formatElapsedClock(nowMs - lastCheckedAt)} ago
+      Updated {elapsed} ago
     </span>
   )
 }

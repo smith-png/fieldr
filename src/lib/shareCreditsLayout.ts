@@ -77,9 +77,9 @@ export const LAYOUT_METRICS = {
   footerBottomPad: 56
 } as const
 
-export type MeasureTextFn = (font: string, text: string) => number
+type MeasureTextFn = (font: string, text: string) => number
 
-export interface SectionTypography {
+interface SectionTypography {
   kind: CreditsGroupKey
   cols: number
   colGap: number
@@ -105,14 +105,14 @@ export interface SectionTypography {
   rolePill: boolean
 }
 
-export interface MeasuredPersonCell {
+interface MeasuredPersonCell {
   person: CreditPerson
   nameLines: string[]
   roleLines: string[]
   height: number
 }
 
-export interface MeasuredRow {
+interface MeasuredRow {
   cells: MeasuredPersonCell[]
   height: number
 }

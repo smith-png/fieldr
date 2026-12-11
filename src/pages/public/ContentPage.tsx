@@ -1,5 +1,5 @@
 import { logError } from '../../lib/logger'
-import React, { Suspense, lazy, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, TreeStructure } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
@@ -15,6 +15,7 @@ import {
 } from '../../components/public/publicStyles'
 import { SkeletonText } from '../../components/ui'
 import { clearFieldrDeviceData } from '../../lib/clearDeviceData'
+import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
 import { DEFAULT_PRIVACY_BODY } from '../../lib/privacyDefaults'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
@@ -27,7 +28,7 @@ import type { PageContentSetting } from '../../types'
 
 // The full markdown renderer is large, so it loads after the page has painted.
 // MarkdownLite shows the same text in the meantime.
-const MarkdownContent = lazy(() =>
+const MarkdownContent = lazyWithRetry(() =>
   import('../../components/common/MarkdownContent').then((m) => ({
     default: m.MarkdownContent
   }))

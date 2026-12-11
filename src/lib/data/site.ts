@@ -431,7 +431,7 @@ async function getPrimaryIconSetting(force = false): Promise<PrimaryIconVariant>
 
 const PUBLIC_HERO_SWEEP_CACHE_KEY = 'fieldr_public_hero_sweep_v1'
 
-export const DEFAULT_HERO_SWEEP = true
+const DEFAULT_HERO_SWEEP = true
 
 export function normalizeHeroSweep(raw: unknown): boolean {
   if (raw === false || raw === 'false' || raw === 0) return false

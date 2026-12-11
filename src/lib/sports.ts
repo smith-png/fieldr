@@ -22,5 +22,9 @@ export const SPORTS: readonly SportDefinition[] = [
   }
 ] as const
 
+export const SPORT_ORDER: readonly string[] = [...SPORTS]
+  .sort((a, b) => a.order - b.order)
+  .map((s) => s.label)
+
 export type SportSlug = 'cricket' | 'futsal' | 'volleyball'
 

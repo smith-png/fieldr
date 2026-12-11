@@ -11,10 +11,10 @@ import {
 } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
+import { focusElementById } from '../../components/public/focusElement'
 import {
   REEL_PHONE_REGEX,
   ReelRegistrationFields,
-  focusElementById,
   normaliseReelPhone,
   validateReelRegistrationForm,
   type MemberDraft
@@ -53,12 +53,15 @@ import {
   getCachedReelSettings,
   getReelRegistration,
   getReelSettings,
-  normaliseReelRefCode,
   updateReelRegistration
-} from '../../lib/data'
+} from '../../lib/data/reels'
 import { getErrorMessage } from '../../lib/errors'
 import { prefetchRoute } from '../../lib/queryCache'
-import { formatReelDateTime, normaliseReelName } from '../../lib/reelFormat'
+import {
+  formatReelDateTime,
+  normaliseReelName,
+  normaliseReelRefCode
+} from '../../lib/reelFormat'
 import type {
   AcademicYear,
   PublicReelRegistration,
@@ -231,7 +234,7 @@ export const ReelStatusPage: React.FC = () => {
     const cleanPhone = normaliseReelPhone(whatsappInput)
 
     if (!cleanRef) {
-      setLookupError('Enter your reference code (for example R-0005).')
+      setLookupError('Enter your reference code (for example R-0012).')
       focusElementById('status-ref')
       return
     }
@@ -596,12 +599,12 @@ export const ReelStatusPage: React.FC = () => {
                         setLookupError(null)
                       }}
                       onBlur={() => setRefInput((prev) => normaliseReelRefCode(prev))}
-                      placeholder="e.g. R-0005"
+                      placeholder="R-0012"
                       disabled={isLookingUp}
                       className={`${PUBLIC_INPUT} font-mono`}
                     />
                     <p className="mt-1.5 text-xs text-muted">
-                      Accepts R-0005, r5, or 5.
+                      Shown on your confirmation screen. R-0012, r12 and 12 all work.
                     </p>
                   </div>
 
@@ -621,12 +624,12 @@ export const ReelStatusPage: React.FC = () => {
                         setWhatsappInput(e.target.value.replace(/[^\d+\s]/g, ''))
                         setLookupError(null)
                       }}
-                      placeholder="10 digit number"
+                      placeholder="9876543210"
                       disabled={isLookingUp}
                       className={`${PUBLIC_INPUT} font-mono`}
                     />
                     <p className="mt-1.5 text-xs text-muted">
-                      10 digits (+91 is fine). Never stored in your browser.
+                      10 digit mobile number, without +91. Not saved on this device.
                     </p>
                   </div>
                 </div>
