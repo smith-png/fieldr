@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowClockwise,
   ArrowLeft,
+  CaretDown,
   CheckCircle,
   MinusCircle,
   Pulse,
@@ -24,6 +25,7 @@ import {
   PUBLIC_PILL_BAR_OUTER,
   PUBLIC_SECTION_TITLE
 } from '../../components/public/publicStyles'
+import { StadiumRing } from '../../components/public/StadiumRing'
 import { StatusChart } from '../../components/public/StatusChart'
 import { ErrorState, SkeletonBlock, SkeletonText } from '../../components/ui'
 import { getErrorMessage } from '../../lib/errors'
@@ -207,6 +209,12 @@ const MonitorCard: React.FC<{
   const { uptime, latency } = monitor.thresholds
   const formatTime = series.daily ? formatDay : formatClock
   const peak = Math.max(0, ...series.points.map((p) => p.latency ?? 0))
+  const [showGraphs, setShowGraphs] = useState(false)
+  const graphsId = useId()
+  const isDown = (value: number | null) =>
+    value !== null && value < 1 && value <= (uptime.error || 0.95)
+  const isSlow = (value: number | null) =>
+    latency.error > 0 && value !== null && value >= latency.error
 
   return (
     <article className="pub-enter bg-surface border border-border rounded-2xl p-5 sm:p-6 min-w-0">
@@ -220,6 +228,36 @@ const MonitorCard: React.FC<{
         <StateChip state={health.state} />
       </div>
 
+      <div className="mt-5">
+        <StadiumRing
+          key={range}
+          points={series.points}
+          uptime={summary.uptime}
+          latency={summary.latency}
+          max={niceMax(peak)}
+          isBad={(p) => isDown(p.uptime) || isSlow(p.latency)}
+          formatTime={formatTime}
+        />
+      </div>
+
+      <button
+        type="button"
+        aria-expanded={showGraphs}
+        aria-controls={graphsId}
+        onClick={() => setShowGraphs((open) => !open)}
+        className="mt-5 w-full min-h-[44px] flex items-center justify-between gap-3 rounded-full border border-border bg-surface-2 px-4 text-sm font-medium text-text cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+      >
+        Detailed graphs
+        <CaretDown
+          size={14}
+          weight="bold"
+          aria-hidden="true"
+          className={showGraphs ? 'rotate-180' : ''}
+        />
+      </button>
+
+      <div id={graphsId} hidden={!showGraphs}>
+        {showGraphs && (
       <div className="mt-6 space-y-6">
         <StatusChart
           key={`availability-${range}`}
@@ -228,7 +266,7 @@ const MonitorCard: React.FC<{
           data={series.points.map((p) => ({
             time: p.time,
             value: p.uptime,
-            bad: p.uptime !== null && p.uptime < 1 && p.uptime <= (uptime.error || 0.95)
+            bad: isDown(p.uptime)
           }))}
           start={series.start}
           end={series.end}
@@ -243,7 +281,7 @@ const MonitorCard: React.FC<{
           data={series.points.map((p) => ({
             time: p.time,
             value: p.latency,
-            bad: latency.error > 0 && p.latency !== null && p.latency >= latency.error
+            bad: isSlow(p.latency)
           }))}
           start={series.start}
           end={series.end}
@@ -251,6 +289,8 @@ const MonitorCard: React.FC<{
           formatValue={formatLatency}
           formatTime={formatTime}
         />
+      </div>
+        )}
       </div>
     </article>
   )
