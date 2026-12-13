@@ -89,6 +89,7 @@ export const StatusChart: React.FC<StatusChartProps> = ({
           onPointerDown={pick}
           onPointerMove={pick}
           onPointerLeave={(e) => e.pointerType === 'mouse' && setSelected(null)}
+          onMouseDown={(e) => e.preventDefault()}
           onKeyDown={onKeyDown}
           onBlur={() => setSelected(null)}
           className="relative flex-1 min-w-0 h-24 touch-pan-y cursor-crosshair rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"

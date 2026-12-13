@@ -71,3 +71,26 @@ export function summarizeSeries(series: ChartSeries, percentile: number) {
     latency: calculatePercentile(defined(series.points.map((p) => p.latency)), percentile)
   }
 }
+
+const RING_PERIODS: Record<StatusRange, number> = { '1d': 24, '1w': 7, '1m': 30, '6m': 26 }
+
+/** Groups a series into the stadium ring's periods: hours, days or weeks. */
+export function groupSeries(
+  series: ChartSeries,
+  range: StatusRange,
+  percentile: number
+): ChartPoint[] {
+  const count = RING_PERIODS[range]
+  // Hourly periods sit on the viewer's clock hours; the last one is the current hour.
+  const thisHour = new Date(series.end * 1000).setMinutes(0, 0, 0) / 1000
+  const start = series.daily ? series.start : thisHour - (count - 1) * 3600
+  const width = series.daily ? (series.end - series.start + DAY_SECONDS) / count : 3600
+  return Array.from({ length: count }, (_, i) => {
+    const time = start + i * width
+    const inside = series.points.filter(
+      (p) => Math.floor((p.time - start) / width) === i
+    )
+    const { uptime, latency } = summarizeSeries({ ...series, points: inside }, percentile)
+    return { time, uptime: uptime < 0 ? null : uptime, latency: latency < 0 ? null : latency }
+  })
+}

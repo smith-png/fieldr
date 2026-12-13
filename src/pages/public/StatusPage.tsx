@@ -37,7 +37,7 @@ import {
   formatUptime,
   summarizeOverall
 } from '../../lib/status/statusHealth'
-import { buildSeries, STATUS_RANGES, summarizeSeries } from '../../lib/status/statusSeries'
+import { buildSeries, groupSeries, STATUS_RANGES, summarizeSeries } from '../../lib/status/statusSeries'
 import type { StatusRange } from '../../lib/status/statusSeries'
 import type { OverallState } from '../../lib/status/statusHealth'
 import type {
@@ -56,6 +56,8 @@ interface Tone {
   tint: string
   border: string
 }
+
+const RING_TICKS: Record<StatusRange, number> = { '1d': 3, '1w': 1, '1m': 5, '6m': 4 }
 
 const TONES: Record<OverallState | MonitorState, Tone> = {
   operational: {
@@ -188,6 +190,10 @@ const StateChip: React.FC<{ state: MonitorState }> = ({ state }) => {
   )
 }
 
+function formatHour(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleTimeString(undefined, { hour: 'numeric' })
+}
+
 /** Rounds the latency axis up to a tidy number. */
 function niceMax(value: number): number {
   if (value <= 0) return 1000
@@ -231,12 +237,21 @@ const MonitorCard: React.FC<{
       <div className="mt-5">
         <StadiumRing
           key={range}
-          points={series.points}
+          periods={groupSeries(series, range, monitor.percentile)}
           uptime={summary.uptime}
           latency={summary.latency}
           max={niceMax(peak)}
-          isBad={(p) => isDown(p.uptime) || isSlow(p.latency)}
-          formatTime={formatTime}
+          stateOf={(p) => {
+            if (p.uptime === null) return 'nodata'
+            if (isDown(p.uptime)) return 'down'
+            return p.uptime < 1 && p.uptime <= (uptime.warning || 0.99) ? 'warn' : 'up'
+          }}
+          isSlow={(p) => isSlow(p.latency)}
+          formatPeriod={(time) =>
+            range === '6m' ? `Week of ${formatDay(time)}` : formatTime(time)
+          }
+          formatTick={series.daily ? formatDay : formatHour}
+          tickEvery={RING_TICKS[range]}
         />
       </div>
 
