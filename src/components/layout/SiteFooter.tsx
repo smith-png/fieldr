@@ -1,5 +1,6 @@
 import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { CaretRight, Pulse } from '@phosphor-icons/react'
 import { prefetchRoute } from '../../lib/queryCache'
 import FooterMark from './FooterMark'
 
@@ -24,7 +25,7 @@ export const SiteFooter: React.FC = () => {
   const isCreditsActive = normalizedPath === '/credits'
 
   return (
-    <footer className="home-loop-footer relative z-[1] mt-auto isolate pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 text-muted">
+    <footer className="home-loop-footer relative z-[1] mt-auto isolate pt-7 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] px-6 md:px-16 lg:px-24 text-muted">
       <div
         aria-hidden="true"
         className="home-loop-footer-seam pointer-events-none select-none absolute inset-x-0 bottom-[calc(100%-1px)] h-16 md:h-20 z-0"
@@ -33,7 +34,7 @@ export const SiteFooter: React.FC = () => {
         aria-hidden="true"
         className="home-loop-footer-glow pointer-events-none select-none absolute inset-0 z-0 overflow-hidden"
       />
-      <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-5">
+      <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center text-center gap-4">
         <div className="flex flex-col items-center gap-2">
           <div className="flex items-center justify-center gap-3">
             <FooterMark size={36} />
@@ -108,7 +109,9 @@ export const SiteFooter: React.FC = () => {
             </li>
           </ul>
         </nav>
+      </div>
 
+      <div className="relative z-10 mt-5 mx-auto w-full max-w-7xl flex items-center justify-between gap-3">
         <p className="font-dot text-[11px] uppercase tracking-[0.14em] text-[#1F5B3C] dark:text-[#4AD1A3]">
           <Link
             to="/privacy"
@@ -128,9 +131,11 @@ export const SiteFooter: React.FC = () => {
           onMouseEnter={() => prefetchRoute('/status')}
           onFocus={() => prefetchRoute('/status')}
           onTouchStart={() => prefetchRoute('/status')}
-          className="inline-block py-2 -my-1 text-xs text-muted hover:text-text underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation transition-colors"
+          className={`${FOOTER_PILL_CLASS} shrink-0 gap-1.5 !min-h-[44px]`}
         >
+          <Pulse size={16} weight="bold" aria-hidden="true" className="text-accent-bright" />
           System status
+          <CaretRight size={12} weight="bold" aria-hidden="true" />
         </Link>
       </div>
     </footer>
