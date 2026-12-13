@@ -101,7 +101,7 @@ All routes except `/` (`HomePage`) are code-split and lazy-loaded (`lazyWithRetr
 | `/about` | `ContentPage` (`about_page`) | Lazy | Public | Markdown about page edited in Admin Setup. |
 | `/credits` | `CreditsPage` | Lazy | Public | Public credits showcase for core organisers and contributors, with export-as-image (`shareCreditsImage.ts`). |
 | `/support` | `SupportPage` | Lazy | Public | Public directory of tournament support contacts (`support_contacts`). |
-| `/status` | `StatusPage` | Lazy | Public | Live system uptime, latency sparklines, 30-day history bars, and incident feed fetched from `/api/status`. |
+| `/status` | `StatusPage` | Lazy | Public | Live system status, availability and latency graphs (1 day to 6 months), and incident feed fetched from `/api/status`. |
 | `/system-map` | `SystemMapPage` | Lazy | Public (unlisted) | Hidden interactive architecture diagram showing pages, shared layers, admin workflows, Supabase services, and deployment workflows. |
 | `/privacy` | `ContentPage` (`privacy_page`) | Lazy | Public | Markdown privacy policy edited in Admin Setup (with built-in defaults and a button to clear local Fieldr browser data). |
 | `/login` | `LoginPage` | Lazy | Public | Staff sign-in page (email and password). Routes `admin` to `/admin`, `owner` to `/teams`, and other roles (such as `projector`) to `/projector`. |

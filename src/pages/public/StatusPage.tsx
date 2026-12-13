@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ArrowClockwise,
   ArrowLeft,
   CheckCircle,
   MinusCircle,
@@ -19,27 +20,25 @@ import {
   PUBLIC_PAGE_HEADER,
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE,
+  PUBLIC_PILL_BAR,
+  PUBLIC_PILL_BAR_OUTER,
   PUBLIC_SECTION_TITLE
 } from '../../components/public/publicStyles'
+import { StatusChart } from '../../components/public/StatusChart'
 import { ErrorState, SkeletonBlock, SkeletonText } from '../../components/ui'
 import { getErrorMessage } from '../../lib/errors'
 import { getCachedQuery, prefetchRoute, setCachedQuery } from '../../lib/queryCache'
 import { fetchStatus } from '../../lib/status/statusApi'
 import {
-  averageBarUptime,
-  buildDayBars,
-  buildSparklinePath,
   determineMonitorHealth,
   formatLatency,
   formatUptime,
-  latency24h,
-  latencySeries24h,
-  summarizeOverall,
-  uptime24h
+  summarizeOverall
 } from '../../lib/status/statusHealth'
+import { buildSeries, STATUS_RANGES, summarizeSeries } from '../../lib/status/statusSeries'
+import type { StatusRange } from '../../lib/status/statusSeries'
 import type { OverallState } from '../../lib/status/statusHealth'
 import type {
-  DayBarState,
   MonitorState,
   StatusIncident,
   StatusMonitor,
@@ -48,9 +47,6 @@ import type {
 
 const CACHE_KEY = 'status:page'
 const REFRESH_MS = 60_000
-const BAR_DAYS = 30
-const SPARK_W = 300
-const SPARK_H = 48
 
 interface Tone {
   icon: Icon
@@ -107,13 +103,6 @@ const MONITOR_LABEL: Record<MonitorState, string> = {
   nodata: 'No data'
 }
 
-const BAR_CLASS: Record<DayBarState, string> = {
-  up: 'bg-accent-bright',
-  warn: 'bg-points',
-  down: 'bg-error',
-  nodata: 'bg-border'
-}
-
 function useStatusData() {
   const cached = getCachedQuery<StatusPayload>(CACHE_KEY)
   const [data, setData] = useState<StatusPayload | null>(cached?.data ?? null)
@@ -168,6 +157,13 @@ function formatDay(unixSeconds: number): string {
   })
 }
 
+function formatClock(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+}
+
 function formatMoment(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleString(undefined, {
     day: 'numeric',
@@ -190,29 +186,27 @@ const StateChip: React.FC<{ state: MonitorState }> = ({ state }) => {
   )
 }
 
-const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="min-w-0">
-    <p className="text-[11px] uppercase tracking-[0.12em] text-muted">{label}</p>
-    <p className="mt-1 font-mono text-base sm:text-lg tabular-nums text-text">{value}</p>
-  </div>
-)
-
-function responseLabel(percentile: number): string {
-  if (Math.abs(percentile - 0.5) < 0.001) return 'Median response'
-  return `p${Math.round(percentile * 100)} response`
+/** Rounds the latency axis up to a tidy number. */
+function niceMax(value: number): number {
+  if (value <= 0) return 1000
+  const step = 10 ** Math.floor(Math.log10(value))
+  return Math.ceil((value / step) * 2) * (step / 2)
 }
 
-const MonitorCard: React.FC<{ monitor: StatusMonitor; nowSeconds: number }> = ({
-  monitor,
-  nowSeconds
-}) => {
+const MonitorCard: React.FC<{
+  monitor: StatusMonitor
+  range: StatusRange
+  nowSeconds: number
+}> = ({ monitor, range, nowSeconds }) => {
   const health = useMemo(() => determineMonitorHealth(monitor), [monitor])
-  const bars = useMemo(() => buildDayBars(monitor, BAR_DAYS, nowSeconds), [monitor, nowSeconds])
-  const monthUptime = averageBarUptime(bars)
-  const sparkPath = useMemo(
-    () => buildSparklinePath(latencySeries24h(monitor), SPARK_W, SPARK_H),
-    [monitor]
+  const series = useMemo(
+    () => buildSeries(monitor, range, nowSeconds),
+    [monitor, range, nowSeconds]
   )
+  const summary = summarizeSeries(series, monitor.percentile)
+  const { uptime, latency } = monitor.thresholds
+  const formatTime = series.daily ? formatDay : formatClock
+  const peak = Math.max(0, ...series.points.map((p) => p.latency ?? 0))
 
   return (
     <article className="pub-enter bg-surface border border-border rounded-2xl p-5 sm:p-6 min-w-0">
@@ -226,57 +220,38 @@ const MonitorCard: React.FC<{ monitor: StatusMonitor; nowSeconds: number }> = ({
         <StateChip state={health.state} />
       </div>
 
-      <div className="mt-5 grid grid-cols-3 gap-4">
-        <Stat label="24 hours" value={formatUptime(uptime24h(monitor))} />
-        <Stat label="30 days" value={formatUptime(monthUptime)} />
-        <Stat label={responseLabel(monitor.percentile)} value={formatLatency(latency24h(monitor))} />
+      <div className="mt-6 space-y-6">
+        <StatusChart
+          key={`availability-${range}`}
+          title="Availability"
+          headline={formatUptime(summary.uptime)}
+          data={series.points.map((p) => ({
+            time: p.time,
+            value: p.uptime,
+            bad: p.uptime !== null && p.uptime < 1 && p.uptime <= (uptime.error || 0.95)
+          }))}
+          start={series.start}
+          end={series.end}
+          max={1}
+          formatValue={formatUptime}
+          formatTime={formatTime}
+        />
+        <StatusChart
+          key={`latency-${range}`}
+          title="Latency"
+          headline={formatLatency(summary.latency)}
+          data={series.points.map((p) => ({
+            time: p.time,
+            value: p.latency,
+            bad: latency.error > 0 && p.latency !== null && p.latency >= latency.error
+          }))}
+          start={series.start}
+          end={series.end}
+          max={niceMax(peak)}
+          formatValue={formatLatency}
+          formatTime={formatTime}
+        />
       </div>
-
-      <div className="mt-6">
-        <div
-          role="img"
-          aria-label={`Uptime over the last ${BAR_DAYS} days, average ${formatUptime(monthUptime)}`}
-          className="flex items-stretch gap-[2px] h-9"
-        >
-          {bars.map((bar) => (
-            <span
-              key={bar.date}
-              aria-hidden="true"
-              title={`${formatDay(bar.date)}: ${bar.uptime === null ? 'No data' : formatUptime(bar.uptime)}`}
-              className={`flex-1 min-w-0 rounded-[3px] ${BAR_CLASS[bar.state]}`}
-            />
-          ))}
-        </div>
-        <div className="mt-1.5 flex justify-between text-[11px] text-muted">
-          <span>{BAR_DAYS} days ago</span>
-          <span>Today</span>
-        </div>
-      </div>
-
-      {sparkPath && (
-        <div className="mt-5">
-          <p className="text-[11px] uppercase tracking-[0.12em] text-muted mb-1.5">
-            Response time, last 24 hours
-          </p>
-          <svg
-            viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Response time trend for the last 24 hours"
-            className="w-full h-12 text-accent-bright"
-          >
-            <path
-              d={sparkPath}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.75}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-        </div>
-      )}
     </article>
   )
 }
@@ -318,12 +293,8 @@ const StatusSkeleton: React.FC = () => (
     {[0, 1].map((i) => (
       <div key={i} className="bg-surface border border-border rounded-2xl p-5 sm:p-6 space-y-5">
         <SkeletonText width="w-1/2" className="h-5" />
-        <div className="grid grid-cols-3 gap-4">
-          <SkeletonText width="w-full" className="h-8" />
-          <SkeletonText width="w-full" className="h-8" />
-          <SkeletonText width="w-full" className="h-8" />
-        </div>
-        <SkeletonBlock className="h-9 w-full rounded-md" />
+        <SkeletonBlock className="h-24 w-full rounded-md" />
+        <SkeletonBlock className="h-24 w-full rounded-md" />
       </div>
     ))}
   </div>
@@ -331,6 +302,7 @@ const StatusSkeleton: React.FC = () => (
 
 export const StatusPage: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [range, setRange] = useState<StatusRange>('1w')
   const { data, error, isLoading, reload } = useStatusData()
 
   const overall = data ? summarizeOverall(data.monitors) : 'nodata'
@@ -419,6 +391,36 @@ export const StatusPage: React.FC = () => {
               <h2 id="status-services" className={PUBLIC_SECTION_TITLE}>
                 Services
               </h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className={PUBLIC_PILL_BAR_OUTER}>
+                  <div role="group" aria-label="Graph range" className={PUBLIC_PILL_BAR}>
+                    {STATUS_RANGES.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={range === option.id}
+                        onClick={() => setRange(option.id)}
+                        className={`min-h-[40px] rounded-full px-3 sm:px-4 text-xs font-medium whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
+                          range === option.id
+                            ? 'bg-btn-bg text-btn-fg'
+                            : 'text-muted hover:text-text'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={reload}
+                  disabled={isLoading}
+                  aria-label="Refresh status"
+                  className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full border border-border bg-surface-2 text-text cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                >
+                  <ArrowClockwise size={16} aria-hidden="true" />
+                </button>
+              </div>
               {data.monitors.length === 0 ? (
                 <p className="text-sm text-muted">No services are being monitored yet.</p>
               ) : (
@@ -426,6 +428,7 @@ export const StatusPage: React.FC = () => {
                   <MonitorCard
                     key={`${monitor.title}-${index}`}
                     monitor={monitor}
+                    range={range}
                     nowSeconds={nowSeconds}
                   />
                 ))

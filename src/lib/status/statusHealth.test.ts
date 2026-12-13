@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  averageBarUptime,
-  buildDayBars,
-  buildSparklinePath,
   calculateAverage,
   calculatePercentile,
   determineMonitorHealth,
@@ -86,34 +83,6 @@ describe('summarizeOverall', () => {
   it('ignores disabled monitors and handles empty lists', () => {
     expect(summarizeOverall([healthy, monitor({ enabled: false })])).toBe('operational')
     expect(summarizeOverall([])).toBe('nodata')
-  })
-})
-
-describe('buildDayBars', () => {
-  it('returns one bar per day, oldest first, ending today', () => {
-    const today = NOW - (NOW % DAY)
-    const m = monitor({
-      last12Months: [sample(today - DAY, 300, 100, 100), sample(today - 2 * DAY, 300, 40, 100)]
-    })
-    const bars = buildDayBars(m, 4, NOW)
-    expect(bars).toHaveLength(4)
-    expect(bars[3].date).toBe(today)
-    expect(bars[3].state).toBe('nodata')
-    expect(bars[2].state).toBe('up')
-    expect(bars[1].state).toBe('down')
-    expect(bars[0].state).toBe('nodata')
-    expect(averageBarUptime(bars)).toBeCloseTo(0.7)
-  })
-})
-
-describe('buildSparklinePath', () => {
-  it('needs at least two values', () => {
-    expect(buildSparklinePath([null, 5], 100, 20)).toBe('')
-  })
-
-  it('breaks the line on gaps', () => {
-    const path = buildSparklinePath([1, 2, null, 3, 4], 100, 20)
-    expect(path.match(/M/g)).toHaveLength(2)
   })
 })
 

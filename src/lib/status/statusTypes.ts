@@ -44,12 +44,3 @@ export interface MonitorHealth {
   /** Latency (ms) at the monitor's percentile over the two newest samples, or -1 when unknown. */
   currentLatency: number
 }
-
-export type DayBarState = 'up' | 'warn' | 'down' | 'nodata'
-
-export interface DayBar {
-  /** Unix seconds at the start of the (UTC) day. */
-  date: number
-  uptime: number | null
-  state: DayBarState
-}
