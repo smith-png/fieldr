@@ -406,6 +406,17 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
               </div>
             )}
 
+            <Link
+              to="/status"
+              onClick={handleClose}
+              onMouseEnter={() => prefetchRoute('/status')}
+              onFocus={() => prefetchRoute('/status')}
+              onTouchStart={() => prefetchRoute('/status')}
+              className="mt-2 inline-flex items-center self-start min-h-[44px] font-sans text-[11px] font-medium uppercase tracking-[0.18em] text-muted hover:text-text transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:rounded-lg"
+            >
+              System status
+            </Link>
+
             {/* Appearance Selector */}
             <div className="pt-4 mt-3 lg:mt-auto border-t border-text/[0.09] flex items-center justify-between gap-3">
               <span

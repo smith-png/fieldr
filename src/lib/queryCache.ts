@@ -118,6 +118,10 @@ export function prefetchRoute(path: string): void {
     runOncePrefetch('route:/support', () => import('../pages/public/SupportPage'))
     return
   }
+  if (cleanPath === '/status') {
+    runOncePrefetch('route:/status', () => import('../pages/public/StatusPage'))
+    return
+  }
   if (cleanPath === '/system-map') {
     runOncePrefetch('route:/system-map', () => import('../pages/public/SystemMapPage'))
     return

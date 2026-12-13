@@ -110,6 +110,9 @@ const SupportPage = lazyWithRetry(() =>
 const SystemMapPage = lazyWithRetry(() =>
   import('./pages/public/SystemMapPage').then((m) => ({ default: m.SystemMapPage }))
 )
+const StatusPage = lazyWithRetry(() =>
+  import('./pages/public/StatusPage').then((m) => ({ default: m.StatusPage }))
+)
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -307,6 +310,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <OwnerLoginPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/status"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <StatusPage />
                     </Suspense>
                   }
                 />

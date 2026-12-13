@@ -122,6 +122,16 @@ export const SiteFooter: React.FC = () => {
             <span className="sr-only"> (Privacy policy)</span>
           </Link>
         </p>
+
+        <Link
+          to="/status"
+          onMouseEnter={() => prefetchRoute('/status')}
+          onFocus={() => prefetchRoute('/status')}
+          onTouchStart={() => prefetchRoute('/status')}
+          className="inline-block py-2 -my-1 text-xs text-muted hover:text-text underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none cursor-pointer touch-manipulation transition-colors"
+        >
+          System status
+        </Link>
       </div>
     </footer>
   )
