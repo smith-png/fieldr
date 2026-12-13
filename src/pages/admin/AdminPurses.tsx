@@ -12,6 +12,7 @@ import { executePurseTransaction, resetAllPurses } from '../../lib/data'
 import { CONFLICT_TOAST_MESSAGE, getErrorMessage, isStaleConflictError } from '../../lib/errors'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -214,13 +215,13 @@ export const AdminPurses: React.FC<AdminPursesProps> = ({
 
                     {/* Starting Purse */}
                     <td className="py-3.5 px-4 text-right font-mono text-xs sm:text-sm tabular-nums text-muted whitespace-nowrap">
-                      {Number(team?.starting_purse ?? 0).toLocaleString()} PTS
+                      <AnimatedNumber value={Number(team?.starting_purse ?? 0)} /> PTS
                     </td>
 
                     {/* Current Balance */}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <span className="font-mono font-bold text-sm text-points tabular-nums">
-                        {Number(team?.current_purse ?? 0).toLocaleString()} PTS
+                        <AnimatedNumber value={Number(team?.current_purse ?? 0)} /> PTS
                       </span>
                     </td>
 

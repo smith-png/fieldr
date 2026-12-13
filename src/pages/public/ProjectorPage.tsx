@@ -8,7 +8,7 @@ import {
   Sun,
   User
 } from '@phosphor-icons/react'
-import { AnimatedCounter } from '../../components/home/AnimatedCounter'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { BrandMark } from '../../components/layout/BrandMark'
 import { AuctionTicker } from '../../components/projector/AuctionTicker'
 import { BroadcastImageOverlay } from '../../components/projector/BroadcastImageOverlay'
@@ -822,7 +822,7 @@ const TeamsAndPursesSceneContent: React.FC<{
                 : 'text-3xl sm:text-4xl lg:text-5xl'
             }`}
           >
-            <AnimatedCounter value={team.current_purse} />
+            <AnimatedNumber value={team.current_purse} />
             <span className="text-sm sm:text-base font-mono font-semibold">PTS</span>
           </div>
         </div>
@@ -2564,7 +2564,7 @@ export const ProjectorPage: React.FC = () => {
                             className="font-mono font-bold text-4xl sm:text-5xl md:text-6xl tabular-nums mt-0.5 whitespace-nowrap"
                             style={{ color: soldTeam?.color || 'var(--points)' }}
                           >
-                            {soldPrice.toLocaleString()}{' '}
+                            <AnimatedNumber value={soldPrice} />{' '}
                             <span className="text-xl font-bold text-muted">PTS</span>
                           </div>
                         </div>

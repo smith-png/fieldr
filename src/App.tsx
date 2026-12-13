@@ -1,7 +1,7 @@
 import React, { Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { SpeedInsights } from '@vercel/speed-insights/react'
 import { Analytics } from '@vercel/analytics/react'
+import { LazyMotion, domAnimation } from 'motion/react'
 import { AuthProvider } from './lib/AuthContext'
 import { isSupabaseConfigured } from './lib/data/client'
 import { ToastProvider } from './lib/ToastContext'
@@ -139,7 +139,8 @@ export default function App() {
       fallback={(fallbackProps) => <ErrorFallbackCard {...fallbackProps} />}
     >
       <ThemeProvider>
-        <BrowserRouter>
+        <LazyMotion features={domAnimation}>
+          <BrowserRouter>
           <SiteAmbientBackground />
           <RouteTitle />
           <ScrollToTop />
@@ -390,10 +391,10 @@ export default function App() {
               <AppToaster />
             </ToastProvider>
           </AuthProvider>
-        </BrowserRouter>
+          </BrowserRouter>
+        </LazyMotion>
         <Analytics />
       </ThemeProvider>
-      <SpeedInsights />
     </ErrorBoundary>
   )
 }

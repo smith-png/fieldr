@@ -16,7 +16,8 @@ import {
   PUBLIC_SECTION_HEADER,
   PUBLIC_SECTION_TITLE
 } from '../../components/public/publicStyles'
-import { EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { EmptyState, SkeletonBlock, SkeletonReveal, SkeletonText } from '../../components/ui'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersBySeason } from '../../lib/data/players'
 import { getPublicTeams } from '../../lib/data/teams'
@@ -207,80 +208,84 @@ export const TeamsPage: React.FC = () => {
               </>
             )}
             <span>
-              {teams.length} {teams.length === 1 ? 'team' : 'teams'}
+              <AnimatedNumber value={teams.length} /> {teams.length === 1 ? 'team' : 'teams'}
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {players.length} {players.length === 1 ? 'player' : 'players'}
+              <AnimatedNumber value={players.length} /> {players.length === 1 ? 'player' : 'players'}
             </span>
           </div>
         </header>
 
-        {isLoading ? (
-          <div aria-hidden="true" className="space-y-12">
-            <section className="space-y-5">
-              <div className={PUBLIC_SECTION_HEADER}>
-                <div className="flex items-baseline gap-3">
-                  <SkeletonBlock className="h-4 w-5 rounded" />
-                  <SkeletonBlock className="h-7 w-28 rounded-lg" />
-                </div>
-                <SkeletonBlock className="h-4 w-16 rounded" />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="rounded-2xl border border-border bg-surface p-6 flex flex-col justify-between min-w-0"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-3 mb-5">
-                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                          <SkeletonBlock className="w-13 h-13 rounded-2xl shrink-0" />
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <SkeletonBlock className="h-5 sm:h-6 w-3/4 rounded-md" />
-                            <SkeletonText width="w-16" className="h-3.5" />
-                          </div>
-                        </div>
-                        <SkeletonBlock className="h-4 w-9 rounded shrink-0 mt-0.5" />
-                      </div>
-
-                      <div className="py-3 border-y border-border flex items-center justify-between gap-2">
-                        <SkeletonBlock className="h-3.5 w-12 rounded" />
-                        <SkeletonText width="w-24" className="h-3.5" />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-4 mt-1">
-                      <SkeletonText width="w-20" className="h-4" />
-                      <SkeletonText width="w-20" className="h-4" />
-                    </div>
+        <SkeletonReveal
+          isLoading={isLoading}
+          skeleton={
+            <div aria-hidden="true" className="space-y-12">
+              <section className="space-y-5">
+                <div className={PUBLIC_SECTION_HEADER}>
+                  <div className="flex items-baseline gap-3">
+                    <SkeletonBlock className="h-4 w-5 rounded" />
+                    <SkeletonBlock className="h-7 w-28 rounded-lg" />
                   </div>
-                ))}
-              </div>
-            </section>
-          </div>
-        ) : !activeSeason || teams.length === 0 ? (
-          <EmptyState
-            icon={Shield}
-            statusLabel="AWAITING LOT"
-            title="No Active Teams"
-            description="No teams have been registered for the current season yet."
-            action={
-              <Link
-                to="/rosters"
-                onMouseEnter={() => prefetchRoute('/rosters')}
-                onFocus={() => prefetchRoute('/rosters')}
-                onTouchStart={() => prefetchRoute('/rosters')}
-                className={`${PUBLIC_BTN_PRIMARY} px-5 py-2.5 text-xs`}
-              >
-                Browse Player Rosters
-              </Link>
-            }
-            className="max-w-lg mx-auto"
-          />
-        ) : (
-          <div className="space-y-12">
+                  <SkeletonBlock className="h-4 w-16 rounded" />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="rounded-2xl border border-border bg-surface p-6 flex flex-col justify-between min-w-0"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-3 mb-5">
+                          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                            <SkeletonBlock className="w-13 h-13 rounded-2xl shrink-0" />
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <SkeletonBlock className="h-5 sm:h-6 w-3/4 rounded-md" />
+                              <SkeletonText width="w-16" className="h-3.5" />
+                            </div>
+                          </div>
+                          <SkeletonBlock className="h-4 w-9 rounded shrink-0 mt-0.5" />
+                        </div>
+
+                        <div className="py-3 border-y border-border flex items-center justify-between gap-2">
+                          <SkeletonBlock className="h-3.5 w-12 rounded" />
+                          <SkeletonText width="w-24" className="h-3.5" />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-4 mt-1">
+                        <SkeletonText width="w-20" className="h-4" />
+                        <SkeletonText width="w-20" className="h-4" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          }
+        >
+          {!activeSeason || teams.length === 0 ? (
+            <EmptyState
+              icon={Shield}
+              statusLabel="AWAITING LOT"
+              title="No Active Teams"
+              description="No teams have been registered for the current season yet."
+              action={
+                <Link
+                  to="/rosters"
+                  onMouseEnter={() => prefetchRoute('/rosters')}
+                  onFocus={() => prefetchRoute('/rosters')}
+                  onTouchStart={() => prefetchRoute('/rosters')}
+                  className={`${PUBLIC_BTN_PRIMARY} px-5 py-2.5 text-xs`}
+                >
+                  Browse Player Rosters
+                </Link>
+              }
+              className="max-w-lg mx-auto"
+            />
+          ) : (
+            <div className="space-y-12">
             {groupedSports.map((group, groupIndex) => (
               <section key={group.sport} className="space-y-5">
                 <div className={PUBLIC_SECTION_HEADER}>
@@ -374,7 +379,8 @@ export const TeamsPage: React.FC = () => {
                           <div className="flex items-center gap-2 text-xs text-muted">
                             <Users size={15} weight="regular" className="text-accent-bright shrink-0" />
                             <span className="font-mono font-semibold text-text tabular-nums">
-                              {assignedCount} {assignedCount === 1 ? 'player' : 'players'}
+                              <AnimatedNumber value={assignedCount} />{' '}
+                              {assignedCount === 1 ? 'player' : 'players'}
                             </span>
                           </div>
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-bright shrink-0">
@@ -389,7 +395,8 @@ export const TeamsPage: React.FC = () => {
               </section>
             ))}
           </div>
-        )}
+          )}
+        </SkeletonReveal>
       </main>
     </div>
   )

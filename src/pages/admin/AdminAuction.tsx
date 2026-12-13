@@ -53,6 +53,8 @@ import { formatPlayingRoles, getValidTeamColor } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
 import { FitText } from '../../components/ui/FitText'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
+import { SwapText } from '../../components/SwapText'
 import {
   ADMIN_CARD,
   ADMIN_INPUT,
@@ -1014,7 +1016,6 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
 
   const priceDisplayValue =
     displayedPrice !== null ? displayedPrice : stagePlayer ? stagePlayer.base_points : 0
-  const priceAnimKey = `${stagePlayer?.id || 'idle'}-${effectiveMode}-${displayedPrice ?? 'base'}`
 
   return (
     <div className="font-sans min-w-0">
@@ -1239,7 +1240,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       })()}
                       <span aria-hidden="true">·</span>
                       <span className="font-mono font-semibold text-points tabular-nums">
-                        Base {stagePlayer.base_points.toLocaleString()} PTS
+                        Base <AnimatedNumber value={stagePlayer.base_points} /> PTS
                       </span>
                     </div>
                   </div>
@@ -1256,12 +1257,11 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                   </span>
 
                   <div
-                    key={priceAnimKey}
-                    className={`auction-price-pop font-mono font-extrabold text-3xl sm:text-4xl leading-none tabular-nums mt-1.5 ${
+                    className={`font-mono font-extrabold text-3xl sm:text-4xl leading-none tabular-nums mt-1.5 ${
                       displayedPrice !== null ? 'text-points' : 'text-text'
                     }`}
                   >
-                    {priceDisplayValue.toLocaleString()}
+                    <AnimatedNumber value={priceDisplayValue} />
                     <span className="text-sm font-normal text-muted ml-1.5">PTS</span>
                   </div>
 
@@ -1447,10 +1447,10 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                             <div className="flex items-end justify-between gap-2 pt-2 border-t border-border/70">
                               <div>
                                 <div className="font-mono text-sm font-bold text-points tabular-nums">
-                                  {team.current_purse.toLocaleString()} PTS
+                                  <AnimatedNumber value={team.current_purse} /> PTS
                                 </div>
                                 <div className="font-mono text-[11px] text-muted tabular-nums">
-                                  Squad {squadCount}
+                                  Squad <AnimatedNumber value={squadCount} />
                                   {maxSquad ? `/${maxSquad}` : ''}
                                 </div>
                               </div>
@@ -1513,7 +1513,10 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
                       isConfirmingUndoBid ? 'border-accent-bright text-text' : ''
                     }`}
                   >
-                    {isConfirmingUndoBid ? 'Confirm undo' : 'Undo last bid'}
+                    <SwapText
+                      text={isConfirmingUndoBid ? 'Confirm undo' : 'Undo last bid'}
+                      labels={['Undo last bid', 'Confirm undo']}
+                    />
                   </Button>
 
                   <Button

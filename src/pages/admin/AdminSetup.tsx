@@ -59,6 +59,7 @@ import {
   ErrorState,
   SkeletonBlock
 } from '../../components/ui'
+import { SwapText } from '../../components/SwapText'
 import { normalizeConfettiFallSpeed } from '../../components/projector/ProjectorConfetti'
 import { TickerItemDialog } from '../../components/admin/TickerItemDialog'
 
@@ -2050,7 +2051,16 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   onClick={() => void handleSaveHomeLayout()}
                   className="rounded-full px-5 self-end sm:self-auto"
                 >
-                  Save
+                  <SwapText
+                    text={
+                      isSavingHomeLayout
+                        ? 'Saving...'
+                        : homeLayoutSaved && !isHomeLayoutDirty
+                        ? 'Saved'
+                        : 'Save'
+                    }
+                    labels={['Save', 'Saving...', 'Saved']}
+                  />
                 </Button>
               </div>
             </section>
@@ -2546,7 +2556,10 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                         isLoading={isSavingAuctionSettings}
                         className="rounded-full px-5"
                       >
-                        Save settings
+                        <SwapText
+                          text={isSavingAuctionSettings ? 'Saving...' : 'Save settings'}
+                          labels={['Save settings', 'Saving...']}
+                        />
                       </Button>
                     </div>
                   </div>
@@ -2684,7 +2697,16 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   onClick={() => void handleSaveConfettiSpeed()}
                   className="rounded-full px-5 self-end sm:self-auto"
                 >
-                  Save
+                  <SwapText
+                    text={
+                      isSavingConfettiSpeed
+                        ? 'Saving...'
+                        : confettiSpeedSaved && !isConfettiSpeedDirty
+                        ? 'Saved'
+                        : 'Save'
+                    }
+                    labels={['Save', 'Saving...', 'Saved']}
+                  />
                 </Button>
               </div>
             </section>
@@ -2848,7 +2870,10 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   isLoading={isSavingPage}
                   className="rounded-full px-5"
                 >
-                  Save page
+                  <SwapText
+                    text={isSavingPage ? 'Saving...' : 'Save page'}
+                    labels={['Save page', 'Saving...']}
+                  />
                 </Button>
               </div>
             </form>

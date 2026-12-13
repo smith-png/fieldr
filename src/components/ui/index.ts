@@ -1,4 +1,6 @@
 export * from './Button'
+export * from './Checkbox'
+export * from './ActionMenu'
 export * from './Dialog'
 export * from './Toast'
 export * from './EmptyState'

@@ -5,6 +5,7 @@ import { hasDataChanged, publicCache } from '../../lib/publicCache'
 import type { CreditPerson } from '../../types'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
 import { groupCredits } from '../../lib/creditsGroups'
+import { SkeletonReveal } from '../ui'
 
 function getPersonInitials(name: string): string {
   const parts = (name || '')
@@ -252,9 +253,8 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   const organizers = groups.organizers
   const contributors = groups.contributors
 
-  if (!loaded) return <>{loadingFallback}</>
-  if (corePeople.length === 0 && organizers.length === 0 && contributors.length === 0) return <>{emptyFallback}</>
-
+  const hasCredits =
+    corePeople.length > 0 || organizers.length > 0 || contributors.length > 0
   const visiblePeople = [...corePeople, ...organizers, ...contributors]
   const action = renderAction ? renderAction(visiblePeople) : null
 
@@ -285,37 +285,43 @@ export const CreditsSection: React.FC<CreditsSectionProps> = ({
   }
 
   return (
-    <section
-      aria-labelledby={showHeading ? 'credits-section-heading' : undefined}
-      aria-label={showHeading ? undefined : 'Credits'}
-      className={`${className} space-y-14 min-w-0`}
-    >
-      {(showHeading || action) && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {showHeading ? (
-            <h2
-              id="credits-section-heading"
-              className="font-syne font-semibold text-xl text-text tracking-tight"
-            >
-              Credits
-            </h2>
-          ) : (
-            <span />
+    <SkeletonReveal isLoading={!loaded} skeleton={loadingFallback}>
+      {!hasCredits ? (
+        <>{emptyFallback}</>
+      ) : (
+        <section
+          aria-labelledby={showHeading ? 'credits-section-heading' : undefined}
+          aria-label={showHeading ? undefined : 'Credits'}
+          className={`${className} space-y-14 min-w-0`}
+        >
+          {(showHeading || action) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {showHeading ? (
+                <h2
+                  id="credits-section-heading"
+                  className="font-syne font-semibold text-xl text-text tracking-tight"
+                >
+                  Credits
+                </h2>
+              ) : (
+                <span />
+              )}
+              {action}
+            </div>
           )}
-          {action}
-        </div>
-      )}
 
-      {blocks.map((block, index) => (
-        <div key={block.key} className="space-y-5">
-          <SectionHeading
-            number={String(index + 1).padStart(2, '0')}
-            title={block.title}
-            action={renderSectionAction?.(block.key, visiblePeople)}
-          />
-          {block.body}
-        </div>
-      ))}
-    </section>
+          {blocks.map((block, index) => (
+            <div key={block.key} className="space-y-5">
+              <SectionHeading
+                number={String(index + 1).padStart(2, '0')}
+                title={block.title}
+                action={renderSectionAction?.(block.key, visiblePeople)}
+              />
+              {block.body}
+            </div>
+          ))}
+        </section>
+      )}
+    </SkeletonReveal>
   )
 }

@@ -14,6 +14,7 @@ import {
 } from '../../components/public/publicStyles'
 import { useAuth } from '../../lib/AuthContext'
 import { supabase } from '../../lib/data/client'
+import { useShake } from '../../hooks/useShake'
 
 export const OwnerLoginPage: React.FC = () => {
   const { user, isLoading, refreshUser } = useAuth()
@@ -24,6 +25,7 @@ export const OwnerLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const { ref: formRef, flashClass, triggerShake } = useShake<HTMLFormElement>()
 
   // If already authenticated as owner, go straight to teams
   if (!isLoading && user?.role === 'owner') {
@@ -35,6 +37,7 @@ export const OwnerLoginPage: React.FC = () => {
     const cleanId = loginId.trim().toLowerCase()
     if (!cleanId || !password) {
       setErrorMsg('Please enter both Login ID and Password')
+      triggerShake()
       return
     }
 
@@ -44,6 +47,7 @@ export const OwnerLoginPage: React.FC = () => {
 
       if (!supabase) {
         setErrorMsg('Authentication service is currently unavailable.')
+        triggerShake()
         return
       }
 
@@ -55,6 +59,7 @@ export const OwnerLoginPage: React.FC = () => {
 
       if (error || !data?.user) {
         setErrorMsg(error?.message || 'Invalid Login ID or password')
+        triggerShake()
         return
       }
 
@@ -68,6 +73,7 @@ export const OwnerLoginPage: React.FC = () => {
       if (profileErr || profile?.role !== 'owner') {
         await supabase.auth.signOut()
         setErrorMsg('This login is not an owner account.')
+        triggerShake()
         return
       }
 
@@ -76,6 +82,7 @@ export const OwnerLoginPage: React.FC = () => {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sign in failed'
       setErrorMsg(msg)
+      triggerShake()
     } finally {
       setIsSubmitting(false)
     }
@@ -109,7 +116,7 @@ export const OwnerLoginPage: React.FC = () => {
           )}
 
           {/* Login ID / Password Form */}
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div>
               <label htmlFor="owner-login-id" className={PUBLIC_LABEL}>
                 Login ID
@@ -125,7 +132,7 @@ export const OwnerLoginPage: React.FC = () => {
                   autoCorrect="off"
                   spellCheck="false"
                   required
-                  className={`${PUBLIC_INPUT} font-mono pr-11`}
+                  className={`${PUBLIC_INPUT} font-mono pr-11 ${flashClass}`}
                 />
                 <Key
                   size={18}
@@ -147,7 +154,7 @@ export const OwnerLoginPage: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
                   required
-                  className={`${PUBLIC_INPUT} pr-11`}
+                  className={`${PUBLIC_INPUT} pr-11 ${flashClass}`}
                 />
                 <button
                   type="button"

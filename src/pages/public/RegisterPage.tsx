@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle,
   Image as ImageIcon,
   Info,
   Lock,
@@ -39,7 +38,8 @@ import {
   PUBLIC_SECTION_TITLE,
   PUBLIC_WELL
 } from '../../components/public/publicStyles'
-import { SkeletonBlock, SkeletonText } from '../../components/ui'
+import { Checkbox, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { SuccessCheck } from '../../components/SuccessCheck'
 import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import {
   DEFAULT_CONFIRMATION_MESSAGE,
@@ -501,7 +501,7 @@ export const RegisterPage: React.FC = () => {
           <section className={`${PUBLIC_CARD} space-y-6`}>
             <div className="flex items-start gap-4">
               <div className="w-11 h-11 rounded-2xl bg-surface-2 border border-accent-bright/40 flex items-center justify-center text-accent-bright shrink-0">
-                <CheckCircle size={24} weight="regular" />
+                <SuccessCheck size={24} />
               </div>
               <div className="space-y-2 min-w-0">
                 <h2 className={PUBLIC_SECTION_TITLE}>Registration Received</h2>
@@ -1037,14 +1037,13 @@ export const RegisterPage: React.FC = () => {
                   />
                 </div>
 
-                <label className="flex items-start gap-3 cursor-pointer select-none pt-1">
-                  <input
-                    type="checkbox"
-                    checked={consent}
-                    onChange={(e) => setConsent(e.target.checked)}
-                    disabled={isBusy}
-                    className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
-                  />
+                <Checkbox
+                  alignTop
+                  checked={consent}
+                  onChange={setConsent}
+                  disabled={isBusy}
+                  className="pt-1"
+                >
                   <span className="text-sm text-text leading-relaxed">
                     My name, year, sport and photo will be shown on the public site. See the{' '}
                     <Link
@@ -1057,7 +1056,7 @@ export const RegisterPage: React.FC = () => {
                     </Link>
                     .
                   </span>
-                </label>
+                </Checkbox>
               </div>
 
               <HumanCheck onVerified={() => setHumanVerified(true)} disabled={isBusy} />

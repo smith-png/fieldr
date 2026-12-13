@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Check, CheckCircle, Copy, Lock, WarningCircle } from '@phosphor-icons/react'
+import { ArrowLeft, Check, Copy, Lock, WarningCircle } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import { HumanCheck } from '../../components/public/HumanCheck'
@@ -32,7 +32,8 @@ import {
   PUBLIC_SECTION_TITLE,
   PUBLIC_WELL
 } from '../../components/public/publicStyles'
-import { SkeletonBlock, SkeletonText } from '../../components/ui'
+import { Checkbox, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { SuccessCheck } from '../../components/SuccessCheck'
 import {
   DEFAULT_REEL_CLOSED_MESSAGE,
   DEFAULT_REEL_CONFIRMATION,
@@ -443,7 +444,7 @@ export const ReelRegisterPage: React.FC = () => {
           <section className={`${PUBLIC_CARD} space-y-6`}>
             <div className="flex items-start gap-4">
               <div className="w-11 h-11 rounded-2xl bg-surface-2 border border-accent-bright/40 flex items-center justify-center text-accent-bright shrink-0">
-                <CheckCircle size={24} weight="regular" />
+                <SuccessCheck size={24} />
               </div>
               <div className="space-y-2 min-w-0 flex-1">
                 <h2 className={PUBLIC_SECTION_TITLE}>Registration received</h2>
@@ -634,33 +635,29 @@ export const ReelRegisterPage: React.FC = () => {
               <div className="pt-5 border-t border-border space-y-3">
                 <h2 className={PUBLIC_SECTION_TITLE}>Confirmations</h2>
 
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input
-                    id="reel-consent-original"
-                    type="checkbox"
-                    checked={consentOriginal}
-                    aria-describedby={fieldErrors.consents ? 'reel-consents-err' : undefined}
-                    onChange={(e) => {
-                      setConsentOriginal(e.target.checked)
-                      clearFieldError('consents')
-                    }}
-                    disabled={isSubmitting}
-                    className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
-                  />
+                <Checkbox
+                  id="reel-consent-original"
+                  alignTop
+                  checked={consentOriginal}
+                  ariaDescribedBy={fieldErrors.consents ? 'reel-consents-err' : undefined}
+                  onChange={(checked) => {
+                    setConsentOriginal(checked)
+                    clearFieldError('consents')
+                  }}
+                  disabled={isSubmitting}
+                >
                   <span className="text-sm text-text leading-relaxed">{settings.consent_text}</span>
-                </label>
+                </Checkbox>
 
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={consentRules}
-                    onChange={(e) => {
-                      setConsentRules(e.target.checked)
-                      clearFieldError('consents')
-                    }}
-                    disabled={isSubmitting}
-                    className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
-                  />
+                <Checkbox
+                  alignTop
+                  checked={consentRules}
+                  onChange={(checked) => {
+                    setConsentRules(checked)
+                    clearFieldError('consents')
+                  }}
+                  disabled={isSubmitting}
+                >
                   <span className="text-sm text-text leading-relaxed">
                     I have read and accept the{' '}
                     <Link
@@ -673,19 +670,17 @@ export const ReelRegisterPage: React.FC = () => {
                     </Link>
                     .
                   </span>
-                </label>
+                </Checkbox>
 
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={consentShare}
-                    onChange={(e) => {
-                      setConsentShare(e.target.checked)
-                      clearFieldError('consents')
-                    }}
-                    disabled={isSubmitting}
-                    className="mt-1 h-4 w-4 rounded border-border bg-bg accent-accent-bright shrink-0 cursor-pointer"
-                  />
+                <Checkbox
+                  alignTop
+                  checked={consentShare}
+                  onChange={(checked) => {
+                    setConsentShare(checked)
+                    clearFieldError('consents')
+                  }}
+                  disabled={isSubmitting}
+                >
                   <span className="text-sm text-text leading-relaxed">
                     The organizers may share my reel and name (or team name) on the Fieldr site
                     and college channels. See the{' '}
@@ -699,7 +694,7 @@ export const ReelRegisterPage: React.FC = () => {
                     </Link>
                     .
                   </span>
-                </label>
+                </Checkbox>
 
                 {fieldErrors.consents && (
                   <p id="reel-consents-err" role="alert" className="text-xs text-error">

@@ -9,6 +9,7 @@ import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
 import { Button } from '../ui'
+import { SwapText } from '../SwapText'
 import { ADMIN_CARD, ADMIN_CARD_HEADER, ADMIN_CARD_TITLE } from './adminStyles'
 import {
   DEFAULT_HOLO_GLITTER,
@@ -425,17 +426,28 @@ export const AdminHoloGlitterCard: React.FC = () => {
         </div>
 
         <div className="shrink-0 self-start sm:self-center min-h-[20px] flex items-center">
-          {saveStatus === 'saving' && <span className="text-xs text-muted">Saving...</span>}
-          {saveStatus === 'saved' && (
-            <span className="text-xs text-accent-bright inline-flex items-center gap-1">
-              <Check size={14} weight="regular" />
-              <span>Saved</span>
-            </span>
-          )}
-          {saveStatus === 'error' && (
-            <span className="text-xs text-error inline-flex items-center gap-1">
-              <WarningCircle size={14} weight="regular" />
-              <span>Couldn&apos;t save</span>
+          {saveStatus !== 'idle' && (
+            <span
+              className={`text-xs inline-flex items-center gap-1 ${
+                saveStatus === 'saved'
+                  ? 'text-accent-bright'
+                  : saveStatus === 'error'
+                  ? 'text-error'
+                  : 'text-muted'
+              }`}
+            >
+              {saveStatus === 'saved' && <Check size={14} weight="regular" />}
+              {saveStatus === 'error' && <WarningCircle size={14} weight="regular" />}
+              <SwapText
+                text={
+                  saveStatus === 'saving'
+                    ? 'Saving...'
+                    : saveStatus === 'saved'
+                    ? 'Saved'
+                    : "Couldn't save"
+                }
+                labels={['Saving...', 'Saved', "Couldn't save"]}
+              />
             </span>
           )}
         </div>

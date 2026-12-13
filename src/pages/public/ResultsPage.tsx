@@ -21,7 +21,7 @@ import {
   StatsSection,
   type ResultsAuctionStats
 } from '../../components/public/results/StatsSection'
-import { EmptyState, SkeletonBlock, SkeletonText } from '../../components/ui'
+import { EmptyState, SkeletonBlock, SkeletonReveal, SkeletonText } from '../../components/ui'
 import { useVisibleSecondTick } from '../../hooks/useVisibleSecondTick'
 import {
   usePublicResults,
@@ -679,69 +679,72 @@ export const ResultsPage: React.FC = () => {
           </div>
         )}
 
-        {results.isLoading ? (
-          <ResultsLoadingSkeleton />
-        ) : auctionHasNotBegun && !hasActiveFilters ? (
-          <div className="space-y-14 sm:space-y-16">
-            {summary.total > 0 && (
+        <SkeletonReveal
+          isLoading={results.isLoading}
+          skeleton={<ResultsLoadingSkeleton />}
+        >
+          {auctionHasNotBegun && !hasActiveFilters ? (
+            <div className="space-y-14 sm:space-y-16">
+              {summary.total > 0 && (
+                <section aria-label="Auction overview" className="space-y-5">
+                  <div className={PUBLIC_SECTION_HEADER}>
+                    <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
+                  </div>
+                  <ResultsOverviewCard summary={summary} />
+                </section>
+              )}
+
+              <EmptyState
+                icon={Gavel}
+                statusLabel="AWAITING LOT"
+                title="Auction Has Not Begun"
+                description="Live lot results will appear here once the first bid closes."
+              />
+            </div>
+          ) : (
+            <div className="space-y-16 sm:space-y-24">
+              {/* 3. Unified Overview Section */}
               <section aria-label="Auction overview" className="space-y-5">
                 <div className={PUBLIC_SECTION_HEADER}>
                   <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
                 </div>
                 <ResultsOverviewCard summary={summary} />
               </section>
-            )}
 
-            <EmptyState
-              icon={Gavel}
-              statusLabel="AWAITING LOT"
-              title="Auction Has Not Begun"
-              description="Live lot results will appear here once the first bid closes."
-            />
-          </div>
-        ) : (
-          <div className="space-y-16 sm:space-y-24">
-            {/* 3. Unified Overview Section */}
-            <section aria-label="Auction overview" className="space-y-5">
-              <div className={PUBLIC_SECTION_HEADER}>
-                <h2 className={PUBLIC_SECTION_TITLE}>Overview</h2>
-              </div>
-              <ResultsOverviewCard summary={summary} />
-            </section>
-
-            {/* 4 & 5. Compact Filters + Sold So Far Feed */}
-            <SoldFeedSection
-              feedTitle={feedTitle}
-              totalMatchingCount={filteredRows.length}
-              visibleRows={visibleRows as PublicResultRow[]}
-              selectedSport={selectedSport}
-              selectedTeam={selectedTeam}
-              selectedStatus={selectedStatus}
-              availableSports={availableSports}
-              availableTeams={availableTeams}
-              hasActiveFilters={hasActiveFilters}
-              showTeamsClosingBlock={showTeamsClosingBlock}
-              hasMore={hasMore}
-              remainingToLoad={filteredRows.length - visibleCount}
-              noActivityYet={summary.sold === 0 && summary.unsold === 0}
-              sentinelRef={sentinelRef}
-              onUpdateFilters={updateFilters}
-              onClearFilters={clearFilters}
-              onLoadMore={() =>
-                setVisibleCount((prev) => Math.min(prev + FEED_PAGE_SIZE, filteredRows.length))
-              }
-            />
-
-            {/* 6. Auction Stats Section */}
-            {auctionStats && (
-              <StatsSection
-                auctionStats={auctionStats}
-                isSharingResults={isSharingResults}
-                onShareResults={() => void handleShareResults()}
+              {/* 4 & 5. Compact Filters + Sold So Far Feed */}
+              <SoldFeedSection
+                feedTitle={feedTitle}
+                totalMatchingCount={filteredRows.length}
+                visibleRows={visibleRows as PublicResultRow[]}
+                selectedSport={selectedSport}
+                selectedTeam={selectedTeam}
+                selectedStatus={selectedStatus}
+                availableSports={availableSports}
+                availableTeams={availableTeams}
+                hasActiveFilters={hasActiveFilters}
+                showTeamsClosingBlock={showTeamsClosingBlock}
+                hasMore={hasMore}
+                remainingToLoad={filteredRows.length - visibleCount}
+                noActivityYet={summary.sold === 0 && summary.unsold === 0}
+                sentinelRef={sentinelRef}
+                onUpdateFilters={updateFilters}
+                onClearFilters={clearFilters}
+                onLoadMore={() =>
+                  setVisibleCount((prev) => Math.min(prev + FEED_PAGE_SIZE, filteredRows.length))
+                }
               />
-            )}
-          </div>
-        )}
+
+              {/* 6. Auction Stats Section */}
+              {auctionStats && (
+                <StatsSection
+                  auctionStats={auctionStats}
+                  isSharingResults={isSharingResults}
+                  onShareResults={() => void handleShareResults()}
+                />
+              )}
+            </div>
+          )}
+        </SkeletonReveal>
       </main>
     </div>
   )

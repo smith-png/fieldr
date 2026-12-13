@@ -72,6 +72,7 @@ import {
   type ProjectorIdleStyle
 } from '../../components/projector/idleStyleSettings'
 import { Button, Dialog, Spinner } from '../../components/ui'
+import { SwapText } from '../../components/SwapText'
 import {
   ADMIN_CARD_TITLE,
   ADMIN_DIALOG_CLASS,
@@ -1467,7 +1468,14 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 onClick={() => void handleAnnounceBroadcast()}
                 className="rounded-full px-5 whitespace-nowrap"
               >
-                Announce
+                <SwapText
+                  text={
+                    isBroadcastPending && Boolean(broadcastInput.trim())
+                      ? 'Announcing...'
+                      : 'Announce'
+                  }
+                  labels={['Announce', 'Announcing...']}
+                />
               </Button>
               <Button
                 type="button"
@@ -1478,7 +1486,14 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
                 onClick={() => void handleClearBroadcast()}
                 className="rounded-full whitespace-nowrap"
               >
-                Clear
+                <SwapText
+                  text={
+                    isBroadcastPending && !broadcastInput.trim()
+                      ? 'Clearing...'
+                      : 'Clear'
+                  }
+                  labels={['Clear', 'Clearing...']}
+                />
               </Button>
             </div>
           </div>

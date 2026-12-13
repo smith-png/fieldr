@@ -20,6 +20,7 @@ import { getErrorMessage } from '../../lib/errors'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { Button, SkeletonBlock } from '../ui'
+import { SwapText } from '../SwapText'
 const MarkdownContent = lazyWithRetry(() =>
   import('../common/MarkdownContent').then((m) => ({ default: m.MarkdownContent }))
 )
@@ -636,7 +637,10 @@ export const RegistrationSetupCard: React.FC<RegistrationSetupCardProps> = ({
             isLoading={isSaving}
             className="rounded-full px-5"
           >
-            Save registration settings
+            <SwapText
+              text={isSaving ? 'Saving...' : 'Save registration settings'}
+              labels={['Save registration settings', 'Saving...']}
+            />
           </Button>
         </div>
       </form>

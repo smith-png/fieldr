@@ -21,6 +21,8 @@ import {
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
 import { Button, SkeletonBlock } from '../../components/ui'
+import { SuccessCheck } from '../../components/SuccessCheck'
+import { useShake } from '../../hooks/useShake'
 import { supabase } from '../../lib/data/client'
 import { prefetchRoute } from '../../lib/queryCache'
 import { formatDocumentDate } from '../../lib/utils'
@@ -67,6 +69,7 @@ export const HandbookPage: React.FC = () => {
 
   const isMountedRef = useRef(true)
   const latestReqIdRef = useRef(0)
+  const { ref: formRef, flashClass, triggerShake } = useShake<HTMLFormElement>()
 
   useEffect(() => {
     isMountedRef.current = true
@@ -89,6 +92,7 @@ export const HandbookPage: React.FC = () => {
           setIsCheckingSession(false)
         } else {
           setErrorMsg('Invalid code.')
+          triggerShake()
         }
         setHandbooks(null)
         return
@@ -115,6 +119,7 @@ export const HandbookPage: React.FC = () => {
           setHandbooks(null)
           if (!fromSession) {
             setErrorMsg('Invalid code.')
+            triggerShake()
           }
           return
         }
@@ -140,6 +145,7 @@ export const HandbookPage: React.FC = () => {
         setHandbooks(null)
         if (!fromSession) {
           setErrorMsg('Invalid code.')
+          triggerShake()
         }
       } finally {
         if (isMountedRef.current && reqId === latestReqIdRef.current) {
@@ -148,7 +154,7 @@ export const HandbookPage: React.FC = () => {
         }
       }
     },
-    []
+    [triggerShake]
   )
 
   useEffect(() => {
@@ -203,7 +209,10 @@ export const HandbookPage: React.FC = () => {
       <div className={`w-full mx-auto my-auto py-10 ${isUnlocked ? 'max-w-2xl' : 'max-w-md'}`}>
         <div className={`${PUBLIC_CARD} relative`}>
           <div className="flex items-center justify-between gap-4 pb-5 mb-6 border-b border-border">
-            <h1 className={PUBLIC_PAGE_TITLE}>Handbook</h1>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className={PUBLIC_PAGE_TITLE}>Handbook</h1>
+              {isUnlocked && <SuccessCheck size={22} className="text-accent-bright" />}
+            </div>
 
             {isUnlocked && (
               <Button
@@ -228,7 +237,7 @@ export const HandbookPage: React.FC = () => {
               <SkeletonBlock className="h-12 w-full rounded-full" />
             </div>
           ) : !isUnlocked ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
               {errorMsg && (
                 <div className={PUBLIC_ERROR_BANNER}>
                   <WarningCircle size={18} weight="regular" className="text-error shrink-0" />
@@ -256,7 +265,7 @@ export const HandbookPage: React.FC = () => {
                   autoCapitalize="characters"
                   spellCheck={false}
                   disabled={isLoading}
-                  className={`${PUBLIC_INPUT} font-mono`}
+                  className={`${PUBLIC_INPUT} font-mono ${flashClass}`}
                 />
               </div>
 

@@ -18,6 +18,7 @@ import { broadcastAdminSync } from '../../lib/adminRealtime'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { MAX_PDF_BYTES, formatDocumentDate, validatePdfFile } from '../../lib/utils'
 import { Button, Dialog, EmptyState, ErrorState } from '../ui'
+import { SwapText } from '../SwapText'
 
 const HANDBOOK_BUCKET = 'handbooks'
 
@@ -441,7 +442,10 @@ export const HandbookSetupCard: React.FC = () => {
             disabled={!canWrite || isSavingCode || isLoading}
             className="rounded-full px-5"
           >
-            Save
+            <SwapText
+              text={isSavingCode ? 'Saving...' : 'Save'}
+              labels={['Save', 'Saving...']}
+            />
           </Button>
         </div>
       </form>

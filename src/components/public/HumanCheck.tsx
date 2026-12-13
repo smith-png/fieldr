@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, WarningCircle } from '@phosphor-icons/react'
+import { WarningCircle } from '@phosphor-icons/react'
 import { renderBallSvg } from '../home/HeroBalls'
+import { SuccessCheck } from '../SuccessCheck'
+import { useShake } from '../../hooks/useShake'
 import { SPORTS } from '../../lib/sports'
 import type { SportSlug } from '../../lib/sports'
 
@@ -49,6 +51,7 @@ export const HumanCheck: React.FC<HumanCheckProps> = ({ onVerified, disabled = f
   const [round, setRound] = useState(() => newRound())
   const [message, setMessage] = useState<string | null>(null)
   const timerRef = useRef<number | null>(null)
+  const { ref: boxRef, flashClass, triggerShake } = useShake<HTMLDivElement>()
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -75,7 +78,8 @@ export const HumanCheck: React.FC<HumanCheckProps> = ({ onVerified, disabled = f
     clearTimer()
     setHolding(false)
     setMessage('Keep holding the button until it fills.')
-  }, [clearTimer])
+    triggerShake()
+  }, [clearTimer, triggerShake])
 
   const handlePick = (slug: SportSlug) => {
     if (disabled || stage !== 'pick') return
@@ -86,13 +90,18 @@ export const HumanCheck: React.FC<HumanCheckProps> = ({ onVerified, disabled = f
       return
     }
     setMessage('That was not the right one. Try this one instead.')
+    triggerShake()
     setRound((prev) => newRound(prev.target))
   }
 
   const isDone = stage === 'done'
 
   return (
-    <div className="bg-bg border border-border rounded-2xl p-4 sm:p-5 space-y-3" data-human-check>
+    <div
+      ref={boxRef}
+      className={`bg-bg border border-border rounded-2xl p-4 sm:p-5 space-y-3 transition-colors duration-150 motion-reduce:transition-none ${flashClass}`}
+      data-human-check
+    >
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-syne font-bold text-base text-text tracking-tight">Quick check</h3>
         {isDone && (
@@ -100,7 +109,7 @@ export const HumanCheck: React.FC<HumanCheckProps> = ({ onVerified, disabled = f
             role="status"
             className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-accent-bright/15 border border-accent-bright/40 text-xs font-medium text-accent-bright"
           >
-            <Check size={12} weight="bold" aria-hidden="true" />
+            <SuccessCheck size={14} strokeWidth={2.2} />
             Verified
           </span>
         )}

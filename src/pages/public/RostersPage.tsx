@@ -13,6 +13,7 @@ import {
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayerSportRows } from '../../lib/data/players'
 import { getSports } from '../../lib/data/teams'
@@ -66,7 +67,7 @@ const RosterSportCard: React.FC<RosterSportCardProps> = ({ slug, label, index, c
             {label}
           </h2>
           <span className="sa-text block text-xs font-mono text-muted tabular-nums mt-0.5">
-            {count} {count === 1 ? 'athlete' : 'athletes'}
+            <AnimatedNumber value={count} /> {count === 1 ? 'athlete' : 'athletes'}
           </span>
         </div>
 

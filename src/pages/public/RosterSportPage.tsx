@@ -22,7 +22,7 @@ import {
   RosterPlayerCardSkeleton,
   RosterScoutModal
 } from '../../components/roster'
-import { EmptyState } from '../../components/ui'
+import { EmptyState, SkeletonReveal } from '../../components/ui'
 import { BackToTopButton } from '../../components/ui/BackToTopButton'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersPaged } from '../../lib/data/players'
@@ -643,72 +643,77 @@ export const RosterSportPage: React.FC = () => {
         </div>
 
         {/* Players Grid */}
-        {showPlaceholderBoxes ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <RosterPlayerCardSkeleton key={i} />
-            ))}
-          </div>
-        ) : players.length === 0 ? (
-          <EmptyState
-            icon={Funnel}
-            statusLabel="NO RECORDS"
-            title="No Athletes Found"
-            description={
-              searchActive
-                ? `No athletes match "${debouncedSearch}".`
-                : 'No athletes match the selected filters.'
-            }
-            actionLabel={
-              selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
-                ? searchInput !== '' && selectedYear === 'All' && selectedRole === 'All'
-                  ? 'Clear search'
-                  : 'Reset filters'
-                : undefined
-            }
-            onAction={
-              selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
-                ? () => {
-                    setSearchInput('')
-                    setSelectedYear('All')
-                    setSelectedRole('All')
-                    updateFilterParams('All', 'All')
-                  }
-                : undefined
-            }
-            className={`max-w-lg mx-auto transition-opacity duration-150 ${
-              isFilterLoading ? 'opacity-60' : 'opacity-100'
-            }`}
-          />
-        ) : (
-          <>
-            <div
-              className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 transition-opacity duration-150 ${
-                isFilterLoading ? 'opacity-60' : 'opacity-100'
-              }`}
-            >
-              {players.map((player) => (
-                <RosterPlayerCard
-                  key={player.id}
-                  player={player}
-                  team={player.team_id ? teamsById.get(player.team_id) : undefined}
-                  onSelect={handleSelectPlayer}
-                />
+        <SkeletonReveal
+          isLoading={showPlaceholderBoxes}
+          skeleton={
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <RosterPlayerCardSkeleton key={i} />
               ))}
             </div>
+          }
+        >
+          {players.length === 0 ? (
+            <EmptyState
+              icon={Funnel}
+              statusLabel="NO RECORDS"
+              title="No Athletes Found"
+              description={
+                searchActive
+                  ? `No athletes match "${debouncedSearch}".`
+                  : 'No athletes match the selected filters.'
+              }
+              actionLabel={
+                selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
+                  ? searchInput !== '' && selectedYear === 'All' && selectedRole === 'All'
+                    ? 'Clear search'
+                    : 'Reset filters'
+                  : undefined
+              }
+              onAction={
+                selectedYear !== 'All' || selectedRole !== 'All' || searchInput !== ''
+                  ? () => {
+                      setSearchInput('')
+                      setSelectedYear('All')
+                      setSelectedRole('All')
+                      updateFilterParams('All', 'All')
+                    }
+                  : undefined
+              }
+              className={`max-w-lg mx-auto transition-opacity duration-150 ${
+                isFilterLoading ? 'opacity-60' : 'opacity-100'
+              }`}
+            />
+          ) : (
+            <>
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 transition-opacity duration-150 ${
+                  isFilterLoading ? 'opacity-60' : 'opacity-100'
+                }`}
+              >
+                {players.map((player) => (
+                  <RosterPlayerCard
+                    key={player.id}
+                    player={player}
+                    team={player.team_id ? teamsById.get(player.team_id) : undefined}
+                    onSelect={handleSelectPlayer}
+                  />
+                ))}
+              </div>
 
-            {/* Endless scroll sentinel */}
-            <div ref={sentinelRef} className="py-10">
-              {isLoadingMore && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <RosterPlayerCardSkeleton key={i} />
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
+              {/* Endless scroll sentinel */}
+              <div ref={sentinelRef} className="py-10">
+                {isLoadingMore && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <RosterPlayerCardSkeleton key={i} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </SkeletonReveal>
       </main>
 
       <BackToTopButton />

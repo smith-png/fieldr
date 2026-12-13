@@ -21,7 +21,15 @@ import {
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { getErrorMessage } from '../../lib/errors'
 import { useToast } from '../../lib/ToastContext'
-import { Button, Dialog, EmptyState, ErrorState, SkeletonTableRow } from '../../components/ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  SkeletonTableRow
+} from '../../components/ui'
+import { SwapText } from '../../components/SwapText'
 import {
   ADMIN_CARD,
   ADMIN_COUNT_PILL,
@@ -579,26 +587,23 @@ export const AdminSupport: React.FC = () => {
               <label htmlFor="support-contact-whatsapp" className={ADMIN_LABEL}>
                 WhatsApp number
               </label>
-              <label className="inline-flex items-center gap-2 text-xs text-muted cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={form.sameAsPhone}
-                  disabled={isSaving}
-                  onChange={(e) => {
-                    const checked = e.target.checked
-                    setForm((prev) => ({
-                      ...prev,
-                      sameAsPhone: checked,
-                      whatsapp: checked ? prev.phone : prev.whatsapp
-                    }))
-                    if (checked && formErrors.whatsapp) {
-                      setFormErrors((prev) => ({ ...prev, whatsapp: undefined }))
-                    }
-                  }}
-                  className="w-4 h-4 rounded border-border accent-[var(--accent-bright)] cursor-pointer"
-                />
+              <Checkbox
+                checked={form.sameAsPhone}
+                disabled={isSaving}
+                onChange={(checked) => {
+                  setForm((prev) => ({
+                    ...prev,
+                    sameAsPhone: checked,
+                    whatsapp: checked ? prev.phone : prev.whatsapp
+                  }))
+                  if (checked && formErrors.whatsapp) {
+                    setFormErrors((prev) => ({ ...prev, whatsapp: undefined }))
+                  }
+                }}
+                className="text-xs text-muted !gap-2"
+              >
                 <span>Same as phone</span>
-              </label>
+              </Checkbox>
             </div>
 
             <input
@@ -644,7 +649,20 @@ export const AdminSupport: React.FC = () => {
               isLoading={isSaving}
               disabled={isSaving}
             >
-              {editingContact ? 'Save changes' : 'Add contact'}
+              <SwapText
+                text={
+                  isSaving
+                    ? 'Saving...'
+                    : editingContact
+                    ? 'Save changes'
+                    : 'Add contact'
+                }
+                labels={
+                  editingContact
+                    ? ['Save changes', 'Saving...']
+                    : ['Add contact', 'Saving...']
+                }
+              />
             </Button>
           </div>
         </form>

@@ -317,7 +317,7 @@ export const SystemMapPage: React.FC = () => {
   const movedRef = useRef(false)
 
   const [openIndexGroups, setOpenIndexGroups] = useState<Set<FilterGroupId>>(
-    () => new Set<FilterGroupId>(['people', 'shared'])
+    () => new Set<FilterGroupId>(['public', 'admin'])
   )
 
   // Keep /system-map out of search indexes while mounted
@@ -947,14 +947,9 @@ export const SystemMapPage: React.FC = () => {
   }
 
   const edgesByFilterGroup = useMemo(() => {
-    const map: Record<FilterGroupId, ComputedEdge[]> = {
-      people: [],
-      shared: [],
-      live: [],
-      public: [],
-      admin: [],
-      data: []
-    }
+    const map = Object.fromEntries(
+      ALL_GROUP_IDS.map((id) => [id, [] as ComputedEdge[]])
+    ) as Record<FilterGroupId, ComputedEdge[]>
     for (const edge of allEdges) {
       map[getNodeFilterGroup(edge.a)].push(edge)
     }
@@ -1051,7 +1046,10 @@ export const SystemMapPage: React.FC = () => {
               System Map
             </h1>
             <p className="text-sm text-muted mt-2 max-w-2xl">
-              How Fieldr&apos;s routes, live auction engine, projector broadcast, admin console, and Supabase services connect.
+              How Fieldr&apos;s public surfaces, owner panel, admin console, projector broadcast, data layer, Supabase services, and deployment workflows connect.
+            </p>
+            <p className="text-xs text-muted/85 mt-1.5 max-w-2xl">
+              Last updated 13 Dec 2026. The live Supabase database is ahead of the reference SQL files in /supabase.
             </p>
           </div>
           <div className={PUBLIC_META_ROW}>
@@ -1270,15 +1268,11 @@ export const SystemMapPage: React.FC = () => {
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="sm-legend-line sm-legend-line--dashed" aria-hidden="true" />
-                <span>Action or write</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="sm-legend-person" aria-hidden="true" />
-                <span>Person</span>
+                <span>Writes, invokes, or triggers</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="sm-legend-db" aria-hidden="true" />
-                <span>Database</span>
+                <span>Postgres tables, views &amp; RPCs</span>
               </span>
             </div>
           </div>
@@ -1523,7 +1517,7 @@ export const SystemMapPage: React.FC = () => {
                         >
                           <div className="min-w-0">
                             <div className="flex items-baseline gap-2">
-                              {group.id !== 'people' && (
+                              {group.code && (
                                 <span className="sm-group-code">{group.code}</span>
                               )}
                               <span className="font-syne font-semibold text-base text-text">
@@ -1589,7 +1583,7 @@ export const SystemMapPage: React.FC = () => {
                         className="sm-group-chip"
                       >
                         <CaretDown size={12} weight="bold" className="text-muted shrink-0" aria-hidden="true" />
-                        {group.id !== 'people' && (
+                        {group.code && (
                           <span className="sm-group-code">{group.code}</span>
                         )}
                         <span className="sm-group-title">{group.label}</span>

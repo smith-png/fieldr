@@ -34,6 +34,7 @@ import {
   SkeletonBlock,
   SkeletonText
 } from '../../components/ui'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import {
   RosterPlayerCard,
   RosterPlayerCardSkeleton
@@ -1390,7 +1391,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                           PURSE REMAINING
                         </span>
                         <div className="font-mono text-3xl sm:text-4xl font-bold text-accent-bright tabular-nums tracking-tight leading-none">
-                          {formatPoints(currentPurse)}
+                          <AnimatedNumber value={currentPurse} format={formatPoints} />
                         </div>
                         <div
                           role="progressbar"
@@ -1413,7 +1414,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                             PURSE SPENT
                           </span>
                           <span className="font-mono text-lg sm:text-xl font-bold text-points tabular-nums">
-                            {formatPoints(purseSpent)}
+                            <AnimatedNumber value={purseSpent} format={formatPoints} />
                           </span>
                         </div>
 
@@ -1422,7 +1423,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                             ROSTER COUNT
                           </span>
                           <span className="font-mono text-lg sm:text-xl font-bold text-text tabular-nums">
-                            {rosterCount}
+                            <AnimatedNumber value={rosterCount} />
                           </span>
                         </div>
                       </div>
@@ -1481,7 +1482,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                                   overLimit ? 'text-error' : 'text-text'
                                 }`}
                               >
-                                {count}
+                                <AnimatedNumber value={count} />
                               </span>
                             </div>
                           )
@@ -1503,7 +1504,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                             >
                               <span className="text-xs text-muted">{role}</span>
                               <span className="font-mono text-xs font-bold text-text tabular-nums">
-                                {count}
+                                <AnimatedNumber value={count} />
                               </span>
                             </div>
                           ))}
@@ -1519,7 +1520,7 @@ export const SeasonTeamDetailPage: React.FC = () => {
                         ACQUISITION LOG
                       </span>
                       <span className="font-mono text-xs tabular-nums text-muted">
-                        {acquisitionLog.length}{' '}
+                        <AnimatedNumber value={acquisitionLog.length} />{' '}
                         {acquisitionLog.length === 1 ? 'entry' : 'entries'}
                       </span>
                     </div>

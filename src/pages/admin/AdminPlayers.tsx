@@ -57,6 +57,7 @@ import {
 } from '../../lib/queryCache'
 import {
   Button,
+  Checkbox,
   Dialog,
   EmptyState,
   ErrorState,
@@ -64,6 +65,8 @@ import {
   SkeletonBlock,
   SkeletonTableRow
 } from '../../components/ui'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
+import { SwapText } from '../../components/SwapText'
 import { BulkRegisterPanel } from '../../components/admin'
 import {
   ADMIN_CARD,
@@ -1391,17 +1394,16 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                   Currently drafted. Unassigning returns this player to the available pool.
                 </p>
                 {assignmentPlayer.purchase_price && (
-                  <label className="flex items-center gap-2.5 text-sm text-text cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={unassignRefund}
-                      onChange={(e) => setUnassignRefund(e.target.checked)}
-                      className="rounded border-border bg-bg text-accent-bright accent-accent-bright"
-                    />
+                  <Checkbox
+                    checked={unassignRefund}
+                    onChange={setUnassignRefund}
+                    className="text-sm text-text"
+                  >
                     <span>
-                      Refund purchase price ({Number(assignmentPlayer?.purchase_price ?? 0).toLocaleString()} PTS)
+                      Refund purchase price (
+                      <AnimatedNumber value={Number(assignmentPlayer?.purchase_price ?? 0)} /> PTS)
                     </span>
-                  </label>
+                  </Checkbox>
                 )}
                 <div className="flex justify-end gap-2.5 pt-4 border-t border-border">
                   <Button
@@ -1423,7 +1425,10 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                     onClick={handleExecuteUnassign}
                     className="rounded-full px-4"
                   >
-                    Unassign Athlete
+                    <SwapText
+                      text={isAssigning ? 'Unassigning...' : 'Unassign Athlete'}
+                      labels={['Unassign Athlete', 'Unassigning...']}
+                    />
                   </Button>
                 </div>
               </div>
@@ -1487,7 +1492,10 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                     isLoading={isAssigning}
                     className="rounded-full px-4"
                   >
-                    Assign to Team
+                    <SwapText
+                      text={isAssigning ? 'Assigning...' : 'Assign to Team'}
+                      labels={['Assign to Team', 'Assigning...']}
+                    />
                   </Button>
                 </div>
               </form>

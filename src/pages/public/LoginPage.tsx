@@ -13,6 +13,7 @@ import {
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
 import { useAuth } from '../../lib/AuthContext'
+import { useShake } from '../../hooks/useShake'
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth()
@@ -22,11 +23,13 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const { ref: formRef, flashClass, triggerShake } = useShake<HTMLFormElement>()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!email || !password) {
       setErrorMsg('Please enter both email and password')
+      triggerShake()
       return
     }
 
@@ -44,6 +47,7 @@ export const LoginPage: React.FC = () => {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Invalid login credentials'
       setErrorMsg(msg)
+      triggerShake()
     } finally {
       setIsSubmitting(false)
     }
@@ -77,7 +81,7 @@ export const LoginPage: React.FC = () => {
           )}
 
           {/* Email / Password Form */}
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div>
               <label htmlFor="login-email" className={PUBLIC_LABEL}>
                 Email address
@@ -90,7 +94,7 @@ export const LoginPage: React.FC = () => {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@fieldr.app"
                   required
-                  className={`${PUBLIC_INPUT} pr-11`}
+                  className={`${PUBLIC_INPUT} pr-11 ${flashClass}`}
                 />
                 <User
                   size={18}
@@ -112,7 +116,7 @@ export const LoginPage: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
                   required
-                  className={`${PUBLIC_INPUT} pr-11`}
+                  className={`${PUBLIC_INPUT} pr-11 ${flashClass}`}
                 />
                 <LockKey
                   size={18}

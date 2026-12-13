@@ -1,4 +1,7 @@
-import React from 'react'
+import React, { useRef } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { useMotionOk } from '../../hooks/useMotionOk'
+import { MOTION_EASE } from '../../lib/motionTokens'
 
 interface SkeletonBaseProps {
   className?: string
@@ -12,6 +15,62 @@ export const SkeletonBlock: React.FC<SkeletonBaseProps> = ({ className = '', sty
     className={`relative overflow-hidden bg-surface-2 rounded-xl skeleton-shimmer ${className}`}
   />
 )
+
+export const Skeleton = SkeletonBlock
+
+interface SkeletonRevealProps {
+  isLoading: boolean
+  skeleton: React.ReactNode
+  children: React.ReactNode
+  className?: string
+}
+
+export const SkeletonReveal: React.FC<SkeletonRevealProps> = ({
+  isLoading,
+  skeleton,
+  children,
+  className = ''
+}) => {
+  const motionOk = useMotionOk()
+  const sawLoadingRef = useRef<boolean>(isLoading)
+  if (isLoading) {
+    sawLoadingRef.current = true
+  }
+
+  if (!isLoading && !sawLoadingRef.current) {
+    return <>{children}</>
+  }
+
+  if (!motionOk) {
+    return <>{isLoading ? skeleton : children}</>
+  }
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {isLoading ? (
+        <m.div
+          key="skeleton"
+          initial={false}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14, ease: MOTION_EASE }}
+          className={className || undefined}
+        >
+          {skeleton}
+        </m.div>
+      ) : (
+        <m.div
+          key="content"
+          initial={{ opacity: 0, filter: 'blur(4px)' }}
+          animate={{ opacity: 1, filter: 'blur(0px)' }}
+          transition={{ duration: 0.3, ease: MOTION_EASE }}
+          className={className || undefined}
+        >
+          {children}
+        </m.div>
+      )}
+    </AnimatePresence>
+  )
+}
 
 export const SkeletonText: React.FC<SkeletonBaseProps & { width?: string }> = ({
   className = '',

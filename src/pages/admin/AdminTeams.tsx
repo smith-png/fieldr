@@ -33,6 +33,8 @@ import { SPORT_ORDER } from '../../lib/sports'
 import { getValidTeamColor, parseNonNegativeNumber } from '../../lib/utils'
 import { useToast } from '../../lib/ToastContext'
 import { Button, Dialog, EmptyState } from '../../components/ui'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
+import { SwapText } from '../../components/SwapText'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -920,7 +922,7 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
                           <span>Current Purse</span>
                         </div>
                         <div className="font-mono text-sm font-bold text-points tabular-nums whitespace-nowrap">
-                          {Number(team?.current_purse ?? 0).toLocaleString()} PTS
+                          <AnimatedNumber value={Number(team?.current_purse ?? 0)} /> PTS
                         </div>
                       </div>
                     </div>
@@ -1576,7 +1578,10 @@ export const AdminTeams: React.FC<AdminTeamsProps> = ({
                   }
                   className="rounded-full px-4"
                 >
-                  Save login
+                  <SwapText
+                    text={isSavingLogin ? 'Saving...' : 'Save login'}
+                    labels={['Save login', 'Saving...']}
+                  />
                 </Button>
               </div>
             </div>

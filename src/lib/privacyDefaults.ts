@@ -46,7 +46,7 @@ These items stay on your device and are not used to follow you around the web. Y
 
 ## Analytics
 
-We use Vercel Web Analytics and Speed Insights to count page views and measure how fast pages load. They give us totals only, do not use cookies, and do not build a profile of you.
+We use Vercel Web Analytics to count page views. It gives us totals only, does not use cookies, and does not build a profile of you.
 
 ## Where your data is kept
 

@@ -13,7 +13,7 @@ import {
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
-import { SkeletonText } from '../../components/ui'
+import { SkeletonReveal, SkeletonText } from '../../components/ui'
 import { clearFieldrDeviceData } from '../../lib/clearDeviceData'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { fetchPageContent, readStoredPageContent } from '../../lib/pageContent'
@@ -182,23 +182,28 @@ export const ContentPage: React.FC<ContentPageProps> = ({ pageKey, fallbackTitle
             )}
           </div>
 
-          {isLoading ? (
-            <div className="space-y-4 min-h-[70dvh]">
-              <SkeletonText width="w-3/4" className="h-4" />
-              <SkeletonText width="w-1/2" className="h-4" />
-              <SkeletonText width="w-2/3" className="h-4" />
-            </div>
-          ) : bodyText ? (
-            <Suspense fallback={<MarkdownLite content={bodyText} />}>
-              <MarkdownContent content={bodyText} />
-            </Suspense>
-          ) : (
-            <div className="py-8">
-              <p className="text-lg text-muted font-syne font-semibold">
-                Coming soon
-              </p>
-            </div>
-          )}
+          <SkeletonReveal
+            isLoading={isLoading}
+            skeleton={
+              <div className="space-y-4 min-h-[70dvh]">
+                <SkeletonText width="w-3/4" className="h-4" />
+                <SkeletonText width="w-1/2" className="h-4" />
+                <SkeletonText width="w-2/3" className="h-4" />
+              </div>
+            }
+          >
+            {bodyText ? (
+              <Suspense fallback={<MarkdownLite content={bodyText} />}>
+                <MarkdownContent content={bodyText} />
+              </Suspense>
+            ) : (
+              <div className="py-8">
+                <p className="text-lg text-muted font-syne font-semibold">
+                  Coming soon
+                </p>
+              </div>
+            )}
+          </SkeletonReveal>
         </div>
 
         {pageKey === 'privacy_page' && !isLoading && (

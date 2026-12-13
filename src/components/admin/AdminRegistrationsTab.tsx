@@ -35,7 +35,16 @@ import { useToast } from '../../lib/ToastContext'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { CONFLICT_TOAST_MESSAGE, getErrorMessage, isStaleConflictError } from '../../lib/errors'
 import { formatPlayingRoles, normalizeSecondaryRole } from '../../lib/utils'
-import { Button, Dialog, EmptyState, ErrorState, Pagination, SkeletonBlock } from '../ui'
+import {
+  ActionMenu,
+  Button,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Pagination,
+  SkeletonBlock
+} from '../ui'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -142,26 +151,6 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
       isMountedRef.current = false
     }
   }, [])
-
-  useEffect(() => {
-    if (!isClearMenuOpen) return
-    const handlePointerDown = (e: MouseEvent) => {
-      if (clearMenuRef.current && !clearMenuRef.current.contains(e.target as Node)) {
-        setIsClearMenuOpen(false)
-      }
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsClearMenuOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [isClearMenuOpen])
 
   const loadRegistrations = useCallback(
     async (options?: { manual?: boolean; resetPage?: boolean }) => {
@@ -701,48 +690,47 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
               Clear
             </Button>
 
-            {isClearMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Clear registration history"
-                className="absolute right-0 mt-1.5 w-64 rounded-2xl border border-border bg-surface shadow-xl p-1.5 z-30"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => openClearDialog('approved')}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-xs text-text hover:bg-surface-2 transition-colors cursor-pointer"
-                >
-                  <span>Clear approved history</span>
-                  <span className="font-mono text-[11px] text-muted tabular-nums">
-                    {approvedHistoryCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => openClearDialog('rejected_incomplete')}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-xs text-text hover:bg-surface-2 transition-colors cursor-pointer"
-                >
-                  <span>Clear rejected and incomplete</span>
-                  <span className="font-mono text-[11px] text-muted tabular-nums">
-                    {rejectedAndIncompleteCount}
-                  </span>
-                </button>
-                <div className="my-1 border-t border-border" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => openClearDialog('all')}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left text-xs text-error hover:bg-error/10 transition-colors cursor-pointer"
-                >
-                  <span>Clear all reviewed history</span>
-                  <span className="font-mono text-[11px] text-error/80 tabular-nums">
-                    {historyList.length}
-                  </span>
-                </button>
-              </div>
-            )}
+            <ActionMenu
+              isOpen={isClearMenuOpen}
+              onClose={() => setIsClearMenuOpen(false)}
+              containerRef={clearMenuRef}
+              ariaLabel="Clear registration history"
+              className="w-64"
+              items={[
+                {
+                  key: 'approved',
+                  label: 'Clear approved history',
+                  meta: (
+                    <span className="font-mono text-[11px] text-muted tabular-nums">
+                      {approvedHistoryCount}
+                    </span>
+                  ),
+                  onSelect: () => openClearDialog('approved')
+                },
+                {
+                  key: 'rejected_incomplete',
+                  label: 'Clear rejected and incomplete',
+                  meta: (
+                    <span className="font-mono text-[11px] text-muted tabular-nums">
+                      {rejectedAndIncompleteCount}
+                    </span>
+                  ),
+                  onSelect: () => openClearDialog('rejected_incomplete')
+                },
+                {
+                  key: 'all',
+                  label: 'Clear all reviewed history',
+                  danger: true,
+                  dividerBefore: true,
+                  meta: (
+                    <span className="font-mono text-[11px] text-error/80 tabular-nums">
+                      {historyList.length}
+                    </span>
+                  ),
+                  onSelect: () => openClearDialog('all')
+                }
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -830,13 +818,12 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                   className={`${ADMIN_WELL} p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}
                 >
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={isSelected}
                       disabled={!reg.photo_uploaded || isRowBusy}
                       onChange={() => toggleSelect(reg.id)}
-                      aria-label={`Select ${reg.full_name}`}
-                      className="mt-1.5 h-4 w-4 rounded border-border bg-surface accent-accent-bright shrink-0 cursor-pointer disabled:opacity-40"
+                      ariaLabel={`Select ${reg.full_name}`}
+                      className="mt-1 !gap-0 shrink-0"
                     />
 
                     {/* Photo thumbnail */}
@@ -1313,15 +1300,13 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                     {editTarget.existing_athlete_name})
                   </span>
                 </div>
-                <label className="flex items-center gap-2.5 text-xs text-text cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={editReplacePhoto}
-                    onChange={(e) => setEditReplacePhoto(e.target.checked)}
-                    className="h-4 w-4 rounded border-border bg-surface accent-accent-bright cursor-pointer"
-                  />
+                <Checkbox
+                  checked={editReplacePhoto}
+                  onChange={setEditReplacePhoto}
+                  className="text-xs text-text"
+                >
                   <span>Replace existing athlete photo with submitted photo</span>
-                </label>
+                </Checkbox>
               </div>
             )}
 

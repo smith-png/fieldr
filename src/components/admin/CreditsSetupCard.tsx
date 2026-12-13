@@ -24,6 +24,7 @@ import {
 } from '../../lib/data'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { Button, Dialog, EmptyState, ErrorState } from '../ui'
+import { SwapText } from '../SwapText'
 import { CreditAvatar } from '../credits/CreditsSection'
 import type { CreditKind, CreditPerson } from '../../types'
 import { MAX_CORE_PEOPLE } from '../../lib/creditsConfig'
@@ -876,7 +877,16 @@ export const CreditsSetupCard: React.FC = () => {
               isLoading={isSaving}
               className="rounded-full px-4"
             >
-              {editingPerson ? 'Save changes' : 'Add entry'}
+              <SwapText
+                text={
+                  isSaving ? 'Saving...' : editingPerson ? 'Save changes' : 'Add entry'
+                }
+                labels={
+                  editingPerson
+                    ? ['Save changes', 'Saving...']
+                    : ['Add entry', 'Saving...']
+                }
+              />
             </Button>
           </div>
         </form>

@@ -23,7 +23,7 @@ import { ACADEMIC_YEAR_VALUES, getAcademicYearLabel } from '../../lib/academicYe
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
 import { normalizeSecondaryRole } from '../../lib/utils'
-import { Button, Dialog } from '../ui'
+import { Button, Checkbox, Dialog } from '../ui'
 import {
   ADMIN_DIALOG_CLASS,
   ADMIN_INPUT,
@@ -568,14 +568,18 @@ export const BulkRegisterPanel: React.FC<BulkRegisterPanelProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              disabled={alreadyRegistered}
-                              onChange={() => toggleSelectAthlete(athlete)}
+                            <span
                               onClick={(e) => e.stopPropagation()}
-                              className="rounded border-border bg-surface text-accent-bright accent-accent-bright shrink-0 disabled:cursor-not-allowed"
-                            />
+                              className="inline-flex shrink-0"
+                            >
+                              <Checkbox
+                                checked={isSelected}
+                                disabled={alreadyRegistered}
+                                onChange={() => toggleSelectAthlete(athlete)}
+                                ariaLabel={`Select ${athlete.name}`}
+                                className="!gap-0"
+                              />
+                            </span>
 
                             {athlete.photo_thumb_url || athlete.photo_url ? (
                               <img

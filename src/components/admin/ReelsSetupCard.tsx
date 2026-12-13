@@ -14,6 +14,7 @@ import { getErrorMessage } from '../../lib/errors'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { lazyWithRetry } from '../../lib/lazyWithRetry'
 import { Button, SkeletonBlock } from '../ui'
+import { SwapText } from '../SwapText'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -872,7 +873,10 @@ export const ReelsSetupCard: React.FC = () => {
             isLoading={isSaving}
             className="rounded-full px-5"
           >
-            Save reel settings
+            <SwapText
+              text={isSaving ? 'Saving...' : 'Save reel settings'}
+              labels={['Save reel settings', 'Saving...']}
+            />
           </Button>
         </div>
       </form>

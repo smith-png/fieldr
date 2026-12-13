@@ -423,6 +423,38 @@ button, input, select, textarea {
   );
 }
 
+/* Sonner toast entrance (slide + fade + subtle scale 0.96 -> 1) and fade-down exit */
+@keyframes fieldrToastEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+[data-sonner-toast].fieldr-toast {
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+[data-sonner-toast].fieldr-toast[data-mounted="true"][data-front="true"] {
+  animation: fieldrToastEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-sonner-toast].fieldr-toast[data-removed="true"] {
+  opacity: 0 !important;
+  transform: translate3d(0, 10px, 0) scale(0.96) !important;
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-arc-spin {
     animation: none !important;
@@ -444,6 +476,13 @@ button, input, select, textarea {
   .skeleton-shimmer::after {
     animation: none !important;
     display: none !important;
+  }
+  [data-sonner-toast].fieldr-toast,
+  [data-sonner-toast].fieldr-toast[data-mounted="true"][data-front="true"],
+  [data-sonner-toast].fieldr-toast[data-removed="true"] {
+    animation: none !important;
+    transition: opacity 0.12s linear !important;
+    transform: translateY(0) scale(1) !important;
   }
 }
 

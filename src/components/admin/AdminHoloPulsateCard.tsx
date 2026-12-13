@@ -4,6 +4,7 @@ import { getSiteSettings, updateSiteSetting } from '../../lib/data/site'
 import { useToast } from '../../lib/ToastContext'
 import { getErrorMessage } from '../../lib/errors'
 import { Button } from '../ui'
+import { SwapText } from '../SwapText'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -316,7 +317,12 @@ export const AdminHoloPulsateCard: React.FC = () => {
             onClick={() => void handleSave()}
             className="rounded-full px-5"
           >
-            Save
+            <SwapText
+              text={
+                isSaving ? 'Saving...' : savedIndicator && !isDirty ? 'Saved' : 'Save'
+              }
+              labels={['Save', 'Saving...', 'Saved']}
+            />
           </Button>
         </div>
       </div>
