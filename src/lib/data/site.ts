@@ -3,6 +3,9 @@ import type {
   CarouselItem,
   HomeLayoutVariant,
   PrimaryIconVariant,
+  RosterDefaultSort,
+  RosterSortDirection,
+  RosterSortField,
   Season,
   SiteSettings,
   Sport
@@ -199,6 +202,7 @@ const supabaseSiteService: SiteService = {
     syncCachedPrimaryIcon(normalizePrimaryIcon(result.primary_icon))
     syncCachedHomeLayout(normalizeHomeLayout(result.home_layout))
     syncCachedHeroSweep(normalizeHeroSweep(result.hero_sweep))
+    syncCachedRosterDefaultSort(normalizeRosterDefaultSort(result.roster_default_sort))
     return result
   },
 
@@ -252,6 +256,143 @@ export async function getTickerSpeedSetting(): Promise<number | null> {
   } catch {
     return null
   }
+}
+
+const VALID_ROSTER_SORT_FIELDS = new Set<RosterSortField>([
+  'name',
+  'player_code',
+  'academic_year',
+  'playing_role'
+])
+
+const VALID_ROSTER_SORT_DIRECTIONS = new Set<RosterSortDirection>(['asc', 'desc'])
+
+export const DEFAULT_ROSTER_DEFAULT_SORT: RosterDefaultSort = {
+  field: 'name',
+  direction: 'asc'
+}
+
+export function normalizeRosterDefaultSort(raw: unknown): RosterDefaultSort {
+  let candidate: unknown = raw
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim()
+    if (!trimmed) return { ...DEFAULT_ROSTER_DEFAULT_SORT }
+    try {
+      candidate = JSON.parse(trimmed)
+    } catch {
+      return { ...DEFAULT_ROSTER_DEFAULT_SORT }
+    }
+  }
+
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return { ...DEFAULT_ROSTER_DEFAULT_SORT }
+  }
+
+  const obj = candidate as { field?: unknown; direction?: unknown }
+  if (
+    typeof obj.field === 'string' &&
+    VALID_ROSTER_SORT_FIELDS.has(obj.field as RosterSortField) &&
+    typeof obj.direction === 'string' &&
+    VALID_ROSTER_SORT_DIRECTIONS.has(obj.direction as RosterSortDirection)
+  ) {
+    return {
+      field: obj.field as RosterSortField,
+      direction: obj.direction as RosterSortDirection
+    }
+  }
+
+  return { ...DEFAULT_ROSTER_DEFAULT_SORT }
+}
+
+let cachedRosterDefaultSort: RosterDefaultSort | null = null
+let pendingRosterDefaultSortPromise: Promise<RosterDefaultSort> | null = null
+
+function syncCachedRosterDefaultSort(value: RosterDefaultSort): void {
+  const normalized = normalizeRosterDefaultSort(value)
+  const changed =
+    cachedRosterDefaultSort !== null &&
+    (cachedRosterDefaultSort.field !== normalized.field ||
+      cachedRosterDefaultSort.direction !== normalized.direction)
+  cachedRosterDefaultSort = normalized
+  if (publicCache.siteSettings.loaded) {
+    publicCache.siteSettings = {
+      loaded: true,
+      value: { ...publicCache.siteSettings.value, roster_default_sort: normalized }
+    }
+  }
+  if (changed) {
+    publicCache.rosterPagedQueries.clear()
+  }
+}
+
+export function getRosterDefaultSortSnapshot(): RosterDefaultSort | null {
+  if (cachedRosterDefaultSort) {
+    return cachedRosterDefaultSort
+  }
+  if (
+    publicCache.siteSettings.loaded &&
+    publicCache.siteSettings.value.roster_default_sort !== undefined
+  ) {
+    const normalized = normalizeRosterDefaultSort(
+      publicCache.siteSettings.value.roster_default_sort
+    )
+    cachedRosterDefaultSort = normalized
+    return normalized
+  }
+  return null
+}
+
+export async function getRosterDefaultSortSetting(force = false): Promise<RosterDefaultSort> {
+  if (!force) {
+    const snapshot = getRosterDefaultSortSnapshot()
+    if (snapshot) return snapshot
+    if (pendingRosterDefaultSortPromise) return pendingRosterDefaultSortPromise
+  }
+
+  const run = async (): Promise<RosterDefaultSort> => {
+    try {
+      if (!supabase) {
+        const fallback = { ...DEFAULT_ROSTER_DEFAULT_SORT }
+        syncCachedRosterDefaultSort(fallback)
+        return fallback
+      }
+
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('key, value')
+        .eq('key', 'roster_default_sort')
+        .limit(1)
+        .maybeSingle()
+
+      if (error) {
+        return cachedRosterDefaultSort ?? { ...DEFAULT_ROSTER_DEFAULT_SORT }
+      }
+
+      const resolved = normalizeRosterDefaultSort(data?.value)
+      syncCachedRosterDefaultSort(resolved)
+      return resolved
+    } catch {
+      return cachedRosterDefaultSort ?? { ...DEFAULT_ROSTER_DEFAULT_SORT }
+    }
+  }
+
+  const promise = run()
+  pendingRosterDefaultSortPromise = promise
+  try {
+    return await promise
+  } finally {
+    if (pendingRosterDefaultSortPromise === promise) {
+      pendingRosterDefaultSortPromise = null
+    }
+  }
+}
+
+export async function setRosterDefaultSortSetting(
+  value: RosterDefaultSort
+): Promise<RosterDefaultSort> {
+  const normalized = normalizeRosterDefaultSort(value)
+  await updateSiteSetting('roster_default_sort', normalized)
+  return normalized
 }
 
 export async function getConfettiFallSpeedSetting(): Promise<number | null> {
@@ -1003,6 +1144,9 @@ export const updateSiteSetting = async (key: string, value: unknown) => {
   } else if (key === 'home_layout') {
     syncCachedHomeLayout(normalizeHomeLayout(value))
     invalidateCachedPublicHome()
+  } else if (key === 'roster_default_sort') {
+    syncCachedRosterDefaultSort(normalizeRosterDefaultSort(value))
+    publicCache.rosterPagedQueries.clear()
   }
 }
 export { FALLBACK_CAROUSEL_TEXTS }

@@ -78,6 +78,9 @@ const ContentPage = lazyWithRetry(() =>
 const HandbookPage = lazyWithRetry(() =>
   import('./pages/public/HandbookPage').then((m) => ({ default: m.HandbookPage }))
 )
+const PlayerListPage = lazyWithRetry(() =>
+  import('./pages/public/PlayerListPage').then((m) => ({ default: m.PlayerListPage }))
+)
 const RulesPage = lazyWithRetry(() =>
   import('./pages/public/RulesPage').then((m) => ({ default: m.RulesPage }))
 )
@@ -295,6 +298,14 @@ export default function App() {
                   element={
                     <Suspense fallback={<PublicPageSkeleton variant="content" />}>
                       <HandbookPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/player-list"
+                  element={
+                    <Suspense fallback={<PublicPageSkeleton variant="content" />}>
+                      <PlayerListPage />
                     </Suspense>
                   }
                 />

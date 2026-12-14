@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  DownloadSimple,
   IdentificationBadge,
   MagnifyingGlass,
   PencilSimple,
@@ -16,6 +17,7 @@ import {
   createAthlete,
   deleteAthlete,
   formatAthleteCode,
+  getAllAthletes,
   getAthleteById,
   getAthleteEntries,
   getAthletesPaged,
@@ -30,6 +32,13 @@ import { ACADEMIC_YEARS, getAcademicYearLabel } from '../../lib/academicYears'
 import { validateImageFile } from '../../lib/imageCompression'
 import { useToast } from '../../lib/ToastContext'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
+import { buildCsv, downloadCsv } from '../../lib/csv'
+import {
+  formatCsvDate,
+  sortAthletesForExport,
+  type AthleteExportSortField,
+  type SortDirection
+} from '../../lib/exportSort'
 import { getErrorMessage } from '../../lib/errors'
 import { formatPlayingRoles } from '../../lib/utils'
 import {
@@ -68,6 +77,17 @@ import {
   ADMIN_TEXTAREA,
   ADMIN_WELL
 } from '../../components/admin/adminStyles'
+
+const ATHLETE_EXPORT_SORT_OPTIONS: readonly {
+  value: AthleteExportSortField
+  label: string
+}[] = [
+  { value: 'athlete_code', label: 'Athlete code' },
+  { value: 'name', label: 'Name' },
+  { value: 'academic_year', label: 'Academic year' },
+  { value: 'roll_no', label: 'Roll no' },
+  { value: 'created_at', label: 'Date added' }
+]
 
 interface AdminAthletesProps {
   activeSeason: Season | null
@@ -144,6 +164,12 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
 
   // Register to sport panel state (single-athlete case of BulkRegisterPanel)
   const [isRegisterToSportOpen, setIsRegisterToSportOpen] = useState(false)
+
+  // CSV Export modal state
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false)
+  const [exportSortField, setExportSortField] = useState<AthleteExportSortField>('athlete_code')
+  const [exportSortDirection, setExportSortDirection] = useState<SortDirection>('asc')
+  const [isExporting, setIsExporting] = useState(false)
 
   useEffect(() => {
     isMountedRef.current = true
@@ -432,6 +458,37 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
     }
   }
 
+  const handleDownloadCsv = async () => {
+    try {
+      setIsExporting(true)
+      const allAthletes = await getAllAthletes()
+      const sortedList = sortAthletesForExport(allAthletes, {
+        field: exportSortField,
+        direction: exportSortDirection
+      })
+
+      const headers = ['Athlete Code', 'Name', 'Academic Year', 'Roll No', 'Date Added']
+      const rows = sortedList.map((athlete) => [
+        formatAthleteCode(athlete.athlete_code),
+        athlete.name,
+        athlete.academic_year || '1st',
+        athlete.roll_no || '',
+        formatCsvDate(athlete.created_at)
+      ])
+
+      const csvContent = buildCsv(headers, rows)
+      const today = new Date().toISOString().split('T')[0]
+      downloadCsv(`fieldr-athletes-${today}.csv`, csvContent)
+
+      showToast(`Exported ${sortedList.length} athletes to CSV`, 'success')
+      setIsExportModalOpen(false)
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to export CSV'), 'error')
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
   return (
     <div className={ADMIN_PAGE_WRAPPER}>
       {selectedAthlete ? (
@@ -685,16 +742,29 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
               )}
             </div>
 
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              leftIcon={Plus}
-              onClick={openCreateForm}
-              className="rounded-full px-5 self-start sm:self-auto"
-            >
-              New Athlete
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap shrink-0 self-start sm:self-auto">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                leftIcon={DownloadSimple}
+                onClick={() => setIsExportModalOpen(true)}
+                className="rounded-full"
+              >
+                Export CSV
+              </Button>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                leftIcon={Plus}
+                onClick={openCreateForm}
+                className="rounded-full px-5"
+              >
+                New Athlete
+              </Button>
+            </div>
           </header>
 
           {isAdmin && activeTab === 'registrations' ? (
@@ -1061,6 +1131,94 @@ export const AdminAthletes: React.FC<AdminAthletesProps> = ({
           >
             Delete Athlete
           </Button>
+        </div>
+      </Dialog>
+
+      {/* CSV Export Modal */}
+      <Dialog
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        title="Export Athletes CSV"
+        size="sm"
+        className={ADMIN_DIALOG_CLASS}
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="export-athletes-sort" className={ADMIN_LABEL}>
+              Sort by
+            </label>
+            <select
+              id="export-athletes-sort"
+              value={exportSortField}
+              onChange={(e) => setExportSortField(e.target.value as AthleteExportSortField)}
+              className={`${ADMIN_SELECT} w-full`}
+            >
+              {ATHLETE_EXPORT_SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className={ADMIN_LABEL}>Order</span>
+            <div
+              role="radiogroup"
+              aria-label="Sort order"
+              className="grid grid-cols-2 p-1 rounded-full bg-bg border border-border w-full"
+            >
+              {(
+                [
+                  { value: 'asc', label: 'Ascending' },
+                  { value: 'desc', label: 'Descending' }
+                ] as const
+              ).map((opt) => {
+                const isSelected = exportSortDirection === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={isExporting}
+                    onClick={() => setExportSortDirection(opt.value)}
+                    className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
+                      isSelected
+                        ? 'bg-surface text-text font-semibold shadow-sm border border-border/80'
+                        : 'text-muted hover:text-text font-medium border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-4 border-t border-border">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsExportModalOpen(false)}
+              className="rounded-full"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={DownloadSimple}
+              disabled={isExporting}
+              isLoading={isExporting}
+              onClick={handleDownloadCsv}
+              className="rounded-full px-4"
+            >
+              Download CSV
+            </Button>
+          </div>
         </div>
       </Dialog>
 

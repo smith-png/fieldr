@@ -253,6 +253,15 @@ export type PrimaryIconVariant = 'classic' | 'floodlights' | 'flames'
 
 export type HomeLayoutVariant = 'classic' | 'loop'
 
+export type RosterSortField = 'name' | 'player_code' | 'academic_year' | 'playing_role'
+
+export type RosterSortDirection = 'asc' | 'desc'
+
+export interface RosterDefaultSort {
+  field: RosterSortField
+  direction: RosterSortDirection
+}
+
 export interface SiteSettings {
   help_page?: PageContentSetting
   about_page?: PageContentSetting
@@ -264,6 +273,7 @@ export interface SiteSettings {
   primary_icon?: PrimaryIconVariant
   home_layout?: HomeLayoutVariant
   hero_sweep?: boolean
+  roster_default_sort?: RosterDefaultSort
   [key: string]: unknown
 }
 

@@ -3,6 +3,7 @@ import type {
   Athlete,
   Player,
   PublicPlayer,
+  RosterDefaultSort,
   Team
 } from '../../types'
 import { AppError } from '../errors'
@@ -21,6 +22,7 @@ import {
   isRealtimeSuppressed
 } from './client'
 import { getActiveSeason } from './seasons'
+import { getRosterDefaultSortSetting, normalizeRosterDefaultSort } from './site'
 import type {
   BulkRegisterParams,
   BulkRegisterResult,
@@ -342,8 +344,16 @@ const supabasePlayersService: PlayersServiceWithRefund = {
       query = query.or(searchFilter)
     }
 
+    const resolvedSort = params.sort
+      ? normalizeRosterDefaultSort(params.sort)
+      : await getRosterDefaultSortSetting()
+    const ascending = resolvedSort.direction === 'asc'
+
+    query = query.order(resolvedSort.field, { ascending, nullsFirst: false })
+    if (resolvedSort.field !== 'name') {
+      query = query.order('name', { ascending: true })
+    }
     query = query
-      .order('name', { ascending: true })
       .order('id', { ascending: true })
       .range(offset, offset + limit - 1)
 
@@ -949,6 +959,7 @@ export async function getPublicPlayersPaged(
         search?: string
         offset: number
         limit: number
+        sort?: RosterDefaultSort
       }
 ): Promise<{ players: PublicPlayer[]; totalCount: number; hasMore: boolean }> {
   if ('offset' in params) {
@@ -959,7 +970,8 @@ export async function getPublicPlayersPaged(
       academicYear: params.academicYear,
       search: params.search,
       cursor: String(params.offset),
-      pageSize: params.limit
+      pageSize: params.limit,
+      sort: params.sort
     })
     return {
       players: res.players,

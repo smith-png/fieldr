@@ -48,6 +48,12 @@ import {
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { getAcademicYearLabel } from '../../lib/academicYears'
+import { buildCsv, downloadCsv } from '../../lib/csv'
+import {
+  sortPlayersForExport,
+  type PlayerExportSortField,
+  type SortDirection
+} from '../../lib/exportSort'
 import { CONFLICT_TOAST_MESSAGE, getErrorMessage, isStaleConflictError } from '../../lib/errors'
 import {
   getCachedQuery,
@@ -81,6 +87,20 @@ import {
   ADMIN_TABLE_SHELL,
   ADMIN_WELL
 } from '../../components/admin/adminStyles'
+
+const PLAYER_EXPORT_SORT_OPTIONS: readonly {
+  value: PlayerExportSortField
+  label: string
+}[] = [
+  { value: 'player_code', label: 'Player code' },
+  { value: 'name', label: 'Name' },
+  { value: 'academic_year', label: 'Academic year' },
+  { value: 'playing_role', label: 'Playing role' },
+  { value: 'status', label: 'Status' },
+  { value: 'team', label: 'Team' },
+  { value: 'base_points', label: 'Base points' },
+  { value: 'purchase_price', label: 'Purchase price' }
+]
 
 interface AdminPlayersProps {
   activeSeason: Season | null
@@ -157,6 +177,8 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
   const [deleteConfirmPlayer, setDeleteConfirmPlayer] = useState<Player | null>(null)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [exportSport, setExportSport] = useState('all')
+  const [exportSortField, setExportSortField] = useState<PlayerExportSortField>('player_code')
+  const [exportSortDirection, setExportSortDirection] = useState<SortDirection>('asc')
   const [isExporting, setIsExporting] = useState(false)
 
   // Assignment Modal
@@ -592,21 +614,23 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
     }
   }
 
-  const sanitizeCsvValue = (val: string | number | null | undefined): string => {
-    if (val === null || val === undefined) return '""'
-    let str = String(val).replace(/"/g, '""')
-    if (/^[=+\-@]/.test(str)) {
-      str = `'${str}`
-    }
-    return `"${str}"`
-  }
-
   const handleDownloadCsv = async () => {
     if (!activeSeason) return
     try {
       setIsExporting(true)
       const sportArg = exportSport === 'all' ? undefined : exportSport
       const exportList = await exportPlayersForSport(activeSeason.id, sportArg)
+
+      const teamNameById = new Map<string, string>(
+        (Array.isArray(teams) ? teams : []).map((t) => [t.id, t.name])
+      )
+
+      const sortedList = sortPlayersForExport(exportList, {
+        field: exportSortField,
+        direction: exportSortDirection,
+        groupBySport: exportSport === 'all',
+        teamNameById
+      })
 
       const headers = [
         'Player Code',
@@ -616,43 +640,30 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
         'Secondary Role',
         'Academic Year',
         'Status',
-        'Team ID',
+        'Team',
         'Purchase Price',
         'Base Points'
       ]
 
-      const rows = exportList.map((p) => [
-        sanitizeCsvValue(p.player_code),
-        sanitizeCsvValue(p.name),
-        sanitizeCsvValue(p.sport),
-        sanitizeCsvValue(p.playing_role),
-        sanitizeCsvValue(p.playing_role_2 || ''),
-        sanitizeCsvValue(p.academic_year),
-        sanitizeCsvValue(p.status),
-        sanitizeCsvValue(p.team_id || ''),
-        sanitizeCsvValue(p.purchase_price || ''),
-        sanitizeCsvValue(p.base_points)
+      const rows = sortedList.map((p) => [
+        p.player_code,
+        p.name,
+        p.sport,
+        p.playing_role,
+        p.playing_role_2 || '',
+        p.academic_year,
+        p.status,
+        p.team_id ? teamNameById.get(p.team_id) ?? '' : '',
+        p.purchase_price ?? '',
+        p.base_points
       ])
 
-      const csvContent =
-        '\uFEFF' +
-        headers.join(',') +
-        '\n' +
-        rows.map((row) => row.join(',')).join('\n')
-
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
+      const csvContent = buildCsv(headers, rows)
       const today = new Date().toISOString().split('T')[0]
       const sportSlug = exportSport === 'all' ? 'all-sports' : exportSport.toLowerCase()
-      a.href = url
-      a.download = `fieldr-players-${sportSlug}-${today}.csv`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
+      downloadCsv(`fieldr-players-${sportSlug}-${today}.csv`, csvContent)
 
-      showToast(`Exported ${exportList.length} players to CSV`, 'success')
+      showToast(`Exported ${sortedList.length} players to CSV`, 'success')
       setIsExportModalOpen(false)
     } catch (err: unknown) {
       showToast(getErrorMessage(err, 'Failed to export CSV'), 'error')
@@ -1317,8 +1328,11 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
       >
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className={ADMIN_LABEL}>Sport</label>
+            <label htmlFor="export-players-sport" className={ADMIN_LABEL}>
+              Sport
+            </label>
             <select
+              id="export-players-sport"
               value={exportSport}
               onChange={(e) => setExportSport(e.target.value)}
               className={`${ADMIN_SELECT} w-full`}
@@ -1330,6 +1344,59 @@ export const AdminPlayers: React.FC<AdminPlayersProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="export-players-sort" className={ADMIN_LABEL}>
+              Sort by
+            </label>
+            <select
+              id="export-players-sort"
+              value={exportSortField}
+              onChange={(e) => setExportSortField(e.target.value as PlayerExportSortField)}
+              className={`${ADMIN_SELECT} w-full`}
+            >
+              {PLAYER_EXPORT_SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className={ADMIN_LABEL}>Order</span>
+            <div
+              role="radiogroup"
+              aria-label="Sort order"
+              className="grid grid-cols-2 p-1 rounded-full bg-bg border border-border w-full"
+            >
+              {(
+                [
+                  { value: 'asc', label: 'Ascending' },
+                  { value: 'desc', label: 'Descending' }
+                ] as const
+              ).map((opt) => {
+                const isSelected = exportSortDirection === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={isExporting}
+                    onClick={() => setExportSortDirection(opt.value)}
+                    className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
+                      isSelected
+                        ? 'bg-surface text-text font-semibold shadow-sm border border-border/80'
+                        : 'text-muted hover:text-text font-medium border border-transparent'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div className="flex justify-end gap-2.5 pt-4 border-t border-border">

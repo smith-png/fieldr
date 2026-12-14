@@ -14,6 +14,7 @@ import type {
   PublicTeam,
   PurseTransaction,
   PurseTransactionType,
+  RosterDefaultSort,
   Season,
   SeasonDeletionCounts,
   SiteSettings,
@@ -113,6 +114,7 @@ export interface PublicPlayersPagedParams {
   search?: string
   cursor?: string
   pageSize?: number
+  sort?: RosterDefaultSort
 }
 
 export interface PublicPlayersPagedResult {

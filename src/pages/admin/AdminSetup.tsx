@@ -26,6 +26,7 @@ import {
   DEFAULT_AUCTION_SETTINGS,
   DEFAULT_HOME_LAYOUT,
   DEFAULT_PRIMARY_ICON,
+  DEFAULT_ROSTER_DEFAULT_SORT,
   DEFAULT_TICKER_SPEED,
   addSportRole,
   createCarouselItem,
@@ -42,10 +43,12 @@ import {
   normalizeHeroSweep,
   normalizeHomeLayout,
   normalizePrimaryIcon,
+  normalizeRosterDefaultSort,
   normalizeTickerSpeed,
   renameSportRole,
   reorderSportRoles,
   saveAuctionSettings,
+  setRosterDefaultSortSetting,
   swapCarouselItems,
   triggerConfetti,
   updateCarouselItem,
@@ -53,6 +56,7 @@ import {
 } from '../../lib/data'
 import { publicCache } from '../../lib/publicCache'
 import { DEFAULT_PRIVACY_BODY, DEFAULT_PRIVACY_TITLE } from '../../lib/privacyDefaults'
+import { ADMIN_LABEL, ADMIN_SELECT } from '../../components/admin/adminStyles'
 import {
   Button,
   EmptyState,
@@ -126,6 +130,9 @@ import type {
   HomeLayoutVariant,
   PageContentSetting,
   PrimaryIconVariant,
+  RosterDefaultSort,
+  RosterSortDirection,
+  RosterSortField,
   Season,
   SiteSettings,
   Sport,
@@ -196,6 +203,24 @@ const PRIMARY_ICON_OPTIONS: readonly {
     label: 'Flames',
     description: 'Animated emerald flames'
   }
+]
+
+const ROSTER_SORT_FIELD_OPTIONS: readonly {
+  value: RosterSortField
+  label: string
+}[] = [
+  { value: 'name', label: 'Name' },
+  { value: 'player_code', label: 'Player code' },
+  { value: 'academic_year', label: 'Academic year' },
+  { value: 'playing_role', label: 'Playing role' }
+]
+
+const ROSTER_SORT_DIRECTION_OPTIONS: readonly {
+  value: RosterSortDirection
+  label: string
+}[] = [
+  { value: 'asc', label: 'Ascending' },
+  { value: 'desc', label: 'Descending' }
 ]
 
 const DEFAULT_CONFETTI_FALL_SPEED = 5
@@ -326,6 +351,21 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   const [heroSweep, setHeroSweep] = useState<boolean>(true)
   const [isSavingHeroSweep, setIsSavingHeroSweep] = useState<boolean>(false)
   const [heroSweepError, setHeroSweepError] = useState<string | null>(null)
+
+  // Default Roster Sort State (applies to all public sport roster pages)
+  const [savedRosterSort, setSavedRosterSort] = useState<RosterDefaultSort>(
+    DEFAULT_ROSTER_DEFAULT_SORT
+  )
+  const [rosterSortField, setRosterSortField] = useState<RosterSortField>(
+    DEFAULT_ROSTER_DEFAULT_SORT.field
+  )
+  const [rosterSortDirection, setRosterSortDirection] = useState<RosterSortDirection>(
+    DEFAULT_ROSTER_DEFAULT_SORT.direction
+  )
+  const [isSavingRosterSort, setIsSavingRosterSort] = useState<boolean>(false)
+  const [rosterSortSaved, setRosterSortSaved] = useState<boolean>(false)
+  const [rosterSortError, setRosterSortError] = useState<string | null>(null)
+  const rosterSortSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Test Confetti on Projector State (4s cooldown, 3s error message)
   const [isConfettiTestCoolingDown, setIsConfettiTestCoolingDown] = useState<boolean>(false)
@@ -490,6 +530,10 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       const loadedHomeLayout = normalizeHomeLayout(settings.home_layout)
       setSavedHomeLayout(loadedHomeLayout)
       setHomeLayout(loadedHomeLayout)
+      const loadedRosterSort = normalizeRosterDefaultSort(settings.roster_default_sort)
+      setSavedRosterSort(loadedRosterSort)
+      setRosterSortField(loadedRosterSort.field)
+      setRosterSortDirection(loadedRosterSort.direction)
       const initialPage = settings[selectedPageKey] as PageContentSetting | undefined
       if (initialPage) {
         setPageTitle(initialPage.title || '')
@@ -939,6 +983,9 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       if (homeLayoutSavedTimerRef.current) {
         clearTimeout(homeLayoutSavedTimerRef.current)
       }
+      if (rosterSortSavedTimerRef.current) {
+        clearTimeout(rosterSortSavedTimerRef.current)
+      }
     }
   }, [])
 
@@ -1000,6 +1047,59 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
     setHomeLayout(DEFAULT_HOME_LAYOUT)
     setHomeLayoutSaved(false)
     setHomeLayoutError(null)
+  }
+
+  const isRosterSortDirty =
+    rosterSortField !== savedRosterSort.field ||
+    rosterSortDirection !== savedRosterSort.direction
+
+  const isRosterSortDefault =
+    rosterSortField === DEFAULT_ROSTER_DEFAULT_SORT.field &&
+    rosterSortDirection === DEFAULT_ROSTER_DEFAULT_SORT.direction
+
+  const handleSaveRosterSort = async () => {
+    if (!isRosterSortDirty || isSavingRosterSort) return
+    try {
+      setIsSavingRosterSort(true)
+      setRosterSortError(null)
+      setRosterSortSaved(false)
+      const saved = await setRosterDefaultSortSetting({
+        field: rosterSortField,
+        direction: rosterSortDirection
+      })
+      setSavedRosterSort(saved)
+      setRosterSortField(saved.field)
+      setRosterSortDirection(saved.direction)
+      setSiteSettings((prev) => {
+        const next = { ...prev, roster_default_sort: saved }
+        publicCache.siteSettings = { loaded: true, value: next }
+        return next
+      })
+      setRosterSortSaved(true)
+      showToast('Default roster sort saved', 'success')
+      if (rosterSortSavedTimerRef.current) {
+        clearTimeout(rosterSortSavedTimerRef.current)
+      }
+      rosterSortSavedTimerRef.current = setTimeout(() => {
+        setRosterSortSaved(false)
+        rosterSortSavedTimerRef.current = null
+      }, 2500)
+    } catch (err) {
+      const msg = getErrorMessage(err, 'Failed to save default roster sort')
+      setRosterSortSaved(false)
+      setRosterSortError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setIsSavingRosterSort(false)
+    }
+  }
+
+  const handleResetRosterSort = () => {
+    if (isSavingRosterSort) return
+    setRosterSortField(DEFAULT_ROSTER_DEFAULT_SORT.field)
+    setRosterSortDirection(DEFAULT_ROSTER_DEFAULT_SORT.direction)
+    setRosterSortSaved(false)
+    setRosterSortError(null)
   }
 
   const showConfettiTestError = (message: string) => {
@@ -1389,7 +1489,8 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
   }
 
   const displayGroupDirty: Record<DisplayGroup, boolean> = {
-    homepage: isTickerSpeedDirty || isPrimaryIconDirty || isHomeLayoutDirty,
+    homepage:
+      isTickerSpeedDirty || isPrimaryIconDirty || isHomeLayoutDirty || isRosterSortDirty,
     auction: isAuctionFormDirty,
     effects: isConfettiSpeedDirty,
     media: false
@@ -2056,6 +2157,139 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                       isSavingHomeLayout
                         ? 'Saving...'
                         : homeLayoutSaved && !isHomeLayoutDirty
+                        ? 'Saved'
+                        : 'Save'
+                    }
+                    labels={['Save', 'Saving...', 'Saved']}
+                  />
+                </Button>
+              </div>
+            </section>
+
+            {/* Card 4: Default roster sort */}
+            <section className="bg-surface border border-border rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-syne font-bold text-lg sm:text-xl text-text tracking-tight">
+                    Default roster sort
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Choose the default sort order applied across all sports and public roster pages.
+                  </p>
+                </div>
+
+                <div className="shrink-0 self-start sm:self-center min-h-[20px] flex items-center">
+                  {rosterSortSaved && !isRosterSortDirty && (
+                    <span className="text-xs text-accent-bright inline-flex items-center gap-1">
+                      <Check size={14} weight="regular" />
+                      <span>Saved</span>
+                    </span>
+                  )}
+                  {isRosterSortDirty && (
+                    <span className="text-xs text-muted inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-accent-bright"
+                      />
+                      <span>Unsaved changes</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end max-w-xl">
+                <div className="space-y-1.5">
+                  <label htmlFor="setup-roster-sort-field" className={ADMIN_LABEL}>
+                    Sort by
+                  </label>
+                  <select
+                    id="setup-roster-sort-field"
+                    value={rosterSortField}
+                    disabled={isSavingRosterSort}
+                    onChange={(e) => {
+                      setRosterSortField(e.target.value as RosterSortField)
+                      setRosterSortSaved(false)
+                      setRosterSortError(null)
+                    }}
+                    className={`${ADMIN_SELECT} w-full`}
+                  >
+                    {ROSTER_SORT_FIELD_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className={ADMIN_LABEL}>Order</span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Default roster sort order"
+                    className="grid grid-cols-2 p-1 rounded-full bg-bg border border-border w-full"
+                  >
+                    {ROSTER_SORT_DIRECTION_OPTIONS.map((opt) => {
+                      const isSelected = rosterSortDirection === opt.value
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          disabled={isSavingRosterSort}
+                          onClick={() => {
+                            setRosterSortDirection(opt.value)
+                            setRosterSortSaved(false)
+                            setRosterSortError(null)
+                          }}
+                          className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright disabled:opacity-50 ${
+                            isSelected
+                              ? 'bg-surface text-text font-semibold shadow-sm border border-border/80'
+                              : 'text-muted hover:text-text font-medium border border-transparent'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {rosterSortError && (
+                <p role="alert" className="text-xs text-error">
+                  {rosterSortError}
+                </p>
+              )}
+
+              <div className="pt-4 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  leftIcon={ArrowCounterClockwise}
+                  disabled={isSavingRosterSort || isRosterSortDefault}
+                  onClick={handleResetRosterSort}
+                  className="rounded-full self-start sm:self-auto"
+                >
+                  Reset to default
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  leftIcon={FloppyDisk}
+                  disabled={!isRosterSortDirty || isSavingRosterSort}
+                  isLoading={isSavingRosterSort}
+                  onClick={() => void handleSaveRosterSort()}
+                  className="rounded-full px-5 self-end sm:self-auto"
+                >
+                  <SwapText
+                    text={
+                      isSavingRosterSort
+                        ? 'Saving...'
+                        : rosterSortSaved && !isRosterSortDirty
                         ? 'Saved'
                         : 'Save'
                     }

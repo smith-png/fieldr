@@ -399,15 +399,18 @@ export const HandbookSetupCard: React.FC = () => {
         className="flex flex-col lg:flex-row lg:items-end justify-between gap-4"
       >
         <div className="flex-1 max-w-xl">
-          <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
               htmlFor="admin-handbook-code"
               className="text-sm font-medium text-text"
             >
-              Access code
+              Access code (Handbook and Player List)
             </label>
-            <span className="text-xs text-muted">Empty locks page</span>
+            <span className="text-xs text-muted shrink-0">Empty locks pages</span>
           </div>
+          <p className="text-xs text-muted mb-2.5">
+            One code unlocks both the Handbook page and the hidden Player List page.
+          </p>
           <input
             id="admin-handbook-code"
             type="text"

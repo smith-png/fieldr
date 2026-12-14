@@ -26,6 +26,11 @@ import { EmptyState, SkeletonReveal } from '../../components/ui'
 import { BackToTopButton } from '../../components/ui/BackToTopButton'
 import { getActiveSeason } from '../../lib/data/seasons'
 import { getPublicPlayersPaged } from '../../lib/data/players'
+import {
+  DEFAULT_ROSTER_DEFAULT_SORT,
+  getRosterDefaultSortSetting,
+  getRosterDefaultSortSnapshot
+} from '../../lib/data/site'
 import { getPublicTeams, getRolesForSport, getSports } from '../../lib/data/teams'
 import { ACADEMIC_YEAR_VALUES } from '../../lib/academicYears'
 import { hasDataChanged, publicCache } from '../../lib/publicCache'
@@ -35,13 +40,18 @@ import {
   setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
-import type { PublicPlayer, PublicTeam } from '../../types'
+import type { PublicPlayer, PublicTeam, RosterDefaultSort } from '../../types'
 
 const ACADEMIC_YEAR_FILTER_OPTIONS = ['All', ...ACADEMIC_YEAR_VALUES] as const
 const KNOWN_SPORT_SLUGS = new Set(['cricket', 'futsal', 'volleyball'])
 
-function getRosterQueryKey(sport: string, year: string, role: string): string {
-  return `${sport}::${year}::${role}`
+function getRosterQueryKey(
+  sport: string,
+  year: string,
+  role: string,
+  sort: RosterDefaultSort
+): string {
+  return `${sport}::${year}::${role}::${sort.field}::${sort.direction}`
 }
 
 function parseYearParam(raw: string | null): string {
@@ -62,14 +72,23 @@ export const RosterSportPage: React.FC = () => {
   const initialYear = parseYearParam(searchParams.get('year'))
   const initialRole = parseRoleParam(searchParams.get('role'))
   const initialSportInfo = publicCache.rosterSportInfo.get(normalizedSport)
-  const initialQueryKey = getRosterQueryKey(normalizedSport, initialYear, initialRole)
-  const initialCachedQuery = publicCache.rosterPagedQueries.get(initialQueryKey)
+  const initialSortSnapshot = getRosterDefaultSortSnapshot()
+  const initialQueryKey = initialSortSnapshot
+    ? getRosterQueryKey(normalizedSport, initialYear, initialRole, initialSortSnapshot)
+    : null
+  const initialCachedQuery = initialQueryKey
+    ? publicCache.rosterPagedQueries.get(initialQueryKey)
+    : undefined
   const initialSeason = publicCache.activeSeason.value
   const initialTeams = initialSeason
     ? publicCache.teamsBySeason.get(initialSeason.id) || []
     : []
 
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [rosterSort, setRosterSort] = useState<RosterDefaultSort>(
+    initialSortSnapshot ?? DEFAULT_ROSTER_DEFAULT_SORT
+  )
+  const [isSortReady, setIsSortReady] = useState<boolean>(initialSortSnapshot !== null)
   const [teams, setTeams] = useState<PublicTeam[]>(initialTeams)
   const [selectedYear, setSelectedYear] = useState<string>(initialYear)
   const [selectedRole, setSelectedRole] = useState<string>(initialRole)
@@ -137,8 +156,8 @@ export const RosterSportPage: React.FC = () => {
       setIsSportValid(true)
     }
 
-    const defaultKey = getRosterQueryKey(normalizedSport, nextYear, nextRole)
-    const cachedQuery = publicCache.rosterPagedQueries.get(defaultKey)
+    const defaultKey = getRosterQueryKey(normalizedSport, nextYear, nextRole, rosterSort)
+    const cachedQuery = isSortReady ? publicCache.rosterPagedQueries.get(defaultKey) : undefined
     if (cachedQuery) {
       setPlayers(cachedQuery.players)
       setTotalCount(cachedQuery.totalCount)
@@ -154,7 +173,7 @@ export const RosterSportPage: React.FC = () => {
       setIsFilterLoading(false)
       setHasLoadedSportOnce(false)
     }
-  }, [normalizedSport, searchParams])
+  }, [normalizedSport, searchParams, rosterSort, isSortReady])
 
   // Keep filter state synced if query params change on the same sport route
   useEffect(() => {
@@ -200,6 +219,27 @@ export const RosterSportPage: React.FC = () => {
       }
     }
     void init()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  // Load admin-configured default roster sort once per page load (cached in memory)
+  useEffect(() => {
+    let mounted = true
+    getRosterDefaultSortSetting()
+      .then((resolved) => {
+        if (!mounted) return
+        setRosterSort((prev) =>
+          prev.field === resolved.field && prev.direction === resolved.direction
+            ? prev
+            : resolved
+        )
+        setIsSortReady(true)
+      })
+      .catch(() => {
+        if (mounted) setIsSortReady(true)
+      })
     return () => {
       mounted = false
     }
@@ -275,8 +315,9 @@ export const RosterSportPage: React.FC = () => {
 
   const handleSelectYear = (yr: string) => {
     if (yr === selectedYear) return
-    const nextKey = getRosterQueryKey(normalizedSport, yr, selectedRole)
-    const cached = searchActive ? undefined : publicCache.rosterPagedQueries.get(nextKey)
+    const nextKey = getRosterQueryKey(normalizedSport, yr, selectedRole, rosterSort)
+    const cached =
+      searchActive || !isSortReady ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedYear(yr)
     updateFilterParams(yr, selectedRole)
     if (cached) {
@@ -292,8 +333,9 @@ export const RosterSportPage: React.FC = () => {
 
   const handleSelectRole = (role: string) => {
     if (role === selectedRole) return
-    const nextKey = getRosterQueryKey(normalizedSport, selectedYear, role)
-    const cached = searchActive ? undefined : publicCache.rosterPagedQueries.get(nextKey)
+    const nextKey = getRosterQueryKey(normalizedSport, selectedYear, role, rosterSort)
+    const cached =
+      searchActive || !isSortReady ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedRole(role)
     updateFilterParams(selectedYear, role)
     if (cached) {
@@ -319,9 +361,9 @@ export const RosterSportPage: React.FC = () => {
     if (prevSearchRef.current === debouncedSearch) return
     const hadSearch = prevSearchRef.current !== ''
     prevSearchRef.current = debouncedSearch
-    if (debouncedSearch !== '' || !hadSearch) return
+    if (debouncedSearch !== '' || !hadSearch || !isSortReady) return
     const cached = publicCache.rosterPagedQueries.get(
-      getRosterQueryKey(normalizedSport, selectedYear, selectedRole)
+      getRosterQueryKey(normalizedSport, selectedYear, selectedRole, rosterSort)
     )
     if (cached) {
       setPlayers(cached.players)
@@ -329,16 +371,17 @@ export const RosterSportPage: React.FC = () => {
       setHasMore(cached.hasMore)
       setIsFilterLoading(false)
     }
-  }, [debouncedSearch, normalizedSport, selectedYear, selectedRole])
+  }, [debouncedSearch, normalizedSport, selectedYear, selectedRole, rosterSort, isSortReady])
 
   // Fetch players on filter change or pagination
   const fetchPlayers = useCallback(
     async (offset: number, append = false) => {
+      if (!isSortReady) return
       const canFetchImmediately =
         KNOWN_SPORT_SLUGS.has(normalizedSport) || (isSportChecked && isSportValid)
       if (!canFetchImmediately || (isSportChecked && !isSportValid)) return
 
-      const queryKey = getRosterQueryKey(normalizedSport, selectedYear, selectedRole)
+      const queryKey = getRosterQueryKey(normalizedSport, selectedYear, selectedRole, rosterSort)
       const cacheKey = `public:rosterSport:${queryKey}`
       const searchTerm = debouncedSearch
       const isSearching = searchTerm !== ''
@@ -376,7 +419,8 @@ export const RosterSportPage: React.FC = () => {
           playingRole: selectedRole === 'All' ? undefined : selectedRole,
           search: isSearching ? searchTerm : undefined,
           offset,
-          limit: 20
+          limit: 20,
+          sort: rosterSort
         })
 
         if (currentRequestId !== requestIdRef.current) return
@@ -424,22 +468,24 @@ export const RosterSportPage: React.FC = () => {
       }
     },
     [
+      isSortReady,
       isSportValid,
       isSportChecked,
       normalizedSport,
       selectedYear,
       selectedRole,
       debouncedSearch,
+      rosterSort,
       hasLoadedSportOnce
     ]
   )
 
   // Reset & refetch when filters change (or immediately on mount for known sports)
   useEffect(() => {
-    if (KNOWN_SPORT_SLUGS.has(normalizedSport) || (isSportChecked && isSportValid)) {
+    if (isSortReady && (KNOWN_SPORT_SLUGS.has(normalizedSport) || (isSportChecked && isSportValid))) {
       void fetchPlayers(0, false)
     }
-  }, [fetchPlayers, isSportChecked, isSportValid, normalizedSport])
+  }, [fetchPlayers, isSortReady, isSportChecked, isSportValid, normalizedSport])
 
   // Endless scroll observer
   useEffect(() => {

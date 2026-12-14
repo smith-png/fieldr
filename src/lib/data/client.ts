@@ -143,5 +143,9 @@ export const DEFAULT_SETTINGS: SiteSettings = {
     window_duration_seconds: 60
   },
   primary_icon: 'classic',
-  home_layout: 'classic'
+  home_layout: 'classic',
+  roster_default_sort: {
+    field: 'name',
+    direction: 'asc'
+  }
 }
