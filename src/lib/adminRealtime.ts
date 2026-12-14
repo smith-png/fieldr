@@ -17,6 +17,7 @@ type AdminRealtimeTableTopic =
   | 'teams'
   | 'purse_transactions'
   | 'auction_queue'
+  | 'queue_proposals'
   | 'seasons'
   | 'carousel_items'
   | 'site_settings'

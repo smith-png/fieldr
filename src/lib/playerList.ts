@@ -10,6 +10,7 @@ import { formatPoints, toNullableFiniteNumber } from './utils'
 
 export interface PlayerListRow {
   id: string
+  player_id: string
   athlete_code: number | null
   player_code: string
   roll_no: string
@@ -107,6 +108,10 @@ export function normalizePlayerListRows(
   const seenKeys = new Map<string, number>()
 
   return rawRows.map((raw, index) => {
+    const playerId =
+      raw.player_id === null || raw.player_id === undefined
+        ? ''
+        : String(raw.player_id).trim()
     const athleteCode = parseAthleteCode(
       raw.athlete_code as number | string | null | undefined
     )
@@ -126,7 +131,7 @@ export function normalizePlayerListRows(
       typeof raw.season_name === 'string' ? raw.season_name.trim() : ''
 
     const codePart =
-      athleteCode !== null ? String(athleteCode) : playerCode || `row-${index}`
+      playerId || (athleteCode !== null ? String(athleteCode) : playerCode || `row-${index}`)
     const baseKey = `${sport}::${codePart}`
     const dupCount = seenKeys.get(baseKey) ?? 0
     seenKeys.set(baseKey, dupCount + 1)
@@ -134,6 +139,7 @@ export function normalizePlayerListRows(
 
     return {
       id,
+      player_id: playerId,
       athlete_code: athleteCode,
       player_code: playerCode,
       roll_no: rollNo,
@@ -144,6 +150,12 @@ export function normalizePlayerListRows(
       season_name: seasonName
     }
   })
+}
+
+export function extractPlayerIdsInOrder(
+  rows: readonly Pick<PlayerListRow, 'player_id'>[]
+): string[] {
+  return rows.map((row) => row.player_id.trim()).filter(Boolean)
 }
 
 export function sortPlayerListRows(

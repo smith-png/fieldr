@@ -63,6 +63,7 @@ import {
 } from '../../components/admin/adminStyles'
 import { SquadAlertsTable } from '../../components/admin/SquadAlertsTable'
 import { QueueTable, type QueueTab } from '../../components/admin/auction/QueueTable'
+import { QueueProposalBanner } from '../../components/admin/auction/QueueProposalBanner'
 import { BidHistoryTable } from '../../components/admin/auction/BidHistoryTable'
 import { RecentSalesTable } from '../../components/admin/auction/RecentSalesTable'
 
@@ -1556,42 +1557,48 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
         />
 
         {/* 4. QUEUE RAIL (4th below 768px; sticky right rail on 768px+) */}
-        <QueueTable
-          className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-4 md:sticky md:top-4"
-          selectedSportName={selectedSportName}
-          queueTab={queueTab}
-          queuedPlayersCount={queuedPlayersForSport.length}
-          unsoldPlayersCount={queueUnsoldPlayers.length}
-          displayedQueuePlayers={displayedQueuePlayers}
-          matchingAddablePlayers={matchingAddablePlayers}
-          queuedPlayerIds={queuedPlayerIds}
-          stagePlayerId={stagePlayer?.id ?? null}
-          isIdleState={isIdleState}
-          isPending={isPending}
-          addPlayerSearch={addPlayerSearch}
-          bulkCodesInput={bulkCodesInput}
-          bulkResultMessage={bulkResultMessage}
-          unsoldSearch={unsoldSearch}
-          queueListRef={queueListRef}
-          onQueueScroll={(e) => {
-            queueScrollTopRef.current = e.currentTarget.scrollTop
-          }}
-          onSelectTab={setQueueTab}
-          onAddPlayerSearchChange={setAddPlayerSearch}
-          onBulkCodesInputChange={(val) => {
-            setBulkCodesInput(val)
-            if (bulkResultMessage) setBulkResultMessage(null)
-          }}
-          onUnsoldSearchChange={setUnsoldSearch}
-          onAddSinglePlayer={(player) => void handleQueueAddSinglePlayer(player)}
-          onBulkAdd={(e) => void handleQueueBulkAdd(e)}
-          onBringToStage={handleBringToStage}
-          onMovePlayer={(playerId, direction, e) =>
-            void handleQueueMovePlayer(playerId, direction, e)
-          }
-          onRemovePlayer={(playerId, e) => void handleQueueRemovePlayer(playerId, e)}
-          onRequestClearQueue={() => setIsClearQueueConfirmOpen(true)}
-        />
+        <div className="md:col-start-9 md:col-span-4 md:row-start-1 md:row-span-4 md:sticky md:top-4 flex flex-col gap-4 min-w-0">
+          <QueueTable
+            selectedSportName={selectedSportName}
+            queueTab={queueTab}
+            queuedPlayersCount={queuedPlayersForSport.length}
+            unsoldPlayersCount={queueUnsoldPlayers.length}
+            displayedQueuePlayers={displayedQueuePlayers}
+            matchingAddablePlayers={matchingAddablePlayers}
+            queuedPlayerIds={queuedPlayerIds}
+            stagePlayerId={stagePlayer?.id ?? null}
+            isIdleState={isIdleState}
+            isPending={isPending}
+            addPlayerSearch={addPlayerSearch}
+            bulkCodesInput={bulkCodesInput}
+            bulkResultMessage={bulkResultMessage}
+            unsoldSearch={unsoldSearch}
+            queueListRef={queueListRef}
+            onQueueScroll={(e) => {
+              queueScrollTopRef.current = e.currentTarget.scrollTop
+            }}
+            onSelectTab={setQueueTab}
+            onAddPlayerSearchChange={setAddPlayerSearch}
+            onBulkCodesInputChange={(val) => {
+              setBulkCodesInput(val)
+              if (bulkResultMessage) setBulkResultMessage(null)
+            }}
+            onUnsoldSearchChange={setUnsoldSearch}
+            onAddSinglePlayer={(player) => void handleQueueAddSinglePlayer(player)}
+            onBulkAdd={(e) => void handleQueueBulkAdd(e)}
+            onBringToStage={handleBringToStage}
+            onMovePlayer={(playerId, direction, e) =>
+              void handleQueueMovePlayer(playerId, direction, e)
+            }
+            onRemovePlayer={(playerId, e) => void handleQueueRemovePlayer(playerId, e)}
+            onRequestClearQueue={() => setIsClearQueueConfirmOpen(true)}
+          />
+          <QueueProposalBanner
+            seasonId={activeSeason.id}
+            players={players}
+            onQueueChanged={refreshQueueOnly}
+          />
+        </div>
 
         {/* 5 & 6. BID HISTORY & RECENT SALES (side by side on 768px+) */}
         <div className="md:col-start-1 md:col-span-8 md:row-start-4 min-w-0 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">

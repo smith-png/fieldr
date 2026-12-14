@@ -29,6 +29,7 @@ import {
   DownloadSimple,
   Lock,
   LockKeyOpen,
+  PaperPlaneTilt,
   WarningCircle
 } from '@phosphor-icons/react'
 import { BrandMark } from '../../components/layout/BrandMark'
@@ -40,7 +41,7 @@ import {
   PUBLIC_PAGE_SHELL,
   PUBLIC_PAGE_TITLE
 } from '../../components/public/publicStyles'
-import { Button, SkeletonBlock } from '../../components/ui'
+import { Button, Dialog, SkeletonBlock } from '../../components/ui'
 import { SuccessCheck } from '../../components/SuccessCheck'
 import { useShake } from '../../hooks/useShake'
 import { useToast } from '../../lib/ToastContext'
@@ -49,9 +50,12 @@ import {
   fetchPlayerListExport,
   verifyPlayerListAccessCode
 } from '../../lib/data/playerList'
+import { submitQueueProposal } from '../../lib/data/queueProposals'
 import { getSports } from '../../lib/data/teams'
+import { getErrorMessage } from '../../lib/errors'
 import type { SortDirection } from '../../lib/exportSort'
 import {
+  extractPlayerIdsInOrder,
   formatPlayerListBidPrice,
   formatPlayerListId,
   formatPlayerListStatus,
@@ -63,6 +67,26 @@ import { exportPlayerListPdf } from '../../lib/playerListPdf'
 import type { Sport } from '../../types'
 
 const HANDBOOK_SESSION_KEY = 'fieldr_handbook_access_code'
+const SENT_SESSION_KEY = 'fieldr_player_list_sent_times'
+
+function readSessionSentTimes(): Record<string, string> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = sessionStorage.getItem(SENT_SESSION_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const clean: Record<string, string> = {}
+      for (const [key, val] of Object.entries(parsed)) {
+        if (typeof val === 'string') clean[key] = val
+      }
+      return clean
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return {}
+}
 
 const SORT_SHORTCUTS: ReadonlyArray<{ field: PlayerListSortField; label: string }> = [
   { field: 'player_code', label: 'Player ID' },
@@ -255,6 +279,13 @@ export const PlayerListPage: React.FC = () => {
   } | null>({ field: 'player_code', direction: 'asc' })
   const [activeDragId, setActiveDragId] = useState<string | null>(null)
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false)
+  const [isSendDialogOpen, setIsSendDialogOpen] = useState<boolean>(false)
+  const [isSendingToAdmin, setIsSendingToAdmin] = useState<boolean>(false)
+  const [sendDialogError, setSendDialogError] = useState<string>('')
+  const [sendDialogSuccess, setSendDialogSuccess] = useState<boolean>(false)
+  const [sentTimesBySport, setSentTimesBySport] = useState<Record<string, string>>(() =>
+    readSessionSentTimes()
+  )
 
   const isMountedRef = useRef(true)
   const unlockReqIdRef = useRef(0)
@@ -466,9 +497,10 @@ export const PlayerListPage: React.FC = () => {
     await unlockWithCode(codeInput, false)
   }
 
-  const handleLock = () => {
+  const handleLock = (nextErrorMsg = '') => {
     try {
       sessionStorage.removeItem(HANDBOOK_SESSION_KEY)
+      sessionStorage.removeItem(SENT_SESSION_KEY)
     } catch {
       // Ignore storage access errors
     }
@@ -476,9 +508,13 @@ export const PlayerListPage: React.FC = () => {
     setLoadedRows([])
     setRows([])
     setCodeInput('')
-    setErrorMsg('')
+    setErrorMsg(nextErrorMsg)
     setLoadError('')
     setActiveDragId(null)
+    setIsSendDialogOpen(false)
+    setSendDialogError('')
+    setSendDialogSuccess(false)
+    setSentTimesBySport({})
   }
 
   const handleSortClick = (field: PlayerListSortField) => {
@@ -528,6 +564,8 @@ export const PlayerListPage: React.FC = () => {
   )
 
   const rowIds = useMemo(() => rows.map((r) => r.id), [rows])
+  const playerIdsToSend = useMemo(() => extractPlayerIdsInOrder(rows), [rows])
+  const lastSentTime = sentTimesBySport[selectedSport] ?? null
 
   const handleExportPdf = async () => {
     if (rows.length === 0 || isExportingPdf) return
@@ -552,6 +590,59 @@ export const PlayerListPage: React.FC = () => {
     }
   }
 
+  const handleOpenSendDialog = () => {
+    if (rows.length === 0 || isLoadingPlayers || isSendingToAdmin) return
+    setSendDialogError('')
+    setSendDialogSuccess(false)
+    setIsSendDialogOpen(true)
+  }
+
+  const handleCloseSendDialog = () => {
+    if (isSendingToAdmin) return
+    setIsSendDialogOpen(false)
+    setSendDialogError('')
+    setSendDialogSuccess(false)
+  }
+
+  const handleConfirmSendToAdmin = async () => {
+    if (!activeCode || isSendingToAdmin) return
+    const ids = extractPlayerIdsInOrder(rows)
+    setIsSendingToAdmin(true)
+    setSendDialogError('')
+
+    try {
+      await submitQueueProposal(activeCode, selectedSport, ids)
+      if (!isMountedRef.current) return
+      const timeLabel = new Date().toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+      setSentTimesBySport((prev) => {
+        const next = { ...prev, [selectedSport]: timeLabel }
+        try {
+          sessionStorage.setItem(SENT_SESSION_KEY, JSON.stringify(next))
+        } catch {
+          // Ignore storage access errors
+        }
+        return next
+      })
+      setSendDialogSuccess(true)
+    } catch (err) {
+      if (!isMountedRef.current) return
+      const message = getErrorMessage(err, 'Failed to send list to admin.')
+      toast.error(message)
+      if (message.trim().toLowerCase() === 'invalid code') {
+        handleLock('Invalid code.')
+        return
+      }
+      setSendDialogError(message)
+    } finally {
+      if (isMountedRef.current) {
+        setIsSendingToAdmin(false)
+      }
+    }
+  }
+
   const isUnlocked = activeCode !== null
 
   return (
@@ -564,7 +655,7 @@ export const PlayerListPage: React.FC = () => {
             variant="secondary"
             size="sm"
             leftIcon={Lock}
-            onClick={handleLock}
+            onClick={() => handleLock()}
             className="rounded-full min-h-[44px] px-4"
           >
             Lock
@@ -593,36 +684,57 @@ export const PlayerListPage: React.FC = () => {
             </div>
 
             {isUnlocked && (
-              <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
-                <label htmlFor="player-list-sport" className="sr-only">
-                  Sport
-                </label>
-                <select
-                  id="player-list-sport"
-                  value={selectedSport}
-                  onChange={(e) => setSelectedSport(e.target.value)}
-                  disabled={isLoadingPlayers}
-                  className="min-h-[44px] bg-bg border border-border rounded-full px-4 py-2 text-sm font-medium text-text focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 cursor-pointer disabled:opacity-50"
-                >
-                  {sports.map((sport) => (
-                    <option key={sport.id} value={sport.name}>
-                      {sport.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-col sm:items-end gap-1.5">
+                <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                  <label htmlFor="player-list-sport" className="sr-only">
+                    Sport
+                  </label>
+                  <select
+                    id="player-list-sport"
+                    value={selectedSport}
+                    onChange={(e) => setSelectedSport(e.target.value)}
+                    disabled={isLoadingPlayers}
+                    className="min-h-[44px] bg-bg border border-border rounded-full px-4 py-2 text-sm font-medium text-text focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 cursor-pointer disabled:opacity-50"
+                  >
+                    {sports.map((sport) => (
+                      <option key={sport.id} value={sport.name}>
+                        {sport.name}
+                      </option>
+                    ))}
+                  </select>
 
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="md"
-                  leftIcon={DownloadSimple}
-                  isLoading={isExportingPdf}
-                  disabled={rows.length === 0 || isLoadingPlayers || isExportingPdf}
-                  onClick={handleExportPdf}
-                  className="rounded-full min-h-[44px] px-5"
-                >
-                  Export PDF
-                </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    leftIcon={PaperPlaneTilt}
+                    isLoading={isSendingToAdmin}
+                    disabled={rows.length === 0 || isLoadingPlayers || isSendingToAdmin}
+                    onClick={handleOpenSendDialog}
+                    className="rounded-full min-h-[44px] px-5"
+                  >
+                    Send to admin
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    leftIcon={DownloadSimple}
+                    isLoading={isExportingPdf}
+                    disabled={rows.length === 0 || isLoadingPlayers || isExportingPdf}
+                    onClick={handleExportPdf}
+                    className="rounded-full min-h-[44px] px-5"
+                  >
+                    Export PDF
+                  </Button>
+                </div>
+
+                {lastSentTime && (
+                  <span className="text-xs font-mono text-muted tabular-nums">
+                    Sent {lastSentTime}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -786,6 +898,81 @@ export const PlayerListPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      <Dialog
+        isOpen={isSendDialogOpen}
+        onClose={handleCloseSendDialog}
+        title={sendDialogSuccess ? 'Sent to admin' : 'Send to admin'}
+        size="sm"
+      >
+        {sendDialogSuccess ? (
+          <div className="space-y-5">
+            <div className="flex items-center gap-3 rounded-2xl bg-bg border border-border px-4 py-3.5">
+              <SuccessCheck size={22} className="text-accent-bright shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-text">Sent to admin</p>
+                <p className="text-xs text-muted mt-0.5">
+                  {playerIdsToSend.length} {selectedSport}{' '}
+                  {playerIdsToSend.length === 1 ? 'player' : 'players'} sent in your current order.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={handleCloseSendDialog}
+                className="rounded-full min-h-[44px] px-6"
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {sendDialogError && (
+              <div className={PUBLIC_ERROR_BANNER}>
+                <WarningCircle size={18} weight="regular" className="text-error shrink-0" />
+                <span>{sendDialogError}</span>
+              </div>
+            )}
+
+            <p className="text-sm text-text leading-relaxed">
+              Send {playerIdsToSend.length} {selectedSport}{' '}
+              {playerIdsToSend.length === 1 ? 'player' : 'players'} to the admin in this order?
+              The admin can accept or reject it. A previous pending list for this sport will be
+              replaced.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={isSendingToAdmin}
+                onClick={handleCloseSendDialog}
+                className="rounded-full min-h-[44px] px-5"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                leftIcon={PaperPlaneTilt}
+                isLoading={isSendingToAdmin}
+                disabled={isSendingToAdmin}
+                onClick={() => void handleConfirmSendToAdmin()}
+                className="rounded-full min-h-[44px] px-5"
+              >
+                Send
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </div>
   )
 }

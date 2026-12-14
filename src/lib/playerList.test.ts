@@ -4,6 +4,7 @@ import {
   buildPlayerListPdfFilename,
   buildPlayerListPdfRows,
   computePlayerListStats,
+  extractPlayerIdsInOrder,
   formatPlayerListBidPrice,
   formatPlayerListId,
   formatPlayerListStatus,
@@ -14,7 +15,8 @@ import {
 
 const SAMPLE_ROWS: PlayerListRow[] = [
   {
-    id: 'Cricket::40',
+    id: 'Cricket::uuid-40',
+    player_id: 'uuid-40',
     athlete_code: 40,
     player_code: '',
     roll_no: 'R-10',
@@ -25,7 +27,8 @@ const SAMPLE_ROWS: PlayerListRow[] = [
     season_name: 'Season 2'
   },
   {
-    id: 'Cricket::2',
+    id: 'Cricket::uuid-2',
+    player_id: 'uuid-2',
     athlete_code: 2,
     player_code: '',
     roll_no: 'R-2',
@@ -36,7 +39,8 @@ const SAMPLE_ROWS: PlayerListRow[] = [
     season_name: 'Season 2'
   },
   {
-    id: 'Cricket::5',
+    id: 'Cricket::uuid-5',
+    player_id: 'uuid-5',
     athlete_code: 5,
     player_code: '',
     roll_no: '',
@@ -47,7 +51,8 @@ const SAMPLE_ROWS: PlayerListRow[] = [
     season_name: 'Season 2'
   },
   {
-    id: 'Cricket::row-missing',
+    id: 'Cricket::uuid-missing',
+    player_id: 'uuid-missing',
     athlete_code: null,
     player_code: '',
     roll_no: 'R-1',
@@ -170,10 +175,11 @@ describe('buildPlayerListPdfRows, stats, and formatting', () => {
     expect(formatPlayerListBidPrice(0)).toBe('0')
   })
 
-  it('normalizes raw RPC rows including integer athlete_code and guarantees unique ids', () => {
+  it('normalizes raw RPC rows including player_id and integer athlete_code and guarantees unique ids', () => {
     const rows = normalizePlayerListRows(
       [
         {
+          player_id: '11111111-1111-1111-1111-111111111111',
           athlete_code: 40,
           player_code: '',
           roll_no: '101',
@@ -184,6 +190,7 @@ describe('buildPlayerListPdfRows, stats, and formatting', () => {
           season_name: 'Season 3'
         },
         {
+          player_id: '11111111-1111-1111-1111-111111111111',
           athlete_code: 40,
           player_code: '',
           roll_no: null,
@@ -197,12 +204,23 @@ describe('buildPlayerListPdfRows, stats, and formatting', () => {
       'Futsal'
     )
 
+    expect(rows[0].player_id).toBe('11111111-1111-1111-1111-111111111111')
     expect(rows[0].athlete_code).toBe(40)
     expect(formatPlayerListId(rows[0])).toBe('#0040')
     expect(rows[0].bid_price).toBe(1500)
     expect(rows[1].bid_price).toBeNull()
     expect(rows[1].roll_no).toBe('')
     expect(rows[0].id).not.toBe(rows[1].id)
+  })
+
+  it('extracts player_ids in the exact current arranged order and omits blanks', () => {
+    const arranged = [
+      SAMPLE_ROWS[2],
+      { ...SAMPLE_ROWS[0], player_id: '  ' },
+      SAMPLE_ROWS[1],
+      SAMPLE_ROWS[0]
+    ]
+    expect(extractPlayerIdsInOrder(arranged)).toEqual(['uuid-5', 'uuid-2', 'uuid-40'])
   })
 
   it('builds the expected dated PDF filename', () => {
