@@ -1,0 +1,690 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { AXES, COLOR_HEX, Cube, axisIndex, type Axis, type Dir, type Move } from './engine';
+
+export interface SceneEvents {
+  /** A drag was released past the turn threshold. Fires before the snap animation. */
+  onUserTurn(move: Move, t: number): void;
+  /** A turn finished and the model is up to date. */
+  onTurnDone(move: Move, source: 'user' | 'queue', t: number): void;
+  /** Any pointer interaction began. */
+  onInteract?(): void;
+}
+
+type Tween = {
+  start: number;
+  dur: number;
+  ease: (t: number) => number;
+  step: (k: number) => void;
+  done: () => void;
+};
+
+const HALF = Math.PI / 2;
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeOutBack = (t: number) => {
+  const c1 = 1.05;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+
+const unit = (axis: Axis, sign: number) => {
+  const v = new THREE.Vector3();
+  v.setComponent(axisIndex(axis), sign);
+  return v;
+};
+
+interface DragTurn {
+  mode: 'turn';
+  axis: Axis; // rotation axis
+  dirSign: 1 | -1; // rotation about +axis equals dirSign * (angle about a)
+  layer: number;
+  pivot: THREE.Group;
+  objs: THREE.Object3D[];
+  startX: number;
+  startY: number;
+  sx: number; // unit screen vector of the drag direction
+  sy: number;
+  pxPerUnit: number;
+  radius: number;
+  sign: 1 | -1;
+  angle: number; // current rotation about +axis
+  vProj: number; // smoothed px/ms along the drag direction
+  lastProj: number;
+  lastT: number;
+}
+type Drag =
+  | { mode: 'pending'; startX: number; startY: number; hit: Hit }
+  | { mode: 'orbit'; lastX: number; lastY: number }
+  | DragTurn
+  | null;
+interface Hit {
+  point: THREE.Vector3;
+  id: number;
+  axis: Axis;
+  sign: 1 | -1;
+}
+
+export class CubeScene {
+  cube: Cube;
+  inputLocked = false;
+
+  private container: HTMLElement;
+  private events: SceneEvents;
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
+  private canvas: HTMLCanvasElement;
+  private cubeRoot = new THREE.Group();
+  private objs = new Map<number, THREE.Group>();
+  private mats: THREE.MeshStandardMaterial[] = [];
+  private bodyMat: THREE.MeshStandardMaterial;
+  private bodyGeo: THREE.BufferGeometry;
+  private stickerGeo: THREE.BufferGeometry;
+  private floor: THREE.Mesh;
+  private floorTex: THREE.CanvasTexture;
+  private envTex: THREE.Texture;
+  private ro: ResizeObserver;
+  private raf = 0;
+  private lastFrame = performance.now();
+  private tweens: Tween[] = [];
+  private ray = new THREE.Raycaster();
+  private ndc = new THREE.Vector2();
+  private pointers = new Map<number, { x: number; y: number }>();
+  private drag: Drag = null;
+  private pinchStart = 0;
+  private pinchZoom = 1;
+  private turning = false;
+  private intro = false;
+  private idleDrift = true;
+  private lastInteract = performance.now();
+  private reduced = false;
+  private mq: MediaQueryList | null = null;
+  private onMq = () => {
+    this.reduced = !!this.mq?.matches;
+  };
+
+  private az = -0.62;
+  private pol = 1.08;
+  private velAz = 0;
+  private velPol = 0;
+  private dist = 14;
+  private zoom = 1;
+  private disposed = false;
+
+  constructor(container: HTMLElement, size: number, events: SceneEvents) {
+    this.container = container;
+    this.events = events;
+    this.cube = new Cube(size);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    this.canvas = this.renderer.domElement;
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;';
+    container.appendChild(this.canvas);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.envTex = pmrem.fromScene(room, 0.04).texture;
+    pmrem.dispose();
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.55;
+
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+    const key = new THREE.DirectionalLight(0xffffff, 1.5);
+    key.position.set(5, 9, 7);
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0xbfe6d0, 0.5);
+    rim.position.set(-6, 3, -7);
+    this.scene.add(rim);
+
+    this.mats = COLOR_HEX.map((hex) => {
+      const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0 });
+      m.emissive = new THREE.Color(hex);
+      m.emissiveIntensity = 0;
+      return m;
+    });
+    this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f1110, roughness: 0.55, metalness: 0.15 });
+    this.bodyGeo = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.09);
+    this.stickerGeo = makeStickerGeometry();
+
+    this.floorTex = makeFloorTexture();
+    this.floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: this.floorTex, transparent: true, depthWrite: false, opacity: 1 }),
+    );
+    this.floor.rotation.x = -HALF;
+    this.floor.renderOrder = -1;
+    this.scene.add(this.floor);
+
+    this.scene.add(this.cubeRoot);
+
+    this.mq = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+    this.reduced = !!this.mq?.matches;
+    this.mq?.addEventListener?.('change', this.onMq);
+
+    this.canvas.addEventListener('pointerdown', this.onDown);
+    this.canvas.addEventListener('pointermove', this.onMove);
+    this.canvas.addEventListener('pointerup', this.onUp);
+    this.canvas.addEventListener('pointercancel', this.onUp);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(container);
+    this.resize();
+
+    this.build(true);
+    this.dist = this.fitDistance() * 1.5;
+    this.loop();
+  }
+
+  // ---- public API ----------------------------------------------------------
+
+  get busy(): boolean {
+    return this.turning || this.intro || this.drag?.mode === 'turn';
+  }
+
+  get size(): number {
+    return this.cube.n;
+  }
+
+  setIdleDrift(on: boolean) {
+    this.idleDrift = on;
+  }
+
+  setSize(n: number) {
+    this.cube = new Cube(n);
+    this.build(true);
+  }
+
+  /** Back to a solved cube of the same size. */
+  resetSolved(animated: boolean) {
+    this.cube.reset();
+    this.build(animated);
+  }
+
+  async playMoves(moves: Move[], msPerMove: number): Promise<void> {
+    for (const m of moves) {
+      if (this.disposed) return;
+      await this.turnMove(m, this.reduced ? 1 : msPerMove);
+    }
+  }
+
+  celebrate() {
+    if (this.reduced) return;
+    const total = 1500;
+    this.addTween(total, (t) => t, (k) => {
+      const ms = k * total;
+      this.mats.forEach((m, i) => {
+        const local = clamp((ms - i * 90) / 700, 0, 1);
+        m.emissiveIntensity = 0.55 * Math.sin(Math.PI * local);
+      });
+      const pop = 1 + 0.05 * Math.sin(Math.PI * clamp(k * 1.6, 0, 1));
+      this.cubeRoot.scale.setScalar(pop);
+    }, () => {
+      this.mats.forEach((m) => (m.emissiveIntensity = 0));
+      this.cubeRoot.scale.setScalar(1);
+    });
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.ro.disconnect();
+    this.mq?.removeEventListener?.('change', this.onMq);
+    this.canvas.removeEventListener('pointerdown', this.onDown);
+    this.canvas.removeEventListener('pointermove', this.onMove);
+    this.canvas.removeEventListener('pointerup', this.onUp);
+    this.canvas.removeEventListener('pointercancel', this.onUp);
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    this.bodyGeo.dispose();
+    this.stickerGeo.dispose();
+    this.bodyMat.dispose();
+    this.mats.forEach((m) => m.dispose());
+    this.floor.geometry.dispose();
+    (this.floor.material as THREE.Material).dispose();
+    this.floorTex.dispose();
+    this.envTex.dispose();
+    this.renderer.dispose();
+    this.canvas.remove();
+  }
+
+  // ---- building ------------------------------------------------------------
+
+  private clearCubies() {
+    for (const g of this.objs.values()) this.cubeRoot.remove(g);
+    this.objs.clear();
+    this.tweens = [];
+    this.turning = false;
+    this.drag = null;
+  }
+
+  private build(animate: boolean) {
+    this.clearCubies();
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    for (const c of this.cube.cubies) {
+      const g = new THREE.Group();
+      g.userData.id = c.id;
+      g.add(new THREE.Mesh(this.bodyGeo, this.bodyMat));
+      for (const s of c.stickers) {
+        const m = new THREE.Mesh(this.stickerGeo, this.mats[s.color]);
+        const n = new THREE.Vector3(...s.n);
+        m.quaternion.setFromUnitVectors(zAxis, n);
+        m.position.copy(n).multiplyScalar(0.47);
+        m.userData.n0 = n;
+        g.add(m);
+      }
+      this.cubeRoot.add(g);
+      this.objs.set(c.id, g);
+    }
+    this.syncAll();
+
+    const n = this.cube.n;
+    this.floor.scale.setScalar(n * 2.6);
+    this.floor.position.y = -(n / 2 + 0.6);
+
+    if (!animate || this.reduced) {
+      this.intro = false;
+      return;
+    }
+    this.intro = true;
+    const items = this.cube.cubies.map((c, i, arr) => {
+      const g = this.objs.get(c.id)!;
+      const home = g.position.clone();
+      const homeQ = g.quaternion.clone();
+      const dir = home.clone().normalize();
+      if (dir.lengthSq() === 0) dir.set(0, 1, 0);
+      const from = home.clone().add(dir.multiplyScalar(2.2 + Math.random() * 1.6)).add(
+        new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2),
+      );
+      const fromQ = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+      );
+      return { g, home, homeQ, from, fromQ, delay: (i / arr.length) * 0.45 + Math.random() * 0.12 };
+    });
+    const total = 1500;
+    const each = 0.75;
+    this.addTween(total, (t) => t, (k) => {
+      const sec = (k * total) / 1000;
+      for (const it of items) {
+        const lk = easeOutCubic(clamp((sec - it.delay) / each, 0, 1));
+        it.g.position.lerpVectors(it.from, it.home, lk);
+        it.g.quaternion.slerpQuaternions(it.fromQ, it.homeQ, lk);
+        it.g.scale.setScalar(0.2 + 0.8 * lk);
+      }
+    }, () => {
+      this.syncAll();
+      this.intro = false;
+    });
+  }
+
+  private syncCubie(id: number) {
+    const c = this.cube.byId(id);
+    const g = this.objs.get(id);
+    if (!c || !g) return;
+    g.position.set(c.p[0] / 2, c.p[1] / 2, c.p[2] / 2);
+    const r = c.r;
+    const m4 = new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
+    g.quaternion.setFromRotationMatrix(m4);
+    g.scale.setScalar(1);
+  }
+
+  private syncAll() {
+    for (const c of this.cube.cubies) this.syncCubie(c.id);
+  }
+
+  // ---- turning -------------------------------------------------------------
+
+  private beginPivot(axis: Axis, layer: number) {
+    const pivot = new THREE.Group();
+    this.cubeRoot.add(pivot);
+    const objs: THREE.Object3D[] = [];
+    for (const c of this.cube.layerCubies(axis, layer)) {
+      const g = this.objs.get(c.id)!;
+      pivot.attach(g);
+      objs.push(g);
+    }
+    return { pivot, objs };
+  }
+
+  /** Put the cubies back on the cube root and snap them to the model. */
+  private endPivot(pivot: THREE.Group, objs: THREE.Object3D[], move: Move | null) {
+    for (const o of objs) this.cubeRoot.attach(o);
+    this.cubeRoot.remove(pivot);
+    if (move) this.cube.apply(move);
+    for (const o of objs) this.syncCubie(o.userData.id);
+  }
+
+  private turnMove(m: Move, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.turning = true;
+      const { pivot, objs } = this.beginPivot(m.axis, m.layer);
+      const target = m.dir * HALF;
+      this.addTween(ms, easeInOut, (k) => {
+        pivot.rotation[m.axis] = target * k;
+      }, () => {
+        this.endPivot(pivot, objs, m);
+        this.turning = false;
+        this.events.onTurnDone(m, 'queue', performance.now());
+        resolve();
+      });
+    });
+  }
+
+  private finishDrag(d: DragTurn) {
+    const thr = 0.28 * HALF;
+    let commit = 0; // -1, 0, 1 about +axis
+    if (Math.abs(d.angle) > thr) commit = Math.sign(d.angle);
+    else if (Math.abs(d.vProj) > 0.5 && Math.abs(d.angle) > 0.05) commit = d.dirSign * Math.sign(d.vProj);
+    const move: Move | null = commit
+      ? { axis: d.axis, layer: d.layer, dir: commit as Dir }
+      : null;
+    if (move) this.events.onUserTurn(move, performance.now());
+    const target = commit * HALF;
+    const from = d.angle;
+    const dur = this.reduced ? 1 : 110 + 110 * (Math.abs(target - from) / HALF);
+    this.drag = null;
+    this.turning = true;
+    this.addTween(dur, easeOutBack, (k) => {
+      d.pivot.rotation[d.axis] = from + (target - from) * k;
+    }, () => {
+      this.endPivot(d.pivot, d.objs, move);
+      this.turning = false;
+      if (move) this.events.onTurnDone(move, 'user', performance.now());
+    });
+  }
+
+  // ---- input ---------------------------------------------------------------
+
+  private pick(clientX: number, clientY: number): Hit | null {
+    const r = this.canvas.getBoundingClientRect();
+    this.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    const hit = this.ray.intersectObjects(this.cubeRoot.children, true)[0];
+    if (!hit) return null;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && o.userData.id === undefined) o = o.parent;
+    if (!o) return null;
+    const nrm = new THREE.Vector3();
+    if (hit.object.userData.n0) nrm.copy(hit.object.userData.n0).transformDirection(o.matrixWorld);
+    else if (hit.face) nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    else return null;
+    let axis: Axis = 'x';
+    let best = -1;
+    for (const a of AXES) {
+      const v = Math.abs(nrm.getComponent(axisIndex(a)));
+      if (v > best) {
+        best = v;
+        axis = a;
+      }
+    }
+    return { point: hit.point.clone(), id: o.userData.id, axis, sign: nrm.getComponent(axisIndex(axis)) >= 0 ? 1 : -1 };
+  }
+
+  private toPx(p: THREE.Vector3) {
+    const r = this.canvas.getBoundingClientRect();
+    const v = p.clone().project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * r.width, y: (-v.y * 0.5 + 0.5) * r.height };
+  }
+
+  private startTurn(h: Hit, dx: number, dy: number, startX: number, startY: number): DragTurn | null {
+    const p0 = this.toPx(h.point);
+    let best: { t: Axis; sx: number; sy: number; len: number; score: number } | null = null;
+    for (const t of AXES) {
+      if (t === h.axis) continue;
+      const q = h.point.clone();
+      q.setComponent(axisIndex(t), q.getComponent(axisIndex(t)) + 1);
+      const p1 = this.toPx(q);
+      const sx = p1.x - p0.x;
+      const sy = p1.y - p0.y;
+      const len = Math.hypot(sx, sy) || 1e-6;
+      const score = Math.abs((dx * sx + dy * sy) / len);
+      if (!best || score > best.score) best = { t, sx, sy, len, score };
+    }
+    if (!best) return null;
+    const along = dx * best.sx + dy * best.sy;
+    const sign: 1 | -1 = along >= 0 ? 1 : -1;
+    const nv = unit(h.axis, h.sign);
+    const v = unit(best.t, sign);
+    const a = nv.clone().cross(v); // axis-aligned, signed
+    let axis: Axis = 'x';
+    for (const ax of AXES) if (Math.abs(a.getComponent(axisIndex(ax))) > 0.5) axis = ax;
+    const dirSign: 1 | -1 = a.getComponent(axisIndex(axis)) >= 0 ? 1 : -1;
+    const cubie = this.cube.byId(h.id);
+    if (!cubie) return null;
+    const layer = this.cube.index(cubie, axis);
+    const rel = h.point.clone();
+    rel.setComponent(axisIndex(axis), 0);
+    const radius = Math.max(0.9, rel.length());
+    const { pivot, objs } = this.beginPivot(axis, layer);
+    return {
+      mode: 'turn',
+      axis,
+      dirSign,
+      layer,
+      pivot,
+      objs,
+      startX,
+      startY,
+      sx: best.sx / best.len,
+      sy: best.sy / best.len,
+      pxPerUnit: best.len,
+      radius,
+      sign,
+      angle: 0,
+      vProj: 0,
+      lastProj: 0,
+      lastT: performance.now(),
+    };
+  }
+
+  private onDown = (e: PointerEvent) => {
+    this.canvas.setPointerCapture(e.pointerId);
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.lastInteract = performance.now();
+    this.events.onInteract?.();
+    if (this.pointers.size === 2) {
+      this.cancelDrag();
+      const [a, b] = [...this.pointers.values()];
+      this.pinchStart = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      this.pinchZoom = this.zoom;
+      return;
+    }
+    if (this.pointers.size > 1) return;
+    const hit = !this.inputLocked && !this.busy ? this.pick(e.clientX, e.clientY) : null;
+    this.drag = hit
+      ? { mode: 'pending', startX: e.clientX, startY: e.clientY, hit }
+      : { mode: 'orbit', lastX: e.clientX, lastY: e.clientY };
+    this.velAz = 0;
+    this.velPol = 0;
+  };
+
+  private cancelDrag() {
+    const d = this.drag;
+    if (d && d.mode === 'turn') {
+      this.endPivot(d.pivot, d.objs, null);
+    }
+    this.drag = null;
+  }
+
+  private onMove = (e: PointerEvent) => {
+    const p = this.pointers.get(e.pointerId);
+    if (!p) return;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    this.lastInteract = performance.now();
+    if (this.pointers.size === 2) {
+      const [a, b] = [...this.pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      this.zoom = clamp(this.pinchZoom * (this.pinchStart / d), 0.55, 1.7);
+      return;
+    }
+    const d = this.drag;
+    if (!d) return;
+    if (d.mode === 'orbit') {
+      const dx = e.clientX - d.lastX;
+      const dy = e.clientY - d.lastY;
+      d.lastX = e.clientX;
+      d.lastY = e.clientY;
+      this.az -= dx * 0.0065;
+      this.pol = clamp(this.pol - dy * 0.0065, 0.12, Math.PI - 0.12);
+      this.velAz = -dx * 0.0065;
+      this.velPol = -dy * 0.0065;
+    } else if (d.mode === 'pending') {
+      const dx = e.clientX - d.startX;
+      const dy = e.clientY - d.startY;
+      if (Math.hypot(dx, dy) > 9) {
+        const t = this.startTurn(d.hit, dx, dy, d.startX, d.startY);
+        this.drag = t;
+        if (t) this.updateTurn(t, e.clientX, e.clientY);
+      }
+    } else {
+      this.updateTurn(d, e.clientX, e.clientY);
+    }
+  };
+
+  private updateTurn(d: DragTurn, x: number, y: number) {
+    const proj = ((x - d.startX) * d.sx + (y - d.startY) * d.sy) * d.sign; // px along the drag direction
+    const aboutA = proj / d.pxPerUnit / d.radius;
+    d.angle = clamp(d.dirSign * aboutA, -HALF * 1.12, HALF * 1.12);
+    d.pivot.rotation[d.axis] = d.angle;
+    const now = performance.now();
+    const dt = Math.max(1, now - d.lastT);
+    d.vProj = d.vProj * 0.6 + ((proj - d.lastProj) / dt) * 0.4;
+    d.lastProj = proj;
+    d.lastT = now;
+  }
+
+  private onUp = (e: PointerEvent) => {
+    this.pointers.delete(e.pointerId);
+    try {
+      this.canvas.releasePointerCapture(e.pointerId);
+    } catch {
+      /* already released */
+    }
+    this.lastInteract = performance.now();
+    const d = this.drag;
+    if (this.pointers.size > 0) return;
+    if (d && d.mode === 'turn') this.finishDrag(d);
+    else this.drag = null;
+  };
+
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.001), 0.55, 1.7);
+    this.lastInteract = performance.now();
+  };
+
+  // ---- frame loop ----------------------------------------------------------
+
+  private addTween(dur: number, ease: (t: number) => number, step: Tween['step'], done: Tween['done']) {
+    this.tweens.push({ start: performance.now(), dur: Math.max(1, dur), ease, step, done });
+  }
+
+  private resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private fitDistance(): number {
+    const r = this.cube.n * 0.866;
+    const vf = THREE.MathUtils.degToRad(this.camera.fov);
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * this.camera.aspect);
+    return (r * 1.55) / Math.sin(Math.min(vf, hf) / 2);
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+
+    // tweens (iterate over a copy; steps may add new tweens)
+    const live = this.tweens.slice();
+    this.tweens = [];
+    for (const t of live) {
+      const k = clamp((now - t.start) / t.dur, 0, 1);
+      t.step(t.ease(k));
+      if (k >= 1) t.done();
+      else this.tweens.push(t);
+    }
+    // tweens added during done() were pushed to this.tweens already
+
+    // orbit inertia and idle drift
+    const dragging = this.drag?.mode === 'orbit' || this.drag?.mode === 'turn';
+    if (!dragging) {
+      this.az += this.velAz;
+      this.pol = clamp(this.pol + this.velPol, 0.12, Math.PI - 0.12);
+      const decay = Math.pow(0.0008, dt);
+      this.velAz *= decay;
+      this.velPol *= decay;
+      if (
+        this.idleDrift &&
+        !this.reduced &&
+        !this.busy &&
+        this.pointers.size === 0 &&
+        now - this.lastInteract > 2500
+      ) {
+        this.az += dt * 0.14;
+      }
+    }
+
+    const target = this.fitDistance() * this.zoom;
+    this.dist += (target - this.dist) * Math.min(1, dt * 6);
+    const sp = Math.sin(this.pol);
+    this.camera.position.set(sp * Math.sin(this.az) * this.dist, Math.cos(this.pol) * this.dist, sp * Math.cos(this.az) * this.dist);
+    this.camera.lookAt(0, 0, 0);
+
+    const drifting = this.idleDrift && !this.reduced && !this.busy;
+    this.cubeRoot.position.y = drifting ? Math.sin(now / 1500) * 0.05 : 0;
+    this.floor.visible = this.camera.position.y > this.floor.position.y + 0.2;
+
+    this.renderer.render(this.scene, this.camera);
+  };
+}
+
+function makeStickerGeometry(): THREE.BufferGeometry {
+  const s = 0.4;
+  const r = 0.12;
+  const shape = new THREE.Shape();
+  shape.moveTo(-s + r, -s);
+  shape.lineTo(s - r, -s);
+  shape.absarc(s - r, -s + r, r, -HALF, 0, false);
+  shape.lineTo(s, s - r);
+  shape.absarc(s - r, s - r, r, 0, HALF, false);
+  shape.lineTo(-s + r, s);
+  shape.absarc(-s + r, s - r, r, HALF, Math.PI, false);
+  shape.lineTo(-s, -s + r);
+  shape.absarc(-s + r, -s + r, r, Math.PI, Math.PI * 1.5, false);
+  return new THREE.ExtrudeGeometry(shape, {
+    depth: 0.018,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+}
+
+function makeFloorTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(4,117,84,0.22)');
+  grad.addColorStop(0.55, 'rgba(4,117,84,0.07)');
+  grad.addColorStop(1, 'rgba(4,117,84,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

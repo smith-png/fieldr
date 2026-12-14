@@ -1,0 +1,205 @@
+import { SCRAMBLE_LENGTH, generateScramble, inverse, type Move } from './engine';
+import { CubeScene } from './scene';
+import { Session, type Attempt, type MoveRec } from './session';
+
+export type Phase = 'idle' | 'scrambling' | 'ready' | 'solving' | 'solved';
+
+export interface GameSnapshot {
+  size: number;
+  phase: Phase;
+  moves: number;
+  /** performance.now() of the first move while solving, else null. */
+  startedAt: number | null;
+  /** Final time of the last solve (ms) while phase is solved. */
+  finalMs: number | null;
+  best: number | null;
+  canUndo: boolean;
+  canExport: boolean;
+  solves: number;
+  busy: boolean;
+}
+
+interface Current {
+  scramble: Move[];
+  readyAt: number;
+  startPerf: number | null;
+  startEpoch: number;
+  moves: MoveRec[];
+}
+
+export class CubeGame {
+  readonly session = new Session();
+  private scene: CubeScene;
+  private listeners = new Set<() => void>();
+  private snap: GameSnapshot;
+  private phase: Phase = 'idle';
+  private size = 3;
+  private cur: Current | null = null;
+  private undoStack: Move[] = [];
+  private finalMs: number | null = null;
+  private disposed = false;
+
+  constructor(container: HTMLElement, private onSolved: (ms: number, moves: number, size: number) => void) {
+    this.scene = new CubeScene(container, this.size, {
+      onUserTurn: (m, t) => this.userTurn(m, t),
+      onTurnDone: (m, src, t) => this.turnDone(m, src, t),
+      onInteract: () => this.emit(),
+    });
+    this.snap = this.makeSnap();
+  }
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+  getSnapshot = () => this.snap;
+
+  private makeSnap(): GameSnapshot {
+    const moves = this.cur?.moves.length ?? 0;
+    return {
+      size: this.size,
+      phase: this.phase,
+      moves,
+      startedAt: this.phase === 'solving' ? this.cur?.startPerf ?? null : null,
+      finalMs: this.phase === 'solved' ? this.finalMs : null,
+      best: this.session.best(this.size),
+      canUndo: this.undoStack.length > 0 && this.phase !== 'scrambling' && this.phase !== 'solved',
+      canExport: this.session.solvedCount > 0,
+      solves: this.session.solvedCount,
+      busy: this.phase === 'scrambling',
+    };
+  }
+
+  private emit() {
+    if (this.disposed) return;
+    this.snap = this.makeSnap();
+    this.scene.setIdleDrift(this.phase === 'idle' || this.phase === 'solved');
+    this.listeners.forEach((l) => l());
+  }
+
+  /** Cube state for the report's unfolded net. */
+  get netGrids(): number[][][] {
+    return [0, 1, 2, 3, 4, 5].map((f) => this.scene.cube.faceGrid(f));
+  }
+  get cubeSize() {
+    return this.size;
+  }
+
+  // ---- turns ---------------------------------------------------------------
+
+  private userTurn(m: Move, t: number) {
+    if (this.phase === 'ready' || this.phase === 'solving') {
+      const cur = this.cur!;
+      if (this.phase === 'ready') {
+        this.phase = 'solving';
+        cur.startPerf = t;
+        cur.startEpoch = Date.now();
+      }
+      cur.moves.push({ m, t: t - cur.startPerf!, undo: false });
+    }
+    this.undoStack.push(m);
+    if (this.undoStack.length > 400) this.undoStack.shift();
+    this.emit();
+  }
+
+  private turnDone(_m: Move, source: 'user' | 'queue', t: number) {
+    if (this.phase === 'solving' && this.scene.cube.isSolved()) {
+      this.finish('solved', t);
+    } else if (source === 'queue') {
+      this.emit();
+    }
+  }
+
+  private finish(result: 'solved' | 'abandoned', t: number) {
+    const cur = this.cur;
+    if (!cur || cur.startPerf == null) return;
+    const durationMs = t - cur.startPerf;
+    const attempt: Omit<Attempt, 'id'> = {
+      size: this.size,
+      scramble: cur.scramble,
+      moves: cur.moves,
+      startedAt: cur.startEpoch,
+      endedAt: Date.now(),
+      durationMs,
+      inspectionMs: cur.startPerf - cur.readyAt,
+      result,
+    };
+    this.session.add(attempt);
+    if (result === 'solved') {
+      this.finalMs = durationMs;
+      this.phase = 'solved';
+      this.undoStack = [];
+      this.scene.celebrate();
+      this.emit();
+      this.onSolved(durationMs, cur.moves.length, this.size);
+    }
+    this.cur = null;
+  }
+
+  private abandonIfNeeded() {
+    if (this.phase === 'solving' && this.cur && this.cur.moves.length > 0) {
+      this.finish('abandoned', performance.now());
+    }
+    this.cur = null;
+  }
+
+  // ---- actions -------------------------------------------------------------
+
+  async scramble() {
+    if (this.phase === 'scrambling' || this.scene.busy) return;
+    this.abandonIfNeeded();
+    if (!this.scene.cube.isSolved()) this.scene.resetSolved(false);
+    const moves = generateScramble(this.size, SCRAMBLE_LENGTH[this.size] ?? 20);
+    this.phase = 'scrambling';
+    this.undoStack = [];
+    this.finalMs = null;
+    this.scene.inputLocked = true;
+    this.emit();
+    await this.scene.playMoves(moves, 75);
+    if (this.disposed) return;
+    this.scene.inputLocked = false;
+    this.cur = { scramble: moves, readyAt: performance.now(), startPerf: null, startEpoch: Date.now(), moves: [] };
+    this.phase = 'ready';
+    this.emit();
+  }
+
+  reset() {
+    if (this.phase === 'scrambling' || this.scene.busy) return;
+    this.abandonIfNeeded();
+    this.phase = 'idle';
+    this.undoStack = [];
+    this.finalMs = null;
+    this.scene.resetSolved(true);
+    this.emit();
+  }
+
+  setSize(n: number) {
+    if (n === this.size || this.phase === 'scrambling' || this.scene.busy) return;
+    this.abandonIfNeeded();
+    this.size = n;
+    this.phase = 'idle';
+    this.undoStack = [];
+    this.finalMs = null;
+    this.scene.setSize(n);
+    this.emit();
+  }
+
+  async undo() {
+    if (this.scene.busy || this.phase === 'scrambling' || this.phase === 'solved') return;
+    const last = this.undoStack.pop();
+    if (!last) return;
+    const inv = inverse(last);
+    if (this.phase === 'solving' && this.cur && this.cur.startPerf != null) {
+      this.cur.moves.push({ m: inv, t: performance.now() - this.cur.startPerf, undo: true });
+    }
+    this.emit();
+    await this.scene.playMoves([inv], 140);
+    if (this.phase === 'solving' && this.scene.cube.isSolved()) this.finish('solved', performance.now());
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.scene.dispose();
+    this.listeners.clear();
+  }
+}

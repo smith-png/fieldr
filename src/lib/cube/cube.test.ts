@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import * as THREE from 'three';
+import {
+  AXES, Cube, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
+  type Dir, type Move,
+} from './engine';
+import { averageOfN, computeSizeStats, type Attempt } from './session';
+import { formatTime, layoutDots } from './dotmatrix';
+import { buildReport } from './report';
+
+const rep = (m: Move, k: number) => Array.from({ length: k }, () => m);
+
+describe('cube engine', () => {
+  for (const n of [3, 4, 5]) {
+    it(`${n}x${n}: has the right number of visible pieces and stickers`, () => {
+      const c = new Cube(n);
+      expect(c.cubies.length).toBe(n ** 3 - (n - 2) ** 3);
+      expect(c.cubies.reduce((s, q) => s + q.stickers.length, 0)).toBe(6 * n * n);
+      expect(c.isSolved()).toBe(true);
+    });
+
+    it(`${n}x${n}: four quarter turns of any layer return to solved`, () => {
+      for (const axis of AXES) {
+        for (let layer = 0; layer < n; layer++) {
+          for (const dir of [1, -1] as Dir[]) {
+            const c = new Cube(n);
+            rep({ axis, layer, dir }, 4).forEach((m) => c.apply(m));
+            expect(c.isSolved()).toBe(true);
+          }
+        }
+      }
+    });
+
+    it(`${n}x${n}: one outer turn is not solved, and its inverse is`, () => {
+      const c = new Cube(n);
+      const m: Move = { axis: 'y', layer: n - 1, dir: 1 };
+      c.apply(m);
+      expect(c.isSolved()).toBe(false);
+      c.apply(inverse(m));
+      expect(c.isSolved()).toBe(true);
+    });
+
+    it(`${n}x${n}: a scramble undone in reverse is solved, and keeps n*n stickers of each colour`, () => {
+      const c = new Cube(n);
+      const s = generateScramble(n, SCRAMBLE_LENGTH[n]);
+      s.forEach((m) => c.apply(m));
+      const counts = [0, 0, 0, 0, 0, 0];
+      for (let f = 0; f < 6; f++) c.faceGrid(f).forEach((row) => row.forEach((v) => { expect(v).toBeGreaterThanOrEqual(0); counts[v]++; }));
+      expect(counts.every((v) => v === n * n)).toBe(true);
+      [...s].reverse().forEach((m) => c.apply(inverse(m)));
+      expect(c.isSolved()).toBe(true);
+    });
+  }
+
+  it('a clockwise R sends front stickers to the up face', () => {
+    const c = new Cube(3);
+    const R: Move = { axis: 'x', layer: 2, dir: -1 };
+    expect(moveNotation(3, R)).toBe('R');
+    c.apply(R);
+    const up = c.faceGrid(0);
+    for (let r = 0; r < 3; r++) expect(up[r][2]).toBe(2); // emerald is the front colour
+    expect(up[0][0]).toBe(0);
+  });
+
+  it('notation: inner layers and primes', () => {
+    expect(moveNotation(5, { axis: 'y', layer: 3, dir: -1 })).toBe('2U');
+    expect(moveNotation(5, { axis: 'y', layer: 3, dir: 1 })).toBe("2U'");
+    expect(moveNotation(4, { axis: 'z', layer: 0, dir: 1 })).toBe('B');
+    expect(moveNotation(4, { axis: 'z', layer: 1, dir: -1 })).toBe("2B'");
+  });
+
+  it('engine rotations match three.js rotations', () => {
+    for (const axis of AXES) {
+      for (const dir of [1, -1] as Dir[]) {
+        const m4 = axis === 'x' ? new THREE.Matrix4().makeRotationX(dir * Math.PI / 2)
+          : axis === 'y' ? new THREE.Matrix4().makeRotationY(dir * Math.PI / 2)
+          : new THREE.Matrix4().makeRotationZ(dir * Math.PI / 2);
+        const v = new THREE.Vector3(1, 2, 3).applyMatrix4(m4);
+        const e = mulMV(moveMatrix(axis, dir), [1, 2, 3]);
+        expect([Math.round(v.x), Math.round(v.y), Math.round(v.z)]).toEqual(e);
+      }
+    }
+  });
+
+  it('scramble never repeats the same layer back to back', () => {
+    const s = generateScramble(5, 200);
+    for (let i = 1; i < s.length; i++) expect(s[i].axis === s[i - 1].axis && s[i].layer === s[i - 1].layer).toBe(false);
+  });
+});
+
+describe('session maths', () => {
+  it('average of 5 drops best and worst', () => {
+    expect(averageOfN([1000, 2000, 3000, 4000, 9000], 5)).toBe(3000);
+    expect(averageOfN([1, 2, 3], 5)).toBeNull();
+  });
+  it('formats time and lays out dots', () => {
+    expect(formatTime(41230)).toBe('00:41.23');
+    expect(formatTime(null)).toBe('--:--.--');
+    expect(layoutDots('00:41.23').cols).toBeGreaterThan(30);
+  });
+});
+
+function fakeAttempt(i: number, size: number, ok: boolean): Attempt {
+  const scramble = generateScramble(size, SCRAMBLE_LENGTH[size]);
+  const moves = Array.from({ length: 40 + i * 3 }, (_, k) => ({
+    m: scramble[k % scramble.length], t: k * (300 + (k % 7) * 60), undo: k % 17 === 16,
+  }));
+  return {
+    id: i + 1, size, scramble, moves, startedAt: Date.now() - 600000 + i * 60000,
+    endedAt: Date.now() - 590000 + i * 60000, durationMs: 30000 + i * 2700 - (i % 3) * 5000,
+    inspectionMs: 2000 + i * 300, result: ok ? 'solved' : 'abandoned',
+  };
+}
+
+describe('report', () => {
+  it('builds a multi-page PDF with the bundled fonts', async () => {
+    const attempts = [
+      ...Array.from({ length: 9 }, (_, i) => fakeAttempt(i, 3, i !== 4)),
+      ...Array.from({ length: 3 }, (_, i) => fakeAttempt(i + 9, 4, true)),
+      fakeAttempt(12, 5, true),
+    ];
+    expect(computeSizeStats(attempts, 3).solved).toBe(8);
+    const cube = new Cube(5);
+    generateScramble(5, 30).forEach((m) => cube.apply(m));
+    const doc = await buildReport(
+      {
+        sessionStartedAt: Date.now() - 900000, exportedAt: Date.now(), attempts,
+        net: [0, 1, 2, 3, 4, 5].map((f) => cube.faceGrid(f)), netSize: 5,
+      },
+      (file) => readFile(new URL(`../../../public/fonts/cube/${file}`, import.meta.url)).then((b) => new Uint8Array(b)),
+    );
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+    const bytes = doc.output('arraybuffer');
+    expect(bytes.byteLength).toBeGreaterThan(20000);
+    if (process.env.CUBE_PDF_OUT) await (await import('node:fs/promises')).writeFile(process.env.CUBE_PDF_OUT, Buffer.from(bytes));
+  });
+});
