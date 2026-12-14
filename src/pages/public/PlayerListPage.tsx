@@ -22,9 +22,6 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  ArrowCounterClockwise,
-  ArrowDown,
-  ArrowUp,
   DotsSixVertical,
   DownloadSimple,
   Lock,
@@ -123,12 +120,18 @@ interface RowContentProps {
   row: PlayerListRow
   isOverlay?: boolean
   handleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>
+  position?: number
+  isFound?: boolean
+  onPositionClick?: () => void
 }
 
 const PlayerListRowInner: React.FC<RowContentProps> = ({
   row,
   isOverlay = false,
-  handleProps
+  handleProps,
+  position,
+  isFound = false,
+  onPositionClick
 }) => {
   const formattedId = formatPlayerListId(row)
   const formattedStatus = formatPlayerListStatus(row.status)
@@ -137,20 +140,31 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border px-3 py-2.5 sm:px-4 sm:py-3 transition-colors ${
+      className={`py-2.5 md:px-2 transition-colors ${
         isOverlay
-          ? 'bg-surface border-accent-bright shadow-xl ring-2 ring-accent-bright/20'
-          : 'bg-bg border-border hover:border-border/80'
+          ? 'bg-surface border border-accent-bright rounded-2xl px-2 shadow-xl ring-2 ring-accent-bright/20'
+          : isFound
+            ? 'bg-accent-bright/12 border-b border-accent-bright'
+            : 'border-b border-border md:hover:bg-surface-2/50'
       }`}
     >
-      <div className="flex items-center gap-2 sm:gap-3 md:grid md:grid-cols-[44px_minmax(88px,0.9fr)_minmax(92px,1fr)_minmax(160px,2.2fr)_minmax(96px,0.9fr)_minmax(88px,0.9fr)] md:items-center md:gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 md:grid md:grid-cols-[36px_minmax(88px,0.9fr)_minmax(92px,1fr)_minmax(160px,2.2fr)_minmax(96px,0.9fr)_minmax(88px,0.9fr)_44px] md:items-center md:gap-3">
         <button
           type="button"
           aria-label={`Drag to reorder ${row.name || formattedId}`}
-          className="inline-flex items-center justify-center w-11 h-11 -ml-1.5 rounded-xl text-muted hover:text-text hover:bg-surface-2 touch-none cursor-grab active:cursor-grabbing shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+          className="inline-flex items-center justify-center w-11 h-11 order-last -mr-2 md:mr-0 rounded-xl text-muted hover:text-text hover:bg-surface-2 touch-none cursor-grab active:cursor-grabbing shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
           {...handleProps}
         >
           <DotsSixVertical size={20} weight="bold" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          aria-label={`Position ${position ?? ''}, move ${row.name || formattedId}`}
+          onClick={onPositionClick}
+          className="w-9 min-h-[44px] shrink-0 rounded-lg font-mono text-sm tabular-nums text-muted bg-surface-2"
+        >
+          {position}
         </button>
 
         {/* Mobile & compact tablet stacked body */}
@@ -214,11 +228,12 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
   )
 }
 
-interface SortablePlayerRowProps {
-  row: PlayerListRow
-}
+type SortablePlayerRowProps = Pick<
+  RowContentProps,
+  'row' | 'position' | 'isFound' | 'onPositionClick'
+>
 
-const SortablePlayerRow: React.FC<SortablePlayerRowProps> = ({ row }) => {
+const SortablePlayerRow: React.FC<SortablePlayerRowProps> = ({ row, ...rest }) => {
   const {
     attributes,
     listeners,
@@ -236,11 +251,13 @@ const SortablePlayerRow: React.FC<SortablePlayerRowProps> = ({ row }) => {
   return (
     <div
       ref={setNodeRef}
+      id={`player-row-${row.id}`}
       style={style}
       className={isDragging ? 'opacity-35' : 'opacity-100'}
     >
       <PlayerListRowInner
         row={row}
+        {...rest}
         handleProps={{
           ...attributes,
           ...listeners
@@ -286,6 +303,13 @@ export const PlayerListPage: React.FC = () => {
   const [sentTimesBySport, setSentTimesBySport] = useState<Record<string, string>>(() =>
     readSessionSentTimes()
   )
+
+  const [isSortOpen, setIsSortOpen] = useState(false)
+  const [pendingChange, setPendingChange] = useState<(() => void) | null>(null)
+  const [moveId, setMoveId] = useState<string | null>(null)
+  const [moveTo, setMoveTo] = useState('')
+  const [search, setSearch] = useState('')
+  const [foundId, setFoundId] = useState<string | null>(null)
 
   const isMountedRef = useRef(true)
   const unlockReqIdRef = useRef(0)
@@ -531,6 +555,42 @@ export const PlayerListPage: React.FC = () => {
     setActiveSort({ field: 'player_code', direction: 'asc' })
   }
 
+  // A manual order (activeSort === null) is only replaced after confirming
+  const guardOrder = (change: () => void) => {
+    setIsSortOpen(false)
+    if (activeSort === null) setPendingChange(() => change)
+    else change()
+  }
+
+  const moveRow = (position: number) => {
+    const from = rows.findIndex((r) => r.id === moveId)
+    const to = Math.min(Math.max(Math.trunc(position), 1), rows.length) - 1
+    if (from >= 0 && Number.isFinite(to) && from !== to) {
+      setRows(arrayMove(rows, from, to))
+      setActiveSort(null)
+    }
+    setMoveId(null)
+    setMoveTo('')
+  }
+
+  // Jumps to the next match without filtering the list
+  const handleFind = (e: React.FormEvent) => {
+    e.preventDefault()
+    const q = search.trim().toLowerCase()
+    if (!q) return setFoundId(null)
+    const start = rows.findIndex((r) => r.id === foundId) + 1
+    const match = [...rows.slice(start), ...rows.slice(0, start)].find((r) =>
+      `${r.name} ${r.roll_no} ${formatPlayerListId(r)}`.toLowerCase().includes(q)
+    )
+    if (!match) {
+      setFoundId(null)
+      toast.error('No player matches that search')
+      return
+    }
+    setFoundId(match.id)
+    document.getElementById(`player-row-${match.id}`)?.scrollIntoView({ block: 'center' })
+  }
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveDragId(String(event.active.id))
   }
@@ -668,7 +728,11 @@ export const PlayerListPage: React.FC = () => {
           isUnlocked ? 'max-w-5xl py-6 sm:py-8' : 'max-w-md my-auto py-10'
         }`}
       >
-        <div className={`${PUBLIC_CARD} relative`}>
+        <div
+          className={`${PUBLIC_CARD} relative ${
+            isUnlocked ? 'max-md:!bg-transparent max-md:!border-0 max-md:!p-0' : ''
+          }`}
+        >
           {/* Card Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-border">
             <div className="min-w-0">
@@ -683,59 +747,8 @@ export const PlayerListPage: React.FC = () => {
               )}
             </div>
 
-            {isUnlocked && (
-              <div className="flex flex-col sm:items-end gap-1.5">
-                <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
-                  <label htmlFor="player-list-sport" className="sr-only">
-                    Sport
-                  </label>
-                  <select
-                    id="player-list-sport"
-                    value={selectedSport}
-                    onChange={(e) => setSelectedSport(e.target.value)}
-                    disabled={isLoadingPlayers}
-                    className="min-h-[44px] bg-bg border border-border rounded-full px-4 py-2 text-sm font-medium text-text focus:outline-none focus:border-accent-bright focus:ring-2 focus:ring-accent-bright/20 cursor-pointer disabled:opacity-50"
-                  >
-                    {sports.map((sport) => (
-                      <option key={sport.id} value={sport.name}>
-                        {sport.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    leftIcon={PaperPlaneTilt}
-                    isLoading={isSendingToAdmin}
-                    disabled={rows.length === 0 || isLoadingPlayers || isSendingToAdmin}
-                    onClick={handleOpenSendDialog}
-                    className="rounded-full min-h-[44px] px-5"
-                  >
-                    Send to admin
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="md"
-                    leftIcon={DownloadSimple}
-                    isLoading={isExportingPdf}
-                    disabled={rows.length === 0 || isLoadingPlayers || isExportingPdf}
-                    onClick={handleExportPdf}
-                    className="rounded-full min-h-[44px] px-5"
-                  >
-                    Export PDF
-                  </Button>
-                </div>
-
-                {lastSentTime && (
-                  <span className="text-xs font-mono text-muted tabular-nums">
-                    Sent {lastSentTime}
-                  </span>
-                )}
-              </div>
+            {isUnlocked && lastSentTime && (
+              <span className="text-xs font-mono text-muted tabular-nums">Sent {lastSentTime}</span>
             )}
           </div>
 
@@ -791,44 +804,51 @@ export const PlayerListPage: React.FC = () => {
             </form>
           ) : (
             <div className="space-y-4 min-w-0">
-              {/* Sort shortcuts + Reset */}
-              <div className="flex flex-wrap items-center gap-2">
-                {SORT_SHORTCUTS.map((option) => {
-                  const isActive = activeSort?.field === option.field
-                  const isAsc = activeSort?.direction === 'asc'
-                  return (
+              {/* Sport, search and sort */}
+              <div className="flex flex-col md:flex-row gap-2">
+                <div className="flex gap-1 p-1 md:shrink-0 rounded-full bg-surface-2 border border-border overflow-x-auto">
+                  {sports.map((sport) => (
                     <button
-                      key={option.field}
+                      key={sport.id}
                       type="button"
-                      disabled={rows.length === 0 || isLoadingPlayers}
-                      onClick={() => handleSortClick(option.field)}
-                      aria-pressed={isActive}
-                      className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright ${
-                        isActive
-                          ? 'bg-btn-bg text-btn-fg border-transparent'
-                          : 'bg-surface-2 text-text border-border hover:border-accent-bright/50'
+                      disabled={isLoadingPlayers}
+                      aria-pressed={sport.name === selectedSport}
+                      onClick={() => {
+                        if (sport.name !== selectedSport)
+                          guardOrder(() => setSelectedSport(sport.name))
+                      }}
+                      className={`flex-1 min-h-[40px] px-3 rounded-full text-sm font-medium ${
+                        sport.name === selectedSport ? 'bg-btn-bg text-btn-fg' : 'text-muted'
                       }`}
                     >
-                      <span>{option.label}</span>
-                      {isActive &&
-                        (isAsc ? (
-                          <ArrowUp size={13} weight="bold" aria-hidden="true" />
-                        ) : (
-                          <ArrowDown size={13} weight="bold" aria-hidden="true" />
-                        ))}
+                      {sport.name}
                     </button>
-                  )
-                })}
-
-                <button
-                  type="button"
-                  disabled={loadedRows.length === 0 || isLoadingPlayers}
-                  onClick={handleResetOrder}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-medium border border-border bg-bg text-muted hover:text-text hover:border-accent-bright/50 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
-                >
-                  <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-                  <span>Reset</span>
-                </button>
+                  ))}
+                </div>
+                <div className="flex gap-2 md:flex-1">
+                  <form onSubmit={handleFind} className="flex-1 min-w-0">
+                    <input
+                      type="search"
+                      enterKeyHint="search"
+                      aria-label="Find a player"
+                      placeholder="Name, roll no or ID"
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value)
+                        setFoundId(null)
+                      }}
+                      className={`${PUBLIC_INPUT} !text-base`}
+                    />
+                  </form>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setIsSortOpen(true)}
+                    className="rounded-full min-h-[44px] px-4"
+                  >
+                    Sort
+                  </Button>
+                </div>
               </div>
 
               {/* Count and drag hint */}
@@ -838,7 +858,7 @@ export const PlayerListPage: React.FC = () => {
                     ? 'Loading players...'
                     : `${rows.length} ${rows.length === 1 ? 'player' : 'players'}`}
                 </span>
-                <span>Drag to reorder. Order is not saved.</span>
+                <span>Order is not saved.</span>
               </div>
 
               {loadError && (
@@ -863,14 +883,15 @@ export const PlayerListPage: React.FC = () => {
                   {/* Desktop / landscape tablet column headers */}
                   <div
                     aria-hidden="true"
-                    className="hidden md:grid md:grid-cols-[44px_minmax(88px,0.9fr)_minmax(92px,1fr)_minmax(160px,2.2fr)_minmax(96px,0.9fr)_minmax(88px,0.9fr)] md:items-center md:gap-3 px-4 py-1.5 text-[11px] font-mono uppercase tracking-wider text-muted"
+                    className="hidden md:grid md:grid-cols-[36px_minmax(88px,0.9fr)_minmax(92px,1fr)_minmax(160px,2.2fr)_minmax(96px,0.9fr)_minmax(88px,0.9fr)_44px] md:items-center md:gap-3 px-2 py-1.5 text-[11px] font-mono uppercase tracking-wider text-muted"
                   >
-                    <span />
+                    <span>No.</span>
                     <span>Player ID</span>
                     <span>Roll No</span>
                     <span>Player Name</span>
                     <span>Status</span>
                     <span className="text-right">Bid Price</span>
+                    <span />
                   </div>
 
                   <DndContext
@@ -881,9 +902,15 @@ export const PlayerListPage: React.FC = () => {
                     onDragCancel={handleDragCancel}
                   >
                     <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
-                      <div className="space-y-2">
-                        {rows.map((row) => (
-                          <SortablePlayerRow key={row.id} row={row} />
+                      <div>
+                        {rows.map((row, index) => (
+                          <SortablePlayerRow
+                            key={row.id}
+                            row={row}
+                            position={index + 1}
+                            isFound={row.id === foundId}
+                            onPositionClick={() => setMoveId(row.id)}
+                          />
                         ))}
                       </div>
                     </SortableContext>
@@ -894,10 +921,128 @@ export const PlayerListPage: React.FC = () => {
                   </DndContext>
                 </div>
               )}
+
+              <div className="sticky bottom-0 z-10 flex md:justify-end gap-2 bg-bg md:bg-surface border-t border-border pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  leftIcon={DownloadSimple}
+                  isLoading={isExportingPdf}
+                  disabled={rows.length === 0 || isLoadingPlayers || isExportingPdf}
+                  onClick={handleExportPdf}
+                  className="flex-1 md:flex-none justify-center rounded-full min-h-[44px] md:px-6"
+                >
+                  Export PDF
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  leftIcon={PaperPlaneTilt}
+                  isLoading={isSendingToAdmin}
+                  disabled={rows.length === 0 || isLoadingPlayers || isSendingToAdmin}
+                  onClick={handleOpenSendDialog}
+                  className="flex-1 md:flex-none justify-center rounded-full min-h-[44px] md:px-6"
+                >
+                  Send to admin
+                </Button>
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      <Dialog isOpen={isSortOpen} onClose={() => setIsSortOpen(false)} title="Sort" size="sm">
+        <div className="grid gap-2">
+          {SORT_SHORTCUTS.map((option) => (
+            <Button
+              key={option.field}
+              type="button"
+              variant={activeSort?.field === option.field ? 'primary' : 'secondary'}
+              onClick={() => guardOrder(() => handleSortClick(option.field))}
+              className="justify-center rounded-full min-h-[44px]"
+            >
+              {option.label}
+              {activeSort?.field === option.field &&
+                (activeSort.direction === 'asc' ? ', ascending' : ', descending')}
+            </Button>
+          ))}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => guardOrder(handleResetOrder)}
+            className="justify-center rounded-full min-h-[44px]"
+          >
+            Reset
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        isOpen={pendingChange !== null}
+        onClose={() => setPendingChange(null)}
+        title="Replace your order?"
+        size="sm"
+      >
+        <p className="text-sm text-text mb-4">Your manual order will be lost.</p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setPendingChange(null)}>
+            Keep order
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() => {
+              pendingChange?.()
+              setPendingChange(null)
+            }}
+          >
+            Replace
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        isOpen={moveId !== null}
+        onClose={() => {
+          setMoveId(null)
+          setMoveTo('')
+        }}
+        title={rows.find((r) => r.id === moveId)?.name || 'Move player'}
+        size="sm"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (moveTo) moveRow(Number(moveTo))
+          }}
+          className="space-y-3"
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => moveRow(1)}
+            className="w-full justify-center rounded-full min-h-[44px]"
+          >
+            Move to top
+          </Button>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={rows.length}
+              aria-label="New position"
+              placeholder={`Position 1 to ${rows.length}`}
+              value={moveTo}
+              onChange={(e) => setMoveTo(e.target.value)}
+              className={`${PUBLIC_INPUT} !text-base`}
+            />
+            <Button type="submit" variant="primary" disabled={!moveTo} className="rounded-full">
+              Move
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       <Dialog
         isOpen={isSendDialogOpen}
