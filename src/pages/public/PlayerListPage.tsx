@@ -53,6 +53,7 @@ import { getSports } from '../../lib/data/teams'
 import type { SortDirection } from '../../lib/exportSort'
 import {
   formatPlayerListBidPrice,
+  formatPlayerListId,
   formatPlayerListStatus,
   sortPlayerListRows,
   type PlayerListRow,
@@ -105,6 +106,7 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
   isOverlay = false,
   handleProps
 }) => {
+  const formattedId = formatPlayerListId(row)
   const formattedStatus = formatPlayerListStatus(row.status)
   const formattedPrice = formatPlayerListBidPrice(row.bid_price)
   const hasPrice = row.bid_price !== null
@@ -120,7 +122,7 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
       <div className="flex items-center gap-2 sm:gap-3 md:grid md:grid-cols-[44px_minmax(88px,0.9fr)_minmax(92px,1fr)_minmax(160px,2.2fr)_minmax(96px,0.9fr)_minmax(88px,0.9fr)] md:items-center md:gap-3">
         <button
           type="button"
-          aria-label={`Drag to reorder ${row.name || row.player_code}`}
+          aria-label={`Drag to reorder ${row.name || formattedId}`}
           className="inline-flex items-center justify-center w-11 h-11 -ml-1.5 rounded-xl text-muted hover:text-text hover:bg-surface-2 touch-none cursor-grab active:cursor-grabbing shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
           {...handleProps}
         >
@@ -142,8 +144,8 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
             </span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-            <span className="font-mono font-medium text-text/90 tabular-nums">
-              {row.player_code || '-'}
+            <span className="font-mono font-medium text-accent-bright tabular-nums">
+              {formattedId}
             </span>
             <span className="text-muted/50" aria-hidden="true">
               /
@@ -160,8 +162,8 @@ const PlayerListRowInner: React.FC<RowContentProps> = ({
         </div>
 
         {/* Tablet landscape & desktop columns */}
-        <div className="hidden md:block font-mono text-xs font-medium text-text tabular-nums truncate">
-          {row.player_code || '-'}
+        <div className="hidden md:block font-mono text-xs font-medium text-accent-bright tabular-nums truncate">
+          {formattedId}
         </div>
         <div className="hidden md:block font-mono text-xs text-muted tabular-nums truncate">
           {row.roll_no.trim() || '-'}
@@ -531,12 +533,16 @@ export const PlayerListPage: React.FC = () => {
     if (rows.length === 0 || isExportingPdf) return
     setIsExportingPdf(true)
     try {
-      await exportPlayerListPdf({
+      const result = await exportPlayerListPdf({
         rows,
         sport: selectedSport,
         seasonName
       })
-      toast.success('Player list PDF exported')
+      if (result.usedFallbackFont) {
+        toast.error('Custom PDF fonts could not be loaded. Exported with Helvetica fallback.')
+      } else {
+        toast.success('Player list PDF exported')
+      }
     } catch {
       toast.error('Failed to export PDF. Please try again.')
     } finally {

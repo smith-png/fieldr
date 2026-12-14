@@ -1,3 +1,4 @@
+import { formatAthleteCode, parseAthleteCode } from './data/client'
 import {
   compareCodeAsc,
   compareText,
@@ -9,6 +10,7 @@ import { formatPoints, toNullableFiniteNumber } from './utils'
 
 export interface PlayerListRow {
   id: string
+  athlete_code: number | null
   player_code: string
   roll_no: string
   name: string
@@ -26,12 +28,38 @@ export type PlayerListSortField =
   | 'bid_price'
 
 export const PLAYER_LIST_PDF_COLUMNS = [
-  'Player ID',
-  'Roll No',
-  'Player Name',
-  'Status',
-  'Bid Price'
+  'PLAYER ID',
+  'ROLL NO',
+  'PLAYER NAME',
+  'STATUS',
+  'BID PRICE'
 ] as const
+
+export interface PlayerListStats {
+  total: number
+  available: number
+  sold: number
+  totalSpent: number
+  showTotalSpent: boolean
+}
+
+export function getPlayerListRawCode(
+  row: Pick<PlayerListRow, 'athlete_code' | 'player_code'>
+): number | string | null {
+  if (typeof row.athlete_code === 'number' && Number.isFinite(row.athlete_code) && row.athlete_code > 0) {
+    return row.athlete_code
+  }
+  const trimmed = typeof row.player_code === 'string' ? row.player_code.trim() : ''
+  return trimmed !== '' ? trimmed : null
+}
+
+export function formatPlayerListId(
+  row: Pick<PlayerListRow, 'athlete_code' | 'player_code'>
+): string {
+  const raw = getPlayerListRawCode(row)
+  if (raw === null) return '-'
+  return `#${formatAthleteCode(raw)}`
+}
 
 export function formatPlayerListStatus(status: string | null | undefined): string {
   const clean = typeof status === 'string' ? status.trim() : ''
@@ -46,6 +74,32 @@ export function formatPlayerListBidPrice(price: number | null | undefined): stri
   return formatPoints(price)
 }
 
+export function computePlayerListStats(rows: readonly PlayerListRow[]): PlayerListStats {
+  let available = 0
+  let sold = 0
+  let totalSpent = 0
+
+  for (const row of rows) {
+    const status = row.status.trim().toLowerCase()
+    if (status === 'available') {
+      available += 1
+    } else if (status === 'sold') {
+      sold += 1
+      if (row.bid_price !== null && Number.isFinite(row.bid_price)) {
+        totalSpent += row.bid_price
+      }
+    }
+  }
+
+  return {
+    total: rows.length,
+    available,
+    sold,
+    totalSpent,
+    showTotalSpent: sold > 0
+  }
+}
+
 export function normalizePlayerListRows(
   rawRows: readonly Record<string, unknown>[],
   fallbackSport: string
@@ -53,6 +107,9 @@ export function normalizePlayerListRows(
   const seenKeys = new Map<string, number>()
 
   return rawRows.map((raw, index) => {
+    const athleteCode = parseAthleteCode(
+      raw.athlete_code as number | string | null | undefined
+    )
     const playerCode =
       raw.player_code === null || raw.player_code === undefined
         ? ''
@@ -68,13 +125,16 @@ export function normalizePlayerListRows(
     const seasonName =
       typeof raw.season_name === 'string' ? raw.season_name.trim() : ''
 
-    const baseKey = `${sport}::${playerCode || `row-${index}`}`
+    const codePart =
+      athleteCode !== null ? String(athleteCode) : playerCode || `row-${index}`
+    const baseKey = `${sport}::${codePart}`
     const dupCount = seenKeys.get(baseKey) ?? 0
     seenKeys.set(baseKey, dupCount + 1)
     const id = dupCount === 0 ? baseKey : `${baseKey}::${dupCount}`
 
     return {
       id,
+      athlete_code: athleteCode,
       player_code: playerCode,
       roll_no: rollNo,
       name,
@@ -96,7 +156,12 @@ export function sortPlayerListRows(
     (a, b) => {
       switch (field) {
         case 'player_code':
-          return compareWithDirection(a.player_code, b.player_code, direction, compareCodeAsc)
+          return compareWithDirection(
+            getPlayerListRawCode(a),
+            getPlayerListRawCode(b),
+            direction,
+            compareCodeAsc
+          )
         case 'name':
           return compareWithDirection(a.name, b.name, direction, compareText)
         case 'roll_no':
@@ -107,16 +172,16 @@ export function sortPlayerListRows(
           return compareWithDirection(a.bid_price, b.bid_price, direction, (x, y) => x - y)
       }
     },
-    (row) => row.player_code
+    (row) => getPlayerListRawCode(row)
   )
 }
 
 export function buildPlayerListPdfRows(rows: readonly PlayerListRow[]): string[][] {
   return rows.map((row) => [
-    row.player_code || '-',
+    formatPlayerListId(row),
     row.roll_no.trim() || '-',
     row.name || '-',
-    formatPlayerListStatus(row.status),
+    formatPlayerListStatus(row.status).toUpperCase(),
     formatPlayerListBidPrice(row.bid_price)
   ])
 }

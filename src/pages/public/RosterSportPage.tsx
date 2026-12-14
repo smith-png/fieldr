@@ -1,11 +1,12 @@
 import { logError } from '../../lib/logger'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
+import { ArrowClockwise, ArrowLeft, Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { HeaderBar } from '../../components/layout/HeaderBar'
 import { LazyNavigationMenu } from '../../components/layout/LazyNavigationMenu'
 import {
   PUBLIC_BACK_LINK,
+  PUBLIC_BTN_SECONDARY,
   PUBLIC_INPUT,
   PUBLIC_CARD,
   PUBLIC_KICKER,
@@ -40,10 +41,20 @@ import {
   setCachedQuery,
   shouldRevalidateQuery
 } from '../../lib/queryCache'
+import {
+  dedupeById,
+  isLoadMoreResultValid,
+  mergeFirstPage,
+  shouldLoadMore
+} from '../../lib/rosterPaging'
 import type { PublicPlayer, PublicTeam, RosterDefaultSort } from '../../types'
 
 const ACADEMIC_YEAR_FILTER_OPTIONS = ['All', ...ACADEMIC_YEAR_VALUES] as const
 const KNOWN_SPORT_SLUGS = new Set(['cricket', 'futsal', 'volleyball'])
+const PAGE_SIZE = 20
+const LOAD_MORE_MARGIN_PX = 600
+const LOAD_MORE_TIMEOUT_MS = 12_000
+const SCROLL_THROTTLE_MS = 150
 
 function getRosterQueryKey(
   sport: string,
@@ -52,6 +63,24 @@ function getRosterQueryKey(
   sort: RosterDefaultSort
 ): string {
   return `${sport}::${year}::${role}::${sort.field}::${sort.direction}`
+}
+
+function getRequestQueryKey(baseKey: string, search: string): string {
+  return `${baseKey}::${search}`
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timerId: number | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => {
+      reject(new Error(`Load more timed out after ${ms}ms`))
+    }, ms)
+  })
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId)
+    }
+  })
 }
 
 function parseYearParam(raw: string | null): string {
@@ -116,16 +145,73 @@ export const RosterSportPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(!initialCachedQuery)
   const [isFilterLoading, setIsFilterLoading] = useState<boolean>(false)
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false)
+  const [loadMoreError, setLoadMoreError] = useState<boolean>(false)
   const [hasLoadedSportOnce, setHasLoadedSportOnce] = useState<boolean>(
     Boolean(initialCachedQuery)
   )
 
   // Expanded modal player
   const [expandedPlayer, setExpandedPlayer] = useState<PublicPlayer | null>(null)
-  const sentinelRef = useRef<HTMLDivElement>(null)
+  const sentinelElRef = useRef<HTMLDivElement | null>(null)
+  const observerRef = useRef<IntersectionObserver | null>(null)
+  const rafCheckIdRef = useRef<number | null>(null)
+  const isMountedRef = useRef<boolean>(true)
   const requestIdRef = useRef<number>(0)
+  const loadMoreRef = useRef<{ queryKey: string; offset: number } | null>(null)
+  const isLoadingMoreRef = useRef<boolean>(false)
   const prevSportRef = useRef<string>(normalizedSport)
   const prevSearchRef = useRef<string>('')
+
+  const currentBaseQueryKey = getRosterQueryKey(
+    normalizedSport,
+    selectedYear,
+    selectedRole,
+    rosterSort
+  )
+  const currentRequestQueryKey = getRequestQueryKey(currentBaseQueryKey, debouncedSearch)
+
+  const currentQueryKeyRef = useRef<string>(currentRequestQueryKey)
+  const displayedQueryKeyRef = useRef<string | null>(
+    initialCachedQuery && initialQueryKey ? getRequestQueryKey(initialQueryKey, '') : null
+  )
+  const playersRef = useRef<PublicPlayer[]>(players)
+  const hasMoreRef = useRef<boolean>(hasMore)
+  const isLoadingRef = useRef<boolean>(isLoading)
+  const isFilterLoadingRef = useRef<boolean>(isFilterLoading)
+  const loadMoreErrorRef = useRef<boolean>(loadMoreError)
+  const prevRequestQueryKeyRef = useRef<string>(currentRequestQueryKey)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+      if (rafCheckIdRef.current !== null) {
+        window.cancelAnimationFrame(rafCheckIdRef.current)
+        rafCheckIdRef.current = null
+      }
+    }
+  }, [])
+
+  // Keep refs synchronized with latest React state for observer/scroll/async callbacks
+  useEffect(() => {
+    currentQueryKeyRef.current = currentRequestQueryKey
+    playersRef.current = players
+    hasMoreRef.current = hasMore
+    isLoadingRef.current = isLoading
+    isFilterLoadingRef.current = isFilterLoading
+    loadMoreErrorRef.current = loadMoreError
+  }, [currentRequestQueryKey, players, hasMore, isLoading, isFilterLoading, loadMoreError])
+
+  // Clear load-more error and abandoned in-flight load-more state whenever query changes
+  useEffect(() => {
+    if (prevRequestQueryKeyRef.current === currentRequestQueryKey) return
+    prevRequestQueryKeyRef.current = currentRequestQueryKey
+    loadMoreRef.current = null
+    isLoadingMoreRef.current = false
+    setIsLoadingMore(false)
+    loadMoreErrorRef.current = false
+    setLoadMoreError(false)
+  }, [currentRequestQueryKey])
 
   const handleCloseModal = useCallback(() => {
     setExpandedPlayer(null)
@@ -144,6 +230,11 @@ export const RosterSportPage: React.FC = () => {
     setDebouncedSearch('')
     prevSearchRef.current = ''
     setExpandedPlayer(null)
+    loadMoreErrorRef.current = false
+    setLoadMoreError(false)
+    loadMoreRef.current = null
+    isLoadingMoreRef.current = false
+    setIsLoadingMore(false)
 
     const cachedInfo = publicCache.rosterSportInfo.get(normalizedSport)
     if (cachedInfo) {
@@ -159,6 +250,11 @@ export const RosterSportPage: React.FC = () => {
     const defaultKey = getRosterQueryKey(normalizedSport, nextYear, nextRole, rosterSort)
     const cachedQuery = isSortReady ? publicCache.rosterPagedQueries.get(defaultKey) : undefined
     if (cachedQuery) {
+      displayedQueryKeyRef.current = getRequestQueryKey(defaultKey, '')
+      playersRef.current = cachedQuery.players
+      hasMoreRef.current = cachedQuery.hasMore
+      isLoadingRef.current = false
+      isFilterLoadingRef.current = false
       setPlayers(cachedQuery.players)
       setTotalCount(cachedQuery.totalCount)
       setHasMore(cachedQuery.hasMore)
@@ -166,6 +262,11 @@ export const RosterSportPage: React.FC = () => {
       setIsFilterLoading(false)
       setHasLoadedSportOnce(true)
     } else {
+      displayedQueryKeyRef.current = null
+      playersRef.current = []
+      hasMoreRef.current = false
+      isLoadingRef.current = true
+      isFilterLoadingRef.current = false
       setPlayers([])
       setTotalCount(0)
       setHasMore(false)
@@ -320,13 +421,21 @@ export const RosterSportPage: React.FC = () => {
       searchActive || !isSortReady ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedYear(yr)
     updateFilterParams(yr, selectedRole)
+    loadMoreErrorRef.current = false
+    setLoadMoreError(false)
     if (cached) {
+      displayedQueryKeyRef.current = getRequestQueryKey(nextKey, '')
+      playersRef.current = cached.players
+      hasMoreRef.current = cached.hasMore
+      isLoadingRef.current = false
+      isFilterLoadingRef.current = false
       setPlayers(cached.players)
       setTotalCount(cached.totalCount)
       setHasMore(cached.hasMore)
       setIsLoading(false)
       setIsFilterLoading(false)
     } else if (hasLoadedSportOnce) {
+      isFilterLoadingRef.current = true
       setIsFilterLoading(true)
     }
   }
@@ -338,13 +447,21 @@ export const RosterSportPage: React.FC = () => {
       searchActive || !isSortReady ? undefined : publicCache.rosterPagedQueries.get(nextKey)
     setSelectedRole(role)
     updateFilterParams(selectedYear, role)
+    loadMoreErrorRef.current = false
+    setLoadMoreError(false)
     if (cached) {
+      displayedQueryKeyRef.current = getRequestQueryKey(nextKey, '')
+      playersRef.current = cached.players
+      hasMoreRef.current = cached.hasMore
+      isLoadingRef.current = false
+      isFilterLoadingRef.current = false
       setPlayers(cached.players)
       setTotalCount(cached.totalCount)
       setHasMore(cached.hasMore)
       setIsLoading(false)
       setIsFilterLoading(false)
     } else if (hasLoadedSportOnce) {
+      isFilterLoadingRef.current = true
       setIsFilterLoading(true)
     }
   }
@@ -362,16 +479,33 @@ export const RosterSportPage: React.FC = () => {
     const hadSearch = prevSearchRef.current !== ''
     prevSearchRef.current = debouncedSearch
     if (debouncedSearch !== '' || !hadSearch || !isSortReady) return
-    const cached = publicCache.rosterPagedQueries.get(
-      getRosterQueryKey(normalizedSport, selectedYear, selectedRole, rosterSort)
-    )
+    const baseKey = getRosterQueryKey(normalizedSport, selectedYear, selectedRole, rosterSort)
+    const cached = publicCache.rosterPagedQueries.get(baseKey)
     if (cached) {
+      displayedQueryKeyRef.current = getRequestQueryKey(baseKey, '')
+      playersRef.current = cached.players
+      hasMoreRef.current = cached.hasMore
+      isFilterLoadingRef.current = false
       setPlayers(cached.players)
       setTotalCount(cached.totalCount)
       setHasMore(cached.hasMore)
       setIsFilterLoading(false)
     }
   }, [debouncedSearch, normalizedSport, selectedYear, selectedRole, rosterSort, isSortReady])
+
+  const loadMoreIfNeededRef = useRef<() => void>(() => {})
+
+  const scheduleLoadMoreCheck = useCallback(() => {
+    if (rafCheckIdRef.current !== null) {
+      window.cancelAnimationFrame(rafCheckIdRef.current)
+    }
+    rafCheckIdRef.current = window.requestAnimationFrame(() => {
+      rafCheckIdRef.current = null
+      if (isMountedRef.current) {
+        loadMoreIfNeededRef.current()
+      }
+    })
+  }, [])
 
   // Fetch players on filter change or pagination
   const fetchPlayers = useCallback(
@@ -381,35 +515,118 @@ export const RosterSportPage: React.FC = () => {
         KNOWN_SPORT_SLUGS.has(normalizedSport) || (isSportChecked && isSportValid)
       if (!canFetchImmediately || (isSportChecked && !isSportValid)) return
 
-      const queryKey = getRosterQueryKey(normalizedSport, selectedYear, selectedRole, rosterSort)
-      const cacheKey = `public:rosterSport:${queryKey}`
+      const baseQueryKey = getRosterQueryKey(
+        normalizedSport,
+        selectedYear,
+        selectedRole,
+        rosterSort
+      )
+      const cacheKey = `public:rosterSport:${baseQueryKey}`
       const searchTerm = debouncedSearch
       const isSearching = searchTerm !== ''
-      const cached =
-        offset === 0 && !isSearching ? publicCache.rosterPagedQueries.get(queryKey) : undefined
+      const requestQueryKey = getRequestQueryKey(baseQueryKey, searchTerm)
 
-      if (!append && cached) {
+      if (append) {
+        if (isLoadingMoreRef.current) return
+        if (offset <= 0 || offset < playersRef.current.length) return
+
+        const token = { queryKey: requestQueryKey, offset }
+        loadMoreRef.current = token
+        isLoadingMoreRef.current = true
+        setIsLoadingMore(true)
+        loadMoreErrorRef.current = false
+        setLoadMoreError(false)
+
+        let succeeded = false
+        try {
+          const result = await withTimeout(
+            getPublicPlayersPaged({
+              sport: normalizedSport,
+              academicYear: selectedYear === 'All' ? undefined : selectedYear,
+              playingRole: selectedRole === 'All' ? undefined : selectedRole,
+              search: isSearching ? searchTerm : undefined,
+              offset,
+              limit: PAGE_SIZE,
+              sort: rosterSort
+            }),
+            LOAD_MORE_TIMEOUT_MS
+          )
+
+          if (!isMountedRef.current) return
+          if (
+            !isLoadMoreResultValid({
+              requestKey: token.queryKey,
+              currentKey: currentQueryKeyRef.current,
+              requestOffset: token.offset,
+              currentLength: playersRef.current.length
+            })
+          ) {
+            return
+          }
+
+          const nextPlayers = dedupeById(playersRef.current, result.players)
+          playersRef.current = nextPlayers
+          hasMoreRef.current = result.hasMore
+          setPlayers((prev) => dedupeById(prev, result.players))
+          setTotalCount(result.totalCount)
+          setHasMore(result.hasMore)
+          succeeded = true
+        } catch (err) {
+          logError(
+            'Failed to load public players on roster sport page:',
+            err instanceof Error ? err.message : err,
+            err
+          )
+          if (isMountedRef.current && currentQueryKeyRef.current === token.queryKey) {
+            loadMoreErrorRef.current = true
+            setLoadMoreError(true)
+          }
+        } finally {
+          if (loadMoreRef.current === token) {
+            loadMoreRef.current = null
+            isLoadingMoreRef.current = false
+            if (isMountedRef.current) {
+              setIsLoadingMore(false)
+            }
+          }
+          if (isMountedRef.current && !loadMoreErrorRef.current && (succeeded || currentQueryKeyRef.current === token.queryKey)) {
+            scheduleLoadMoreCheck()
+          }
+        }
+        return
+      }
+
+      const cached =
+        offset === 0 && !isSearching ? publicCache.rosterPagedQueries.get(baseQueryKey) : undefined
+
+      if (cached) {
+        isLoadingRef.current = false
+        isFilterLoadingRef.current = false
         setIsLoading(false)
         setIsFilterLoading(false)
         if (isQueryFresh(cacheKey) && !shouldRevalidateQuery(cacheKey)) {
+          scheduleLoadMoreCheck()
           return
         }
       }
 
       const currentRequestId = ++requestIdRef.current
+      let succeeded = false
 
       try {
-        if (append) {
-          setIsLoadingMore(true)
-        } else if (cached) {
+        if (cached) {
           // Cached query exists: ensure it is displayed immediately without placeholders
+          isLoadingRef.current = false
+          isFilterLoadingRef.current = false
           setIsLoading(false)
           setIsFilterLoading(false)
         } else if (hasLoadedSportOnce) {
           // Filter change with no cache for this filter: keep current cards on screen
+          isFilterLoadingRef.current = true
           setIsFilterLoading(true)
         } else {
           // Very first load of this sport when nothing is cached
+          isLoadingRef.current = true
           setIsLoading(true)
         }
 
@@ -419,18 +636,25 @@ export const RosterSportPage: React.FC = () => {
           playingRole: selectedRole === 'All' ? undefined : selectedRole,
           search: isSearching ? searchTerm : undefined,
           offset,
-          limit: 20,
+          limit: PAGE_SIZE,
           sort: rosterSort
         })
 
-        if (currentRequestId !== requestIdRef.current) return
+        if (
+          !isMountedRef.current ||
+          currentRequestId !== requestIdRef.current ||
+          requestQueryKey !== currentQueryKeyRef.current
+        ) {
+          return
+        }
 
-        if (append) {
-          setTotalCount(result.totalCount)
-          setHasMore(result.hasMore)
-          setPlayers((prev) => [...prev, ...result.players])
-        } else if (isSearching) {
+        const isSameQueryRefresh = displayedQueryKeyRef.current === requestQueryKey
+
+        if (isSearching) {
           // Search results are never cached: always show exactly what the server returned
+          displayedQueryKeyRef.current = requestQueryKey
+          playersRef.current = result.players
+          hasMoreRef.current = result.hasMore
           setPlayers(result.players)
           setTotalCount(result.totalCount)
           setHasMore(result.hasMore)
@@ -441,18 +665,29 @@ export const RosterSportPage: React.FC = () => {
             totalCount: result.totalCount,
             hasMore: result.hasMore
           }
-          const prevEntry = publicCache.rosterPagedQueries.get(queryKey)
+          const prevEntry = publicCache.rosterPagedQueries.get(baseQueryKey)
           const changed = !prevEntry || hasDataChanged(prevEntry, nextEntry)
-          publicCache.rosterPagedQueries.set(queryKey, nextEntry)
+          publicCache.rosterPagedQueries.set(baseQueryKey, nextEntry)
           setCachedQuery(cacheKey, nextEntry)
 
-          if (changed) {
+          if (isSameQueryRefresh && playersRef.current.length > PAGE_SIZE) {
+            if (changed) {
+              const merged = mergeFirstPage(playersRef.current, result.players, PAGE_SIZE)
+              playersRef.current = merged
+              setPlayers((prev) => mergeFirstPage(prev, result.players, PAGE_SIZE))
+              setTotalCount(result.totalCount)
+            }
+          } else if (changed || !isSameQueryRefresh) {
+            displayedQueryKeyRef.current = requestQueryKey
+            playersRef.current = result.players
+            hasMoreRef.current = result.hasMore
             setPlayers(result.players)
             setTotalCount(result.totalCount)
             setHasMore(result.hasMore)
           }
           setHasLoadedSportOnce(true)
         }
+        succeeded = true
       } catch (err) {
         logError(
           'Failed to load public players on roster sport page:',
@@ -460,10 +695,14 @@ export const RosterSportPage: React.FC = () => {
           err
         )
       } finally {
-        if (currentRequestId === requestIdRef.current) {
+        if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+          isLoadingRef.current = false
+          isFilterLoadingRef.current = false
           setIsLoading(false)
           setIsFilterLoading(false)
-          setIsLoadingMore(false)
+          if (succeeded) {
+            scheduleLoadMoreCheck()
+          }
         }
       }
     },
@@ -476,8 +715,52 @@ export const RosterSportPage: React.FC = () => {
       selectedRole,
       debouncedSearch,
       rosterSort,
-      hasLoadedSportOnce
+      hasLoadedSportOnce,
+      scheduleLoadMoreCheck
     ]
+  )
+
+  const fetchPlayersRef = useRef(fetchPlayers)
+  useEffect(() => {
+    fetchPlayersRef.current = fetchPlayers
+  }, [fetchPlayers])
+
+  const loadMoreIfNeeded = useCallback(() => {
+    const sentinel = sentinelElRef.current
+    if (!sentinel) return
+    const ok = shouldLoadMore({
+      hasMore: hasMoreRef.current,
+      isLoading: isLoadingRef.current,
+      isFilterLoading: isFilterLoadingRef.current,
+      isLoadingMore: isLoadingMoreRef.current,
+      hasError: loadMoreErrorRef.current,
+      sentinelTop: sentinel.getBoundingClientRect().top,
+      viewportHeight: window.innerHeight,
+      margin: LOAD_MORE_MARGIN_PX
+    })
+    if (ok) {
+      void fetchPlayersRef.current(playersRef.current.length, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadMoreIfNeededRef.current = loadMoreIfNeeded
+  }, [loadMoreIfNeeded])
+
+  const setSentinelRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      const prevNode = sentinelElRef.current
+      if (prevNode === node) return
+      if (prevNode && observerRef.current) {
+        observerRef.current.unobserve(prevNode)
+      }
+      sentinelElRef.current = node
+      if (node && observerRef.current) {
+        observerRef.current.observe(node)
+        scheduleLoadMoreCheck()
+      }
+    },
+    [scheduleLoadMoreCheck]
   )
 
   // Reset & refetch when filters change (or immediately on mount for known sports)
@@ -487,22 +770,82 @@ export const RosterSportPage: React.FC = () => {
     }
   }, [fetchPlayers, isSortReady, isSportChecked, isSportValid, normalizedSport])
 
-  // Endless scroll observer
+  // Single persistent IntersectionObserver + passive throttled scroll + visibility/pageshow triggers
   useEffect(() => {
-    if (!sentinelRef.current || !hasMore || isLoading || isFilterLoading || isLoadingMore) return
-
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !isLoadingMore) {
-          fetchPlayers(players.length, true)
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMoreIfNeededRef.current()
         }
       },
-      { rootMargin: '200px' }
+      { rootMargin: `${LOAD_MORE_MARGIN_PX}px` }
     )
+    observerRef.current = observer
 
-    observer.observe(sentinelRef.current)
-    return () => observer.disconnect()
-  }, [hasMore, isLoading, isFilterLoading, isLoadingMore, players.length, fetchPlayers])
+    if (sentinelElRef.current) {
+      observer.observe(sentinelElRef.current)
+    }
+
+    let lastScrollCheck = 0
+    let trailingTimer: number | null = null
+    const handleScroll = () => {
+      const now = Date.now()
+      const elapsed = now - lastScrollCheck
+      if (elapsed >= SCROLL_THROTTLE_MS) {
+        lastScrollCheck = now
+        if (trailingTimer !== null) {
+          window.clearTimeout(trailingTimer)
+          trailingTimer = null
+        }
+        loadMoreIfNeededRef.current()
+      } else if (trailingTimer === null) {
+        trailingTimer = window.setTimeout(() => {
+          trailingTimer = null
+          lastScrollCheck = Date.now()
+          loadMoreIfNeededRef.current()
+        }, SCROLL_THROTTLE_MS - elapsed)
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadMoreIfNeededRef.current()
+      }
+    }
+
+    const handlePageShow = () => {
+      loadMoreIfNeededRef.current()
+    }
+
+    window.addEventListener('scroll', handleScroll, { passive: true })
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('pageshow', handlePageShow)
+
+    return () => {
+      observer.disconnect()
+      if (observerRef.current === observer) {
+        observerRef.current = null
+      }
+      if (trailingTimer !== null) {
+        window.clearTimeout(trailingTimer)
+      }
+      window.removeEventListener('scroll', handleScroll)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('pageshow', handlePageShow)
+    }
+  }, [])
+
+  const handleRetryLoadMore = useCallback(() => {
+    if (isLoadingRef.current || isFilterLoadingRef.current || isLoadingMoreRef.current) return
+    loadMoreErrorRef.current = false
+    setLoadMoreError(false)
+    void fetchPlayersRef.current(playersRef.current.length, true)
+  }, [])
+
+  const handleManualLoadMore = useCallback(() => {
+    if (isLoadingRef.current || isFilterLoadingRef.current || isLoadingMoreRef.current) return
+    void fetchPlayersRef.current(playersRef.current.length, true)
+  }, [])
 
   const teamsById = useMemo(
     () => new Map(teams.map((t) => [t.id, t])),
@@ -748,14 +1091,35 @@ export const RosterSportPage: React.FC = () => {
               </div>
 
               {/* Endless scroll sentinel */}
-              <div ref={sentinelRef} className="py-10">
-                {isLoadingMore && (
+              <div ref={setSentinelRef} className="py-10">
+                {isLoadingMore ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
                     {Array.from({ length: 4 }).map((_, i) => (
                       <RosterPlayerCardSkeleton key={i} />
                     ))}
                   </div>
-                )}
+                ) : loadMoreError && hasMore ? (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={handleRetryLoadMore}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2 rounded-full bg-error/10 border border-error/40 text-xs font-medium text-text hover:border-error/60 active:scale-[0.985] transition-[background-color,border-color,transform] duration-150 motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright"
+                    >
+                      <ArrowClockwise size={14} weight="regular" aria-hidden="true" />
+                      <span>Couldn&apos;t load more players. Tap to retry</span>
+                    </button>
+                  </div>
+                ) : hasMore && !isLoading && !isFilterLoading ? (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={handleManualLoadMore}
+                      className={`${PUBLIC_BTN_SECONDARY} px-5 py-2 text-xs`}
+                    >
+                      Load more ({players.length} of {totalCount})
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </>
           )}
