@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import { LazyMotion, domAnimation } from 'motion/react'
 import { AuthProvider } from './lib/AuthContext'
@@ -116,6 +116,31 @@ const SystemMapPage = lazyWithRetry(() =>
 const StatusPage = lazyWithRetry(() =>
   import('./pages/public/StatusPage').then((m) => ({ default: m.StatusPage }))
 )
+const CubePage = lazyWithRetry(() => import('./pages/CubePage'))
+
+function SiteLayout() {
+  return (
+    <>
+      <SiteAmbientBackground />
+      <RouteTitle />
+      <ScrollToTop />
+      <SkipLink />
+      <AuthProvider>
+        <ToastProvider>
+          <div className="min-h-dvh flex flex-col">
+            <div className="flex-1 flex flex-col">
+              <Outlet />
+            </div>
+            <ErrorBoundary name="FooterSection" fallback={null}>
+              <SiteFooter />
+            </ErrorBoundary>
+          </div>
+          <AppToaster />
+        </ToastProvider>
+      </AuthProvider>
+    </>
+  )
+}
 
 export default function App() {
   if (!isSupabaseConfigured) {
@@ -144,15 +169,8 @@ export default function App() {
       <ThemeProvider>
         <LazyMotion features={domAnimation}>
           <BrowserRouter>
-          <SiteAmbientBackground />
-          <RouteTitle />
-          <ScrollToTop />
-          <SkipLink />
-          <AuthProvider>
-            <ToastProvider>
-              <div className="min-h-dvh flex flex-col">
-                <div className="flex-1 flex flex-col">
-                  <Routes>
+            <Routes>
+              <Route element={<SiteLayout />}>
                 <Route path="/" element={<HomePage />} />
                 <Route
                   path="/teams"
@@ -393,15 +411,16 @@ export default function App() {
                   }
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </div>
-                <ErrorBoundary name="FooterSection" fallback={null}>
-                  <SiteFooter />
-                </ErrorBoundary>
-              </div>
-              <AppToaster />
-            </ToastProvider>
-          </AuthProvider>
+              </Route>
+              <Route
+                path="/cube"
+                element={
+                  <Suspense fallback={null}>
+                    <CubePage />
+                  </Suspense>
+                }
+              />
+            </Routes>
           </BrowserRouter>
         </LazyMotion>
         <Analytics />
