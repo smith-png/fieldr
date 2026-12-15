@@ -37,6 +37,26 @@ const easeOutBack = (t: number) => {
 
 const AX_X = new THREE.Vector3(1, 0, 0);
 const AX_Y = new THREE.Vector3(0, 1, 0);
+
+/** The 24 axis-aligned orientations of a cube (signed permutation matrices with determinant +1). */
+const AXIS_ALIGNED: THREE.Quaternion[] = (() => {
+  const out: THREE.Quaternion[] = [];
+  const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+  for (const p of perms) {
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sy = -1; sy <= 1; sy += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          const e = new Array(9).fill(0);
+          const signs = [sx, sy, sz];
+          for (let r = 0; r < 3; r++) e[r * 3 + p[r]] = signs[r];
+          const m = new THREE.Matrix4().set(e[0], e[1], e[2], 0, e[3], e[4], e[5], 0, e[6], e[7], e[8], 0, 0, 0, 0, 1);
+          if (m.determinant() > 0) out.push(new THREE.Quaternion().setFromRotationMatrix(m));
+        }
+      }
+    }
+  }
+  return out;
+})();
 const unit = (axis: Axis, sign: number) => {
   const v = new THREE.Vector3();
   v.setComponent(axisIndex(axis), sign);
@@ -267,6 +287,36 @@ export class CubeScene {
     }, () => {
       this.cubeRoot.quaternion.copy(this.qHome);
       this.zoom = 1;
+    });
+  }
+
+  /** Snap to the nearest straight, face-on orientation (a flat, upright view of one face). */
+  straighten() {
+    this.velYaw = 0;
+    this.velPitch = 0;
+    this.lastInteract = performance.now();
+    const from = this.cubeRoot.quaternion.clone();
+    let best = AXIS_ALIGNED[0];
+    let bestDot = -1;
+    for (const q of AXIS_ALIGNED) {
+      const d = Math.abs(from.dot(q));
+      if (d > bestDot) {
+        bestDot = d;
+        best = q;
+      }
+    }
+    const target = best.clone();
+    if (from.dot(target) < 0) {
+      target.set(-target.x, -target.y, -target.z, -target.w); // same rotation, shortest path
+    }
+    if (this.reduced) {
+      this.cubeRoot.quaternion.copy(target);
+      return;
+    }
+    this.addTween(450, easeInOut, (k) => {
+      this.cubeRoot.quaternion.slerpQuaternions(from, target, k);
+    }, () => {
+      this.cubeRoot.quaternion.copy(target);
     });
   }
 

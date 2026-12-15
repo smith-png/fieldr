@@ -129,6 +129,9 @@ export class CubeGame {
   resetView() {
     this.scene.resetView();
   }
+  straighten() {
+    this.scene.straighten();
+  }
   toggleGuide() {
     if (this.phase === 'scrambling' || this.phase === 'solved') return;
     this.guide = !this.guide;

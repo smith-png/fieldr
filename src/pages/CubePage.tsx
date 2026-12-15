@@ -99,6 +99,12 @@ const Icon = {
       <circle cx="10" cy="10" r="2" />
     </svg>
   ),
+  straight: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4.5" y="4.5" width="11" height="11" rx="1.5" />
+      <path d="M4.5 10h11M10 4.5v11" />
+    </svg>
+  ),
   plus: (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
       <path d="M10 4.5v11M4.5 10h11" />
@@ -391,6 +397,7 @@ export default function CubePage() {
           active={snap.palette === 'green'}
           onClick={() => game?.setPalette(snap.palette === 'classic' ? 'green' : 'classic')}
         />
+        <IconBtn label="Straighten view" icon={Icon.straight} onClick={() => game?.straighten()} />
         <IconBtn label="Reset view" icon={Icon.view} onClick={() => game?.resetView()} />
         <IconBtn label="Zoom in" icon={Icon.plus} onClick={() => game?.zoomBy(1 / 1.18)} />
         <IconBtn label="Zoom out" icon={Icon.minus} onClick={() => game?.zoomBy(1.18)} />
