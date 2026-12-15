@@ -18,12 +18,14 @@ export interface Attempt {
   durationMs: number; // first move to solve (or to abandon)
   inspectionMs: number; // scramble finished to first move
   result: 'solved' | 'abandoned';
+  assisted?: boolean;
 }
 
 export interface SizeStats {
   size: number;
   attempts: number;
   solved: number;
+  assisted: number;
   abandoned: number;
   best: number | null;
   mean: number | null;
@@ -49,7 +51,9 @@ export class Session {
   }
 
   solvedTimes(size: number): number[] {
-    return this.attempts.filter((a) => a.size === size && a.result === 'solved').map((a) => a.durationMs);
+    return this.attempts
+      .filter((a) => a.size === size && a.result === 'solved' && !a.assisted)
+      .map((a) => a.durationMs);
   }
 
   best(size: number): number | null {
@@ -92,7 +96,9 @@ export function attemptTps(a: Attempt): number | null {
 
 export function computeSizeStats(attempts: Attempt[], size: number): SizeStats {
   const mine = attempts.filter((a) => a.size === size);
-  const solvedAtt = mine.filter((a) => a.result === 'solved');
+  const solvedAtt = mine.filter((a) => a.result === 'solved' && !a.assisted);
+  const assistedCount = mine.filter((a) => a.result === 'solved' && a.assisted).length;
+  const abandonedCount = mine.filter((a) => a.result === 'abandoned').length;
   const times = solvedAtt.map((a) => a.durationMs);
   const ao5 = slidingAverages(times, 5);
   const ao12 = slidingAverages(times, 12);
@@ -101,7 +107,8 @@ export function computeSizeStats(attempts: Attempt[], size: number): SizeStats {
     size,
     attempts: mine.length,
     solved: solvedAtt.length,
-    abandoned: mine.length - solvedAtt.length,
+    assisted: assistedCount,
+    abandoned: abandonedCount,
     best: times.length ? Math.min(...times) : null,
     mean: mean(times),
     worst: times.length ? Math.max(...times) : null,

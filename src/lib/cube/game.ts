@@ -1,4 +1,13 @@
-import { PALETTES, SCRAMBLE_LENGTH, generateScramble, inverse, type Move, type PaletteId } from './engine';
+import {
+  PALETTES,
+  SCRAMBLE_LENGTH,
+  generateScramble,
+  inverse,
+  moveNotation,
+  type Move,
+  type PaletteId,
+} from './engine';
+import { nextHint, pushHistory } from './guide';
 import { CubeScene } from './scene';
 import { Session, type Attempt, type MoveRec } from './session';
 
@@ -18,6 +27,9 @@ export interface GameSnapshot {
   solves: number;
   busy: boolean;
   palette: PaletteId;
+  guide: boolean;
+  hint: { notation: string } | null;
+  assisted: boolean;
 }
 
 interface Current {
@@ -26,6 +38,7 @@ interface Current {
   startPerf: number | null;
   startEpoch: number;
   moves: MoveRec[];
+  assisted: boolean;
 }
 
 export class CubeGame {
@@ -37,9 +50,12 @@ export class CubeGame {
   private size = 3;
   private cur: Current | null = null;
   private undoStack: Move[] = [];
+  private history: Move[] = [];
   private finalMs: number | null = null;
   /** Move count of the last solve. `cur` is cleared after a solve, so the solved subtitle reads this instead. */
   private finalMoves: number | null = null;
+  private finalAssisted = false;
+  private guide = false;
   private disposed = false;
   private animating = false;
   private palette: PaletteId = 'classic';
@@ -50,7 +66,7 @@ export class CubeGame {
       onTurnDone: (m, src, t) => this.turnDone(m, src, t),
       onInteract: () => this.emit(),
     });
-    this.snap = this.makeSnap();
+    this.snap = this.makeSnap(null);
   }
 
   subscribe = (l: () => void) => {
@@ -59,7 +75,13 @@ export class CubeGame {
   };
   getSnapshot = () => this.snap;
 
-  private makeSnap(): GameSnapshot {
+  private currentHint(): Move | null {
+    if (!this.guide) return null;
+    if (this.phase !== 'idle' && this.phase !== 'ready' && this.phase !== 'solving') return null;
+    return nextHint(this.history);
+  }
+
+  private makeSnap(hintMove: Move | null): GameSnapshot {
     const moves = this.phase === 'solved' ? this.finalMoves ?? 0 : this.cur?.moves.length ?? 0;
     return {
       size: this.size,
@@ -69,17 +91,22 @@ export class CubeGame {
       finalMs: this.phase === 'solved' ? this.finalMs : null,
       best: this.session.best(this.size),
       canUndo: this.undoStack.length > 0 && this.phase !== 'scrambling' && this.phase !== 'solved' && !this.animating,
-      canExport: this.session.solvedCount > 0,
+      canExport: this.phase === 'solved',
       solves: this.session.solvedCount,
       busy: this.phase === 'scrambling' || this.animating,
       palette: this.palette,
+      guide: this.guide,
+      hint: hintMove ? { notation: moveNotation(this.size, hintMove) } : null,
+      assisted: this.phase === 'solved' ? this.finalAssisted : this.cur?.assisted ?? false,
     };
   }
 
   private emit() {
     if (this.disposed) return;
-    this.snap = this.makeSnap();
+    const hintMove = this.currentHint();
+    this.snap = this.makeSnap(hintMove);
     this.scene.setIdleDrift(this.phase === 'idle' || this.phase === 'solved');
+    this.scene.setHint(hintMove);
     this.listeners.forEach((l) => l());
   }
 
@@ -102,6 +129,14 @@ export class CubeGame {
   resetView() {
     this.scene.resetView();
   }
+  toggleGuide() {
+    if (this.phase === 'scrambling' || this.phase === 'solved') return;
+    this.guide = !this.guide;
+    if (this.guide && this.cur && (this.phase === 'ready' || this.phase === 'solving')) {
+      this.cur.assisted = true;
+    }
+    this.emit();
+  }
   get cubeSize() {
     return this.size;
   }
@@ -123,10 +158,13 @@ export class CubeGame {
     this.emit();
   }
 
-  private turnDone(_m: Move, source: 'user' | 'queue', t: number) {
-    if (this.phase === 'solving' && this.scene.cube.isSolved()) {
+  private turnDone(m: Move, _source: 'user' | 'queue', t: number) {
+    this.history = pushHistory(this.history, m);
+    const solved = this.scene.cube.isSolved();
+    if (solved) this.history = [];
+    if (this.phase === 'solving' && solved) {
       this.finish('solved', t);
-    } else if (source === 'queue') {
+    } else {
       this.emit();
     }
   }
@@ -144,16 +182,21 @@ export class CubeGame {
       durationMs,
       inspectionMs: cur.startPerf - cur.readyAt,
       result,
+      assisted: cur.assisted,
     };
     this.session.add(attempt);
     if (result === 'solved') {
       this.finalMs = durationMs;
       this.finalMoves = cur.moves.length;
+      this.finalAssisted = cur.assisted;
       this.phase = 'solved';
       this.undoStack = [];
+      this.history = [];
+      this.cur = null;
       this.scene.celebrate();
       this.emit();
       this.onSolved(durationMs, cur.moves.length, this.size);
+      return;
     }
     this.cur = null;
   }
@@ -172,18 +215,28 @@ export class CubeGame {
     this.abandonIfNeeded();
     this.phase = 'scrambling';
     this.undoStack = [];
+    this.history = [];
     this.finalMs = null;
     this.finalMoves = null;
+    this.finalAssisted = false;
     this.scene.inputLocked = true;
     this.emit();
     // A cube that is not solved breaks apart and rebuilds first.
     if (!this.scene.cube.isSolved()) await this.scene.resetSolved(true);
     if (this.disposed) return;
+    this.history = [];
     const moves = generateScramble(this.size, SCRAMBLE_LENGTH[this.size] ?? 20);
     await this.scene.playMoves(moves, 75);
     if (this.disposed) return;
     this.scene.inputLocked = false;
-    this.cur = { scramble: moves, readyAt: performance.now(), startPerf: null, startEpoch: Date.now(), moves: [] };
+    this.cur = {
+      scramble: moves,
+      readyAt: performance.now(),
+      startPerf: null,
+      startEpoch: Date.now(),
+      moves: [],
+      assisted: this.guide,
+    };
     this.phase = 'ready';
     this.emit();
   }
@@ -193,8 +246,10 @@ export class CubeGame {
     this.abandonIfNeeded();
     this.phase = 'idle';
     this.undoStack = [];
+    this.history = [];
     this.finalMs = null;
     this.finalMoves = null;
+    this.finalAssisted = false;
     this.animating = true;
     this.scene.inputLocked = true;
     this.emit();
@@ -211,8 +266,10 @@ export class CubeGame {
     this.size = n;
     this.phase = 'idle';
     this.undoStack = [];
+    this.history = [];
     this.finalMs = null;
     this.finalMoves = null;
+    this.finalAssisted = false;
     this.animating = true;
     this.scene.inputLocked = true;
     this.emit();

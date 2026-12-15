@@ -20,6 +20,9 @@ const EMPTY: GameSnapshot = {
   solves: 0,
   busy: false,
   palette: 'classic',
+  guide: false,
+  hint: null,
+  assisted: false,
 };
 const noopSubscribe = () => () => {};
 
@@ -72,6 +75,11 @@ const Icon = {
       <path d="M7.5 5 3.5 9l4 4M4 9h8a4 4 0 0 1 0 8H8" />
     </svg>
   ),
+  bulb: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7.5 14h5M8.2 16.5h3.6M10 3a4.8 4.8 0 0 0-3 8.5c.6.5 1 1.2 1 2h4c0-.8.4-1.5 1-2A4.8 4.8 0 0 0 10 3Z" />
+    </svg>
+  ),
   reset: (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M16 10a6 6 0 1 1-1.9-4.4M16 3.5v3.2h-3.2" />
@@ -114,6 +122,7 @@ function Btn({
   onClick,
   disabled,
   primary,
+  active,
   title,
 }: {
   label: string;
@@ -121,6 +130,7 @@ function Btn({
   onClick: () => void;
   disabled?: boolean;
   primary?: boolean;
+  active?: boolean;
   title?: string;
 }) {
   return (
@@ -130,13 +140,16 @@ function Btn({
       disabled={disabled}
       title={title ?? label}
       aria-label={label}
+      aria-pressed={active}
       whileTap={disabled ? undefined : { scale: 0.95 }}
       className={[
         'inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
         primary
           ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
-          : 'border border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
+          : active
+            ? 'bg-[#F0F2EE] text-[#0B0B0B]'
+            : 'border border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
       style={{ fontFamily: SANS }}
@@ -178,6 +191,13 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 function statusText(s: GameSnapshot): string {
+  if (s.guide && s.hint) {
+    const next = `Next: ${s.hint.notation}`;
+    if (s.phase === 'solving') {
+      return `${next} · ${s.moves} ${s.moves === 1 ? 'move' : 'moves'}`;
+    }
+    return next;
+  }
   switch (s.phase) {
     case 'idle':
       return 'Drag a layer to turn it. Drag empty space to spin the cube.';
@@ -188,7 +208,7 @@ function statusText(s: GameSnapshot): string {
     case 'solving':
       return `${s.moves} ${s.moves === 1 ? 'move' : 'moves'}`;
     case 'solved':
-      return `Solved in ${s.moves} ${s.moves === 1 ? 'move' : 'moves'}`;
+      return `Solved in ${s.moves} ${s.moves === 1 ? 'move' : 'moves'}${s.assisted ? ' with guidance' : ''}`;
   }
 }
 
@@ -243,10 +263,12 @@ export default function CubePage() {
     };
   }, []);
 
-  // After the first solve, quietly fetch the PDF library and fonts so Export report does not wait on the network.
+  // After the first solve, quietly fetch the PDF library and fonts once per visit so Export report does not wait on the network.
+  const warmedRef = useRef(false);
   useEffect(() => {
-    if (!snap.canExport) return;
+    if (!snap.canExport || warmedRef.current) return;
     const warm = () => {
+      warmedRef.current = true;
       import('../lib/cube/report').then((m) => m.warmReport()).catch(() => undefined);
     };
     const w = window as Window & {
@@ -339,12 +361,20 @@ export default function CubePage() {
             onClick={() => game?.scramble()}
           />
           <Btn label="Undo" icon={Icon.undo} disabled={!snap.canUndo} onClick={() => game?.undo()} />
+          <Btn
+            label="Solutions"
+            icon={Icon.bulb}
+            active={snap.guide}
+            disabled={!game || scrambling || snap.phase === 'solved'}
+            title="Highlights the next turn to make"
+            onClick={() => game?.toggleGuide()}
+          />
           <Btn label="Reset" icon={Icon.reset} disabled={!game || scrambling} onClick={() => game?.reset()} />
           <Btn
             label={exportState === 'working' ? 'Building' : 'Export report'}
             icon={Icon.download}
             disabled={!snap.canExport || exportState === 'working'}
-            title={snap.canExport ? 'Export session report (PDF)' : 'Solve the cube once to unlock the report'}
+            title={snap.canExport ? 'Export session report (PDF)' : 'Available right after you finish a solve'}
             onClick={doExport}
           />
         </div>
@@ -375,7 +405,17 @@ export default function CubePage() {
         <div className="h-5 text-center text-sm text-[#F0F2EE]/70" style={{ fontFamily: SANS }} aria-live="polite">
           <AnimatePresence mode="wait" initial={false}>
             <motion.span
-              key={error ? 'err' : exportState === 'failed' ? 'fail' : snap.phase === 'solving' ? 'solving' : snap.phase}
+              key={
+                error
+                  ? 'err'
+                  : exportState === 'failed'
+                    ? 'fail'
+                    : snap.guide && snap.hint
+                      ? 'hint'
+                      : snap.phase === 'solving'
+                        ? 'solving'
+                        : snap.phase
+              }
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}

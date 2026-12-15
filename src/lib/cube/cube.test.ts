@@ -5,9 +5,10 @@ import {
   AXES, Cube, PALETTES, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
   type Dir, type Move,
 } from './engine';
-import { averageOfN, computeSizeStats, type Attempt } from './session';
+import { Session, averageOfN, computeSizeStats, type Attempt } from './session';
+import { nextHint, pushHistory } from './guide';
 import { formatTime, layoutDots } from './dotmatrix';
-import { buildReport } from './report';
+import { buildReport, reportFileName } from './report';
 
 const rep = (m: Move, k: number) => Array.from({ length: k }, () => m);
 
@@ -112,9 +113,71 @@ describe('session maths', () => {
     expect(formatTime(null)).toBe('--:--.--');
     expect(layoutDots('00:41.23').cols).toBeGreaterThan(30);
   });
+  it('ignores assisted solves in session.best() and computeSizeStats best/mean', () => {
+    const s = new Session();
+    const base = {
+      size: 3,
+      scramble: generateScramble(3, 5),
+      moves: [{ m: { axis: 'x' as const, layer: 2, dir: -1 as Dir }, t: 100, undo: false }],
+      startedAt: 1000,
+      endedAt: 21000,
+      inspectionMs: 500,
+      result: 'solved' as const,
+    };
+    s.add({ ...base, durationMs: 20000, assisted: false });
+    s.add({ ...base, durationMs: 5000, assisted: true });
+    expect(s.best(3)).toBe(20000);
+    expect(s.solvedCount).toBe(2);
+    const stats = computeSizeStats(s.attempts, 3);
+    expect(stats.solved).toBe(1);
+    expect(stats.assisted).toBe(1);
+    expect(stats.abandoned).toBe(0);
+    expect(stats.best).toBe(20000);
+    expect(stats.mean).toBe(20000);
+  });
 });
 
-function fakeAttempt(i: number, size: number, ok: boolean): Attempt {
+describe('solutions guide', () => {
+  const R: Move = { axis: 'x', layer: 2, dir: -1 };
+  const Rp: Move = inverse(R);
+  const L: Move = { axis: 'x', layer: 0, dir: 1 };
+  const U: Move = { axis: 'y', layer: 2, dir: -1 };
+
+  it('pushHistory cancels immediate inverses and same-axis commuting inverses', () => {
+    expect(pushHistory([R], Rp)).toEqual([]);
+    expect(pushHistory([R, L], Rp)).toEqual([L]);
+    expect(pushHistory([R, U], Rp)).toEqual([R, U, Rp]);
+    expect(nextHint([])).toBeNull();
+    expect(nextHint([R, L])).toEqual(inverse(L));
+  });
+
+  for (const n of [3, 4, 5]) {
+    it(`${n}x${n}: following nextHint after scramble + 30 random moves solves the cube`, () => {
+      const cube = new Cube(n);
+      let history: Move[] = [];
+      const scramble = generateScramble(n, SCRAMBLE_LENGTH[n]);
+      const randomMoves = generateScramble(n, 30);
+      for (const m of [...scramble, ...randomMoves]) {
+        cube.apply(m);
+        history = pushHistory(history, m);
+      }
+      const startLen = history.length;
+      let iterations = 0;
+      let hint = nextHint(history);
+      while (hint) {
+        cube.apply(hint);
+        history = pushHistory(history, hint);
+        iterations++;
+        expect(iterations).toBeLessThanOrEqual(startLen);
+        hint = nextHint(history);
+      }
+      expect(cube.isSolved()).toBe(true);
+      expect(iterations).toBeLessThanOrEqual(startLen);
+    });
+  }
+});
+
+function fakeAttempt(i: number, size: number, ok: boolean, assisted = false): Attempt {
   const scramble = generateScramble(size, SCRAMBLE_LENGTH[size]);
   const moves = Array.from({ length: 40 + i * 3 }, (_, k) => ({
     m: scramble[k % scramble.length], t: k * (300 + (k % 7) * 60), undo: k % 17 === 16,
@@ -122,7 +185,7 @@ function fakeAttempt(i: number, size: number, ok: boolean): Attempt {
   return {
     id: i + 1, size, scramble, moves, startedAt: Date.now() - 600000 + i * 60000,
     endedAt: Date.now() - 590000 + i * 60000, durationMs: 30000 + i * 2700 - (i % 3) * 5000,
-    inspectionMs: 2000 + i * 300, result: ok ? 'solved' : 'abandoned',
+    inspectionMs: 2000 + i * 300, result: ok ? 'solved' : 'abandoned', assisted,
   };
 }
 
@@ -150,12 +213,13 @@ describe('report', () => {
   });
 
   it('still builds a PDF when the fonts cannot be loaded', async () => {
-    const attempts = [fakeAttempt(0, 3, true), fakeAttempt(1, 3, true)];
+    const attempts = [fakeAttempt(0, 3, true), fakeAttempt(1, 3, true, true)];
     const doc = await buildReport(
       { sessionStartedAt: Date.now() - 60000, exportedAt: Date.now(), attempts, net: null, netSize: 3, palette: PALETTES.classic },
       () => Promise.reject(new Error('offline')),
     );
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
     expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(5000);
+    expect(reportFileName(new Date(2026, 3, 5, 9, 7).getTime())).toBe('session-report-20260405-0907.pdf');
   });
 });

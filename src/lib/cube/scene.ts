@@ -21,6 +21,11 @@ type Tween = {
 };
 
 const HALF = Math.PI / 2;
+const HINT_ARC_RAD = THREE.MathUtils.degToRad(110);
+const HINT_SLIDE_RAD = THREE.MathUtils.degToRad(25);
+const HINT_LOOP_MS = 1100;
+const HINT_ARC_BASE = Math.PI / 4 - HINT_ARC_RAD / 2;
+const noopRaycast = () => {};
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -114,6 +119,15 @@ export class CubeScene {
   private disposed = false;
   private tmpQa = new THREE.Quaternion();
   private tmpQb = new THREE.Quaternion();
+  private hintMove: Move | null = null;
+  private hintAnimStart = 0;
+  private hintGroup: THREE.Group | null = null;
+  private hintArrowDir: THREE.Group | null = null;
+  private hintArrowSpin: THREE.Group | null = null;
+  private hintBandMat: THREE.MeshBasicMaterial;
+  private hintEdgesMat: THREE.LineBasicMaterial;
+  private hintArrowMat: THREE.MeshBasicMaterial;
+  private hintGeos: THREE.BufferGeometry[] = [];
 
   constructor(container: HTMLElement, size: number, events: SceneEvents) {
     this.container = container;
@@ -152,6 +166,29 @@ export class CubeScene {
     this.bodyGeo = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.09);
     this.stickerGeo = makeStickerGeometry();
 
+    this.hintBandMat = new THREE.MeshBasicMaterial({
+      color: 0xf0f2ee,
+      opacity: 0.16,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.hintEdgesMat = new THREE.LineBasicMaterial({
+      color: 0xf0f2ee,
+      opacity: 0.9,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.hintArrowMat = new THREE.MeshBasicMaterial({
+      color: 0xd99a1f,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      depthTest: false,
+    });
+
     this.cubeRoot.quaternion.copy(this.qHome);
     this.scene.add(this.cubeRoot);
 
@@ -187,6 +224,17 @@ export class CubeScene {
 
   setIdleDrift(on: boolean) {
     this.idleDrift = on;
+  }
+
+  setHint(m: Move | null) {
+    const prev = this.hintMove;
+    const same =
+      (prev === null && m === null) ||
+      (prev !== null && m !== null && prev.axis === m.axis && prev.layer === m.layer && prev.dir === m.dir);
+    if (same) return;
+    this.hintMove = m ? { ...m } : null;
+    this.hintAnimStart = performance.now();
+    this.applyHintTransform();
   }
 
   setPalette(hexes: string[]) {
@@ -302,6 +350,10 @@ export class CubeScene {
     this.canvas.removeEventListener('pointerup', this.onUp);
     this.canvas.removeEventListener('pointercancel', this.onCancel);
     this.canvas.removeEventListener('wheel', this.onWheel);
+    this.disposeHintGeometry();
+    this.hintBandMat.dispose();
+    this.hintEdgesMat.dispose();
+    this.hintArrowMat.dispose();
     this.bodyGeo.dispose();
     this.stickerGeo.dispose();
     this.bodyMat.dispose();
@@ -346,6 +398,7 @@ export class CubeScene {
       this.objs.set(c.id, g);
     }
     this.syncAll();
+    this.buildHintGeometry();
 
     if (!animate || this.reduced) {
       this.intro = false;
@@ -441,6 +494,96 @@ export class CubeScene {
 
   private syncAll() {
     for (const c of this.cube.cubies) this.syncCubie(c.id);
+  }
+
+  private disposeHintGeometry() {
+    if (this.hintGroup) {
+      this.cubeRoot.remove(this.hintGroup);
+      this.hintGroup = null;
+    }
+    this.hintArrowDir = null;
+    this.hintArrowSpin = null;
+    for (const g of this.hintGeos) g.dispose();
+    this.hintGeos = [];
+  }
+
+  private buildHintGeometry() {
+    this.disposeHintGeometry();
+    const n = this.cube.n;
+    const span = n + 0.16;
+    const bandGeo = new THREE.BoxGeometry(span, span, 1);
+    const edgesGeo = new THREE.EdgesGeometry(bandGeo);
+
+    const radius = 0.71 * n + 0.35;
+    const tube = 0.055 + n * 0.008;
+    const arcGeo = new THREE.TorusGeometry(radius, tube, 12, 36, HINT_ARC_RAD);
+    const coneR = tube * 2.7;
+    const coneH = tube * 5.2;
+    const coneGeo = new THREE.ConeGeometry(coneR, coneH, 14);
+    this.hintGeos.push(bandGeo, edgesGeo, arcGeo, coneGeo);
+
+    const group = new THREE.Group();
+    group.visible = false;
+
+    const band = new THREE.Mesh(bandGeo, this.hintBandMat);
+    band.renderOrder = 10;
+    band.raycast = noopRaycast;
+    group.add(band);
+
+    const outline = new THREE.LineSegments(edgesGeo, this.hintEdgesMat);
+    outline.renderOrder = 11;
+    outline.raycast = noopRaycast;
+    group.add(outline);
+
+    const arrowDir = new THREE.Group();
+    const arrowSpin = new THREE.Group();
+
+    const arcMesh = new THREE.Mesh(arcGeo, this.hintArrowMat);
+    arcMesh.renderOrder = 12;
+    arcMesh.raycast = noopRaycast;
+    arrowSpin.add(arcMesh);
+
+    const coneMesh = new THREE.Mesh(coneGeo, this.hintArrowMat);
+    const cosA = Math.cos(HINT_ARC_RAD);
+    const sinA = Math.sin(HINT_ARC_RAD);
+    coneMesh.position.set(
+      radius * cosA - sinA * (coneH * 0.25),
+      radius * sinA + cosA * (coneH * 0.25),
+      0,
+    );
+    coneMesh.rotation.z = HINT_ARC_RAD;
+    coneMesh.renderOrder = 12;
+    coneMesh.raycast = noopRaycast;
+    arrowSpin.add(coneMesh);
+
+    arrowDir.add(arrowSpin);
+    group.add(arrowDir);
+
+    this.cubeRoot.add(group);
+    this.hintGroup = group;
+    this.hintArrowDir = arrowDir;
+    this.hintArrowSpin = arrowSpin;
+    this.applyHintTransform();
+  }
+
+  private applyHintTransform() {
+    const m = this.hintMove;
+    if (!this.hintGroup || !this.hintArrowDir || !m) return;
+    const cubies = this.cube.layerCubies(m.axis, m.layer);
+    if (cubies.length === 0) return;
+    const axIdx = axisIndex(m.axis);
+    let sum = 0;
+    for (const c of cubies) sum += c.p[axIdx] / 2;
+    const coord = sum / cubies.length;
+
+    this.hintGroup.position.set(0, 0, 0);
+    this.hintGroup.position.setComponent(axIdx, coord);
+    if (m.axis === 'x') this.hintGroup.rotation.set(0, HALF, 0);
+    else if (m.axis === 'y') this.hintGroup.rotation.set(-HALF, 0, 0);
+    else this.hintGroup.rotation.set(0, 0, 0);
+
+    // Local +Z matches +axis; rotating 180 deg about X reverses the arc and cone for dir -1.
+    this.hintArrowDir.rotation.set(m.dir === 1 ? 0 : Math.PI, 0, 0);
   }
 
   // ---- turning -------------------------------------------------------------
@@ -757,6 +900,23 @@ export class CubeScene {
 
     const drifting = this.idleDrift && !this.reduced && !this.busy;
     this.cubeRoot.position.y = drifting ? Math.sin(now / 1500) * 0.05 : 0;
+
+    if (this.hintGroup) {
+      const showHint = this.hintMove != null && !this.busy;
+      this.hintGroup.visible = showHint;
+      if (showHint && this.hintArrowSpin) {
+        if (this.reduced) {
+          this.hintArrowSpin.rotation.z = HINT_ARC_BASE;
+          this.hintArrowMat.opacity = 1;
+        } else {
+          const t = ((now - this.hintAnimStart) % HINT_LOOP_MS) / HINT_LOOP_MS;
+          this.hintArrowSpin.rotation.z = HINT_ARC_BASE + easeInOut(t) * HINT_SLIDE_RAD;
+          const fadeIn = clamp(t / 0.14, 0, 1);
+          const fadeOut = clamp((1 - t) / 0.18, 0, 1);
+          this.hintArrowMat.opacity = Math.min(fadeIn, fadeOut);
+        }
+      }
+    }
 
     this.renderer.render(this.scene, this.camera);
   };

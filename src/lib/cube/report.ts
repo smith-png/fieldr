@@ -24,10 +24,8 @@ export interface ReportInput {
 export type FontLoader = (file: string) => Promise<Uint8Array>;
 
 const FONT_FILES: [string, string, string][] = [
-  ['Syne-ExtraBold.ttf', 'Syne', 'bold'],
   ['Syne-SemiBold.ttf', 'Syne', 'normal'],
   ['DMSans-Regular.ttf', 'DMSans', 'normal'],
-  ['DMSans-Medium.ttf', 'DMSans', 'bold'],
 ];
 
 /** A font request that has not answered by now is treated as failed and the report falls back to the built-in font. */
@@ -50,7 +48,7 @@ async function fetchFont(file: string): Promise<Uint8Array> {
   }
 }
 
-// The four font files are downloaded once per visit and reused by every export.
+// The two font files are downloaded once per visit and reused by every export.
 const fontCache = new Map<string, Promise<Uint8Array>>();
 const defaultLoader: FontLoader = (file) => {
   let hit = fontCache.get(file);
@@ -85,22 +83,25 @@ const BOTTOM = H - 18;
 export async function buildReport(input: ReportInput, loader: FontLoader = defaultLoader): Promise<jsPDF> {
   const [{ jsPDF }, fontBytes] = await Promise.all([import('jspdf'), fetchFonts(loader)]);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  doc.setProperties({ title: 'Session Report' });
   const fonts = fontBytes ? registerFonts(doc, fontBytes) : false;
   const syne = fonts ? 'Syne' : 'helvetica';
   const sans = fonts ? 'DMSans' : 'helvetica';
 
   const f = {
-    title: (size: number) => { doc.setFont(syne, 'bold'); doc.setFontSize(size); },
+    title: (size: number) => { doc.setFont(syne, 'normal'); doc.setFontSize(size); },
     head: (size: number) => { doc.setFont(syne, 'normal'); doc.setFontSize(size); },
     body: (size: number) => { doc.setFont(sans, 'normal'); doc.setFontSize(size); },
-    strong: (size: number) => { doc.setFont(sans, 'bold'); doc.setFontSize(size); },
+    strong: (size: number) => { doc.setFont(sans, 'normal'); doc.setFontSize(size); },
   };
   const color = (hex: string) => doc.setTextColor(hex);
 
   const attempts = input.attempts;
   const sizes = [3, 4, 5].filter((n) => attempts.some((a) => a.size === n));
   const stats = new Map<number, SizeStats>(sizes.map((n) => [n, computeSizeStats(attempts, n)]));
-  const solved = attempts.filter((a) => a.result === 'solved');
+  const solved = attempts.filter((a) => a.result === 'solved' && !a.assisted);
+  const assisted = attempts.filter((a) => a.result === 'solved' && a.assisted);
+  const abandoned = attempts.filter((a) => a.result === 'abandoned');
   const allMoves = attempts.reduce((s, a) => s + a.moves.length, 0);
   const undos = attempts.reduce((s, a) => s + a.moves.filter((m) => m.undo).length, 0);
   const playMs = attempts.reduce((s, a) => s + a.durationMs, 0);
@@ -139,7 +140,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
   // ---- header ----------------------------------------------------------------
   f.title(24);
   color(INK);
-  doc.text('Cube session report', M, y + 8);
+  doc.text('Session Report', M, y + 8);
   f.body(9);
   color(MUTED);
   doc.text(`${fmtDate(input.sessionStartedAt)}  to  ${fmtDate(input.exportedAt)}`, M, y + 14.5);
@@ -154,16 +155,17 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
     ['Active solving time', formatDur(playMs)],
     ['Attempts', String(attempts.length)],
     ['Solved', String(solved.length)],
-    ['Abandoned', String(attempts.length - solved.length)],
+    ['Assisted', String(assisted.length)],
+    ['Abandoned', String(abandoned.length)],
     ['Moves made', String(allMoves)],
     ['Undos used', String(undos)],
     ['Cube sizes played', sizes.map((n) => `${n}x${n}`).join(', ') || 'none'],
   ];
-  const colW = CW / 4;
-  const cellH = 17;
+  const colW = CW / 3;
+  const cellH = 16;
   summary.forEach(([k, v], i) => {
-    const cx = M + (i % 4) * colW;
-    const cy = y + Math.floor(i / 4) * cellH;
+    const cx = M + (i % 3) * colW;
+    const cy = y + Math.floor(i / 3) * cellH;
     f.body(8);
     color(MUTED);
     doc.text(k, cx, cy + 3);
@@ -171,7 +173,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
     color(INK);
     doc.text(v, cx, cy + 10);
   });
-  y += cellH * 2 + 2;
+  y += cellH * 3 + 2;
 
   // ---- best times in dots ----------------------------------------------------
   if (sizes.length) {
@@ -202,6 +204,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
     const rows: [string, (s: SizeStats) => string][] = [
       ['Attempts', (s) => String(s.attempts)],
       ['Solved', (s) => String(s.solved)],
+      ['Assisted solves', (s) => String(s.assisted)],
       ['Abandoned', (s) => String(s.abandoned)],
       ['Best', (s) => formatTime(s.best)],
       ['Mean of solves', (s) => formatTime(s.mean)],
@@ -239,7 +242,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
   }
 
   // ---- trend charts ----------------------------------------------------------
-  const chartSizes = sizes.filter((n) => attempts.some((a) => a.size === n && a.result === 'solved'));
+  const chartSizes = sizes.filter((n) => attempts.some((a) => a.size === n && a.result === 'solved' && !a.assisted));
   if (chartSizes.length) {
     section('Solve times', 52);
     for (const n of chartSizes) {
@@ -251,7 +254,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
       doc.text(`${n}x${n}`, M, y + 3);
       f.body(7.5);
       color(MUTED);
-      doc.text('Solved attempts only, in the order played. Ring marks the best time.', M + 12, y + 3);
+      doc.text('Unassisted solves only, in the order played. Ring marks the best time.', M + 12, y + 3);
       lineChart(doc, f, color, mine, M, y + 6, CW, h - 6);
       y += h + 4;
     }
@@ -345,7 +348,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
       const cells = [
         String(i + 1),
         `${a.size}x${a.size}`,
-        a.result === 'solved' ? 'Solved' : 'Abandoned',
+        a.result === 'solved' ? (a.assisted ? 'Assisted' : 'Solved') : 'Abandoned',
         formatTime(a.durationMs),
         String(a.moves.length),
         tps == null ? '--' : tps.toFixed(2),
@@ -353,7 +356,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
         `${(a.inspectionMs / 1000).toFixed(1)} s`,
       ];
       f.body(8.5);
-      color(a.result === 'solved' ? INK : MUTED);
+      color(a.result === 'solved' && !a.assisted ? INK : MUTED);
       let x = M + 2;
       cols.forEach((c, k) => {
         doc.text(cells[k], c.a === 'right' ? x + c.w - 3 : x, y + 4.4, { align: c.a });
@@ -408,12 +411,12 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
 export function reportFileName(at: number): string {
   const d = new Date(at);
   const p = (v: number) => String(v).padStart(2, '0');
-  return `cube-session-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.pdf`;
+  return `session-report-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.pdf`;
 }
 
 // ---- helpers -------------------------------------------------------------------
 
-/** Downloads all four fonts at once. Returns null if any fails, so the report uses the built-in font. */
+/** Downloads the bundled fonts at once. Returns null if any fails, so the report uses the built-in font. */
 async function fetchFonts(loader: FontLoader): Promise<Uint8Array[] | null> {
   try {
     return await Promise.all(FONT_FILES.map(([file]) => loader(file)));
@@ -480,7 +483,7 @@ function lineChart(
   h: number,
 ) {
   const pts = mine
-    .map((a, i) => ({ i, t: a.durationMs, ok: a.result === 'solved' }))
+    .map((a, i) => ({ i, t: a.durationMs, ok: a.result === 'solved' && !a.assisted }))
     .filter((p) => p.ok);
   const maxT = Math.max(...pts.map((p) => p.t));
   const minT = Math.min(...pts.map((p) => p.t));
