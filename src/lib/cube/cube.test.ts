@@ -148,4 +148,14 @@ describe('report', () => {
     expect(bytes.byteLength).toBeGreaterThan(20000);
     if (process.env.CUBE_PDF_OUT) await (await import('node:fs/promises')).writeFile(process.env.CUBE_PDF_OUT, Buffer.from(bytes));
   });
+
+  it('still builds a PDF when the fonts cannot be loaded', async () => {
+    const attempts = [fakeAttempt(0, 3, true), fakeAttempt(1, 3, true)];
+    const doc = await buildReport(
+      { sessionStartedAt: Date.now() - 60000, exportedAt: Date.now(), attempts, net: null, netSize: 3, palette: PALETTES.classic },
+      () => Promise.reject(new Error('offline')),
+    );
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+    expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(5000);
+  });
 });

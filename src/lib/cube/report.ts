@@ -23,12 +23,50 @@ export interface ReportInput {
 /** Returns raw TTF bytes for a font file name. Overridable so tests can read from disk. */
 export type FontLoader = (file: string) => Promise<Uint8Array>;
 
-const defaultLoader: FontLoader = async (file) => {
+const FONT_FILES: [string, string, string][] = [
+  ['Syne-ExtraBold.ttf', 'Syne', 'bold'],
+  ['Syne-SemiBold.ttf', 'Syne', 'normal'],
+  ['DMSans-Regular.ttf', 'DMSans', 'normal'],
+  ['DMSans-Medium.ttf', 'DMSans', 'bold'],
+];
+
+/** A font request that has not answered by now is treated as failed and the report falls back to the built-in font. */
+const FONT_TIMEOUT_MS = 6000;
+
+async function fetchFont(file: string): Promise<Uint8Array> {
   const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
-  const res = await fetch(`${base}fonts/cube/${file}`);
-  if (!res.ok) throw new Error(`Font ${file} failed to load`);
-  return new Uint8Array(await res.arrayBuffer());
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FONT_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${base}fonts/cube/${file}`, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`Font ${file} failed to load`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // A TrueType file starts with 00 01 00 00 or "true". Anything else (for example the app's index.html served by a rewrite) is not a font.
+    const magic = bytes.length > 4 ? String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) : '';
+    if (magic !== '\u0000\u0001\u0000\u0000' && magic !== 'true') throw new Error(`Font ${file} is not a TrueType file`);
+    return bytes;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The four font files are downloaded once per visit and reused by every export.
+const fontCache = new Map<string, Promise<Uint8Array>>();
+const defaultLoader: FontLoader = (file) => {
+  let hit = fontCache.get(file);
+  if (!hit) {
+    hit = fetchFont(file);
+    fontCache.set(file, hit);
+    hit.catch(() => fontCache.delete(file));
+  }
+  return hit;
 };
+
+/** Starts downloading the PDF library and the fonts in the background so the first export does not wait for them. */
+export function warmReport(loader: FontLoader = defaultLoader): void {
+  void import('jspdf').catch(() => undefined);
+  for (const [file] of FONT_FILES) loader(file).catch(() => undefined);
+}
 
 const INK = '#0B0B0B';
 const MUTED = '#5C645C';
@@ -45,9 +83,9 @@ const CW = W - M * 2;
 const BOTTOM = H - 18;
 
 export async function buildReport(input: ReportInput, loader: FontLoader = defaultLoader): Promise<jsPDF> {
-  const { jsPDF } = await import('jspdf');
+  const [{ jsPDF }, fontBytes] = await Promise.all([import('jspdf'), fetchFonts(loader)]);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-  const fonts = await loadFonts(doc, loader);
+  const fonts = fontBytes ? registerFonts(doc, fontBytes) : false;
   const syne = fonts ? 'Syne' : 'helvetica';
   const sans = fonts ? 'DMSans' : 'helvetica';
 
@@ -375,24 +413,28 @@ export function reportFileName(at: number): string {
 
 // ---- helpers -------------------------------------------------------------------
 
-async function loadFonts(doc: jsPDF, loader: FontLoader): Promise<boolean> {
-  const files: [string, string, string][] = [
-    ['Syne-ExtraBold.ttf', 'Syne', 'bold'],
-    ['Syne-SemiBold.ttf', 'Syne', 'normal'],
-    ['DMSans-Regular.ttf', 'DMSans', 'normal'],
-    ['DMSans-Medium.ttf', 'DMSans', 'bold'],
-  ];
+/** Downloads all four fonts at once. Returns null if any fails, so the report uses the built-in font. */
+async function fetchFonts(loader: FontLoader): Promise<Uint8Array[] | null> {
   try {
-    for (const [file, family, style] of files) {
-      const bytes = await loader(file);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      doc.addFileToVFS(file, btoa(bin));
-      doc.addFont(file, family, style);
-    }
-    return true;
+    return await Promise.all(FONT_FILES.map(([file]) => loader(file)));
   } catch (err) {
     console.warn('Cube report: bundled fonts failed to load, using the built-in font.', err);
+    return null;
+  }
+}
+
+function registerFonts(doc: jsPDF, bytes: Uint8Array[]): boolean {
+  try {
+    FONT_FILES.forEach(([file, family, style], i) => {
+      const data = bytes[i];
+      let bin = '';
+      for (let k = 0; k < data.length; k += 0x8000) bin += String.fromCharCode(...data.subarray(k, k + 0x8000));
+      doc.addFileToVFS(file, btoa(bin));
+      doc.addFont(file, family, style);
+    });
+    return true;
+  } catch (err) {
+    console.warn('Cube report: bundled fonts could not be registered, using the built-in font.', err);
     return false;
   }
 }

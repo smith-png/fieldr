@@ -38,6 +38,8 @@ export class CubeGame {
   private cur: Current | null = null;
   private undoStack: Move[] = [];
   private finalMs: number | null = null;
+  /** Move count of the last solve. `cur` is cleared after a solve, so the solved subtitle reads this instead. */
+  private finalMoves: number | null = null;
   private disposed = false;
   private animating = false;
   private palette: PaletteId = 'classic';
@@ -58,7 +60,7 @@ export class CubeGame {
   getSnapshot = () => this.snap;
 
   private makeSnap(): GameSnapshot {
-    const moves = this.cur?.moves.length ?? 0;
+    const moves = this.phase === 'solved' ? this.finalMoves ?? 0 : this.cur?.moves.length ?? 0;
     return {
       size: this.size,
       phase: this.phase,
@@ -146,6 +148,7 @@ export class CubeGame {
     this.session.add(attempt);
     if (result === 'solved') {
       this.finalMs = durationMs;
+      this.finalMoves = cur.moves.length;
       this.phase = 'solved';
       this.undoStack = [];
       this.scene.celebrate();
@@ -170,6 +173,7 @@ export class CubeGame {
     this.phase = 'scrambling';
     this.undoStack = [];
     this.finalMs = null;
+    this.finalMoves = null;
     this.scene.inputLocked = true;
     this.emit();
     // A cube that is not solved breaks apart and rebuilds first.
@@ -190,6 +194,7 @@ export class CubeGame {
     this.phase = 'idle';
     this.undoStack = [];
     this.finalMs = null;
+    this.finalMoves = null;
     this.animating = true;
     this.scene.inputLocked = true;
     this.emit();
@@ -207,6 +212,7 @@ export class CubeGame {
     this.phase = 'idle';
     this.undoStack = [];
     this.finalMs = null;
+    this.finalMoves = null;
     this.animating = true;
     this.scene.inputLocked = true;
     this.emit();

@@ -166,6 +166,17 @@ function IconBtn({ label, icon, onClick, active }: { label: string; icon: React.
   );
 }
 
+/** Rejects if a promise has not settled in time, so a stalled download shows the failed message instead of "Building" forever. */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(() => reject(new Error('Report build timed out')), ms);
+    p.then(
+      (v) => { window.clearTimeout(id); resolve(v); },
+      (e) => { window.clearTimeout(id); reject(e); },
+    );
+  });
+}
+
 function statusText(s: GameSnapshot): string {
   switch (s.phase) {
     case 'idle':
@@ -232,20 +243,41 @@ export default function CubePage() {
     };
   }, []);
 
+  // After the first solve, quietly fetch the PDF library and fonts so Export report does not wait on the network.
+  useEffect(() => {
+    if (!snap.canExport) return;
+    const warm = () => {
+      import('../lib/cube/report').then((m) => m.warmReport()).catch(() => undefined);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm, { timeout: 4000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(warm, 2500);
+    return () => window.clearTimeout(id);
+  }, [snap.canExport]);
+
   const doExport = async () => {
     if (!game || exportState === 'working') return;
     setExportState('working');
     try {
       const { buildReport, reportFileName } = await import('../lib/cube/report');
       const now = Date.now();
-      const doc = await buildReport({
-        sessionStartedAt: game.session.startedAt,
-        exportedAt: now,
-        attempts: game.session.attempts,
-        net: game.netGrids,
-        netSize: game.cubeSize,
-        palette: game.paletteHex,
-      });
+      const doc = await withTimeout(
+        buildReport({
+          sessionStartedAt: game.session.startedAt,
+          exportedAt: now,
+          attempts: game.session.attempts,
+          net: game.netGrids,
+          netSize: game.cubeSize,
+          palette: game.paletteHex,
+        }),
+        25000,
+      );
       doc.save(reportFileName(now));
       setExportState('idle');
     } catch (e) {
