@@ -210,7 +210,7 @@ export default function CubePage() {
     }
   };
 
-  const scrambling = snap.phase === 'scrambling';
+  const scrambling = snap.busy;
 
   return (
     <div

@@ -28,8 +28,8 @@ export const FACE_NORMALS: Vec3[] = [
 ];
 export const FACE_LETTER_BY_INDEX = ['U', 'D', 'F', 'B', 'R', 'L'];
 // Colour id equals the face it starts on.
-export const COLOR_HEX = ['#F0F2EE', '#E5B63A', '#047554', '#A5CF8E', '#B91C1C', '#D9731A'];
-export const COLOR_NAMES = ['Off-white', 'Gold', 'Emerald', 'Light sage', 'Red', 'Orange'];
+export const COLOR_HEX = ['#F0F2EE', '#C4DE3A', '#047554', '#1F4A2C', '#4FB04A', '#8FE3C0'];
+export const COLOR_NAMES = ['Off-white', 'Lime', 'Emerald', 'Forest', 'Fern', 'Mint'];
 
 const QUARTER: Record<Axis, Mat3> = {
   x: [1, 0, 0, 0, 0, -1, 0, 1, 0],

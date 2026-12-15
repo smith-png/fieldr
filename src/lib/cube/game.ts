@@ -38,6 +38,7 @@ export class CubeGame {
   private undoStack: Move[] = [];
   private finalMs: number | null = null;
   private disposed = false;
+  private animating = false;
 
   constructor(container: HTMLElement, private onSolved: (ms: number, moves: number, size: number) => void) {
     this.scene = new CubeScene(container, this.size, {
@@ -63,10 +64,10 @@ export class CubeGame {
       startedAt: this.phase === 'solving' ? this.cur?.startPerf ?? null : null,
       finalMs: this.phase === 'solved' ? this.finalMs : null,
       best: this.session.best(this.size),
-      canUndo: this.undoStack.length > 0 && this.phase !== 'scrambling' && this.phase !== 'solved',
+      canUndo: this.undoStack.length > 0 && this.phase !== 'scrambling' && this.phase !== 'solved' && !this.animating,
       canExport: this.session.solvedCount > 0,
       solves: this.session.solvedCount,
-      busy: this.phase === 'scrambling',
+      busy: this.phase === 'scrambling' || this.animating,
     };
   }
 
@@ -146,15 +147,17 @@ export class CubeGame {
   // ---- actions -------------------------------------------------------------
 
   async scramble() {
-    if (this.phase === 'scrambling' || this.scene.busy) return;
+    if (this.phase === 'scrambling' || this.animating || this.scene.busy) return;
     this.abandonIfNeeded();
-    if (!this.scene.cube.isSolved()) this.scene.resetSolved(false);
-    const moves = generateScramble(this.size, SCRAMBLE_LENGTH[this.size] ?? 20);
     this.phase = 'scrambling';
     this.undoStack = [];
     this.finalMs = null;
     this.scene.inputLocked = true;
     this.emit();
+    // A cube that is not solved breaks apart and rebuilds first.
+    if (!this.scene.cube.isSolved()) await this.scene.resetSolved(true);
+    if (this.disposed) return;
+    const moves = generateScramble(this.size, SCRAMBLE_LENGTH[this.size] ?? 20);
     await this.scene.playMoves(moves, 75);
     if (this.disposed) return;
     this.scene.inputLocked = false;
@@ -163,24 +166,36 @@ export class CubeGame {
     this.emit();
   }
 
-  reset() {
-    if (this.phase === 'scrambling' || this.scene.busy) return;
+  async reset() {
+    if (this.phase === 'scrambling' || this.animating || this.scene.busy) return;
     this.abandonIfNeeded();
     this.phase = 'idle';
     this.undoStack = [];
     this.finalMs = null;
-    this.scene.resetSolved(true);
+    this.animating = true;
+    this.scene.inputLocked = true;
+    this.emit();
+    await this.scene.resetSolved(true);
+    if (this.disposed) return;
+    this.scene.inputLocked = false;
+    this.animating = false;
     this.emit();
   }
 
-  setSize(n: number) {
-    if (n === this.size || this.phase === 'scrambling' || this.scene.busy) return;
+  async setSize(n: number) {
+    if (n === this.size || this.phase === 'scrambling' || this.animating || this.scene.busy) return;
     this.abandonIfNeeded();
     this.size = n;
     this.phase = 'idle';
     this.undoStack = [];
     this.finalMs = null;
-    this.scene.setSize(n);
+    this.animating = true;
+    this.scene.inputLocked = true;
+    this.emit();
+    await this.scene.setSize(n);
+    if (this.disposed) return;
+    this.scene.inputLocked = false;
+    this.animating = false;
     this.emit();
   }
 

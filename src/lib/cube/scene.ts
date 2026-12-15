@@ -196,15 +196,90 @@ export class CubeScene {
     this.idleDrift = on;
   }
 
-  setSize(n: number) {
+  /** Break the current cube apart, then build the new size. */
+  async setSize(n: number): Promise<void> {
+    if (!this.reduced && this.objs.size > 0) {
+      await this.explode(0.12);
+      if (this.disposed) return;
+    }
     this.cube = new Cube(n);
     this.build(true);
   }
 
-  /** Back to a solved cube of the same size. */
-  resetSolved(animated: boolean) {
-    this.cube.reset();
-    this.build(animated);
+  /** Back to a solved cube of the same size: the pieces break apart, then fly back together. */
+  async resetSolved(animated: boolean): Promise<void> {
+    if (!animated || this.reduced || this.objs.size === 0) {
+      this.cube.reset();
+      this.build(false);
+      return;
+    }
+    const items = await this.explode(0.6);
+    if (this.disposed) return;
+    await new Promise<void>((r) => setTimeout(r, 180));
+    if (this.disposed) return;
+    this.cube.reset(); // same ids, same stickers: the existing meshes can be reused
+    const flights = items.map((it, i, arr) => {
+      const h = this.homeOf(it.g.userData.id);
+      return { ...it, home: h, delay: (i / arr.length) * 0.4 + Math.random() * 0.12 };
+    });
+    await new Promise<void>((resolve) => {
+      this.intro = true;
+      const total = 1500;
+      const each = 0.8;
+      this.addTween(total, (t) => t, (k) => {
+        const sec = (k * total) / 1000;
+        for (const f of flights) {
+          const lk = easeOutCubic(clamp((sec - f.delay) / each, 0, 1));
+          f.g.position.lerpVectors(f.to, f.home.pos, lk);
+          f.g.quaternion.slerpQuaternions(f.toQ, f.home.quat, lk);
+          f.g.scale.setScalar(f.endScale + (1 - f.endScale) * lk);
+        }
+      }, () => {
+        this.syncAll();
+        this.intro = false;
+        resolve();
+      });
+    });
+  }
+
+  /** Burst every piece outward with a spin. Resolves with where each one ended up. */
+  private explode(endScale: number) {
+    type Item = { g: THREE.Group; to: THREE.Vector3; toQ: THREE.Quaternion; endScale: number };
+    return new Promise<Item[]>((resolve) => {
+      this.intro = true;
+      const rnd = () => (Math.random() - 0.5) * 2;
+      const items = [...this.objs.values()].map((g) => {
+        const from = g.position.clone();
+        const fromQ = g.quaternion.clone();
+        const dir = from.clone();
+        if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
+        dir.normalize();
+        const to = from.clone().add(dir.multiplyScalar(2.6 + Math.random() * 2.6)).add(
+          new THREE.Vector3(rnd() * 1.4, rnd() * 1.4, rnd() * 1.4),
+        );
+        const toQ = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(Math.random() * 7, Math.random() * 7, Math.random() * 7),
+        );
+        return { g, from, fromQ, to, toQ, endScale, delay: Math.random() * 0.18 };
+      });
+      const total = 950;
+      const each = 0.7;
+      this.addTween(total, (t) => t, (k) => {
+        const sec = (k * total) / 1000;
+        for (const it of items) {
+          const lk = easeOutCubic(clamp((sec - it.delay) / each, 0, 1));
+          it.g.position.lerpVectors(it.from, it.to, lk);
+          it.g.quaternion.slerpQuaternions(it.fromQ, it.toQ, lk);
+          it.g.scale.setScalar(1 + (endScale - 1) * lk);
+        }
+        // a quick flash across the stickers as the cube cracks
+        const flash = Math.sin(Math.PI * clamp(k * 3.2, 0, 1));
+        this.mats.forEach((m) => (m.emissiveIntensity = 0.4 * flash));
+      }, () => {
+        this.mats.forEach((m) => (m.emissiveIntensity = 0));
+        resolve(items);
+      });
+    });
   }
 
   async playMoves(moves: Move[], msPerMove: number): Promise<void> {
@@ -322,14 +397,21 @@ export class CubeScene {
     });
   }
 
-  private syncCubie(id: number) {
-    const c = this.cube.byId(id);
-    const g = this.objs.get(id);
-    if (!c || !g) return;
-    g.position.set(c.p[0] / 2, c.p[1] / 2, c.p[2] / 2);
+  private homeOf(id: number) {
+    const c = this.cube.byId(id)!;
+    const pos = new THREE.Vector3(c.p[0] / 2, c.p[1] / 2, c.p[2] / 2);
     const r = c.r;
     const m4 = new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1);
-    g.quaternion.setFromRotationMatrix(m4);
+    const quat = new THREE.Quaternion().setFromRotationMatrix(m4);
+    return { pos, quat };
+  }
+
+  private syncCubie(id: number) {
+    const g = this.objs.get(id);
+    if (!g || !this.cube.byId(id)) return;
+    const h = this.homeOf(id);
+    g.position.copy(h.pos);
+    g.quaternion.copy(h.quat);
     g.scale.setScalar(1);
   }
 
