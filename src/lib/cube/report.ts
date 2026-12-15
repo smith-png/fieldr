@@ -1,5 +1,5 @@
 import type { jsPDF } from 'jspdf';
-import { COLOR_HEX, moveFace, moveNotation, type Move } from './engine';
+import { moveFace, moveNotation, type Move } from './engine';
 import { formatTime, layoutDots } from './dotmatrix';
 import {
   attemptTps,
@@ -16,6 +16,8 @@ export interface ReportInput {
   /** Six n x n colour grids in U D F B R L order, or null. */
   net: number[][][] | null;
   netSize: number;
+  /** Six hex colours in U D F B R L order. */
+  palette: string[];
 }
 
 /** Returns raw TTF bytes for a font file name. Overridable so tests can read from disk. */
@@ -343,7 +345,7 @@ export async function buildReport(input: ReportInput, loader: FontLoader = defau
     doc.text(`${n}x${n} cube, unfolded. Up face on top, then left, front, right and back in a row, down face below.`, M, y + 3);
     const ox = M + (CW - (faceW * 4 + 3)) / 2;
     const oy = y + 7;
-    const place = (face: number, gx: number, gy: number) => drawFace(doc, input.net![face], ox + gx * (faceW + 1), oy + gy * (faceW + 1), cell);
+    const place = (face: number, gx: number, gy: number) => drawFace(doc, input.net![face], ox + gx * (faceW + 1), oy + gy * (faceW + 1), cell, input.palette);
     place(0, 1, 0); // U
     place(5, 0, 1); // L
     place(2, 1, 1); // F
@@ -411,13 +413,13 @@ function formatDur(ms: number): string {
   return `${sec} s`;
 }
 
-function drawFace(doc: jsPDF, grid: number[][], x: number, y: number, cell: number) {
+function drawFace(doc: jsPDF, grid: number[][], x: number, y: number, cell: number, palette: string[]) {
   doc.setLineWidth(0.15);
   doc.setDrawColor(RULE);
   const gap = 0.35;
   grid.forEach((row, r) =>
     row.forEach((c, k) => {
-      doc.setFillColor(COLOR_HEX[c] ?? '#888888');
+      doc.setFillColor(palette[c] ?? '#888888');
       doc.roundedRect(x + k * cell + gap / 2, y + r * cell + gap / 2, cell - gap, cell - gap, 0.8, 0.8, 'FD');
     }),
   );

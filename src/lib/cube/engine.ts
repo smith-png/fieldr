@@ -27,9 +27,14 @@ export const FACE_NORMALS: Vec3[] = [
   [-1, 0, 0],
 ];
 export const FACE_LETTER_BY_INDEX = ['U', 'D', 'F', 'B', 'R', 'L'];
-// Colour id equals the face it starts on.
-export const COLOR_HEX = ['#F0F2EE', '#C4DE3A', '#047554', '#1F4A2C', '#4FB04A', '#8FE3C0'];
-export const COLOR_NAMES = ['Off-white', 'Lime', 'Emerald', 'Forest', 'Fern', 'Mint'];
+// Colour id equals the face it starts on (U D F B R L).
+export type PaletteId = 'classic' | 'green';
+export const PALETTES: Record<PaletteId, string[]> = {
+  // Standard cube: white opposite yellow, green opposite blue, red opposite orange.
+  classic: ['#F0F2EE', '#F2C230', '#1FA45A', '#1F5FBF', '#C8281E', '#F07F1A'],
+  // All greens plus one white face.
+  green: ['#F0F2EE', '#C4DE3A', '#047554', '#1F4A2C', '#4FB04A', '#8FE3C0'],
+};
 
 const QUARTER: Record<Axis, Mat3> = {
   x: [1, 0, 0, 0, 0, -1, 0, 1, 0],

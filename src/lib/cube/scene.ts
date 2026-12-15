@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { AXES, COLOR_HEX, Cube, axisIndex, type Axis, type Dir, type Move } from './engine';
+import { AXES, PALETTES, Cube, axisIndex, type Axis, type Dir, type Move } from './engine';
 
 export interface SceneEvents {
   /** A drag was released past the turn threshold. Fires before the snap animation. */
@@ -30,6 +30,8 @@ const easeOutBack = (t: number) => {
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
 
+const AX_X = new THREE.Vector3(1, 0, 0);
+const AX_Y = new THREE.Vector3(0, 1, 0);
 const unit = (axis: Axis, sign: number) => {
   const v = new THREE.Vector3();
   v.setComponent(axisIndex(axis), sign);
@@ -38,7 +40,7 @@ const unit = (axis: Axis, sign: number) => {
 
 interface DragTurn {
   mode: 'turn';
-  axis: Axis; // rotation axis
+  axis: Axis; // rotation axis (cube-local)
   dirSign: 1 | -1; // rotation about +axis equals dirSign * (angle about a)
   layer: number;
   pivot: THREE.Group;
@@ -55,17 +57,18 @@ interface DragTurn {
   lastProj: number;
   lastT: number;
 }
-type Drag =
-  | { mode: 'pending'; startX: number; startY: number; hit: Hit }
-  | { mode: 'orbit'; lastX: number; lastY: number }
-  | DragTurn
-  | null;
 interface Hit {
-  point: THREE.Vector3;
+  point: THREE.Vector3; // world
+  local: THREE.Vector3; // cube-local
   id: number;
-  axis: Axis;
+  axis: Axis; // cube-local face axis
   sign: 1 | -1;
 }
+type Drag =
+  | { mode: 'pending'; startX: number; startY: number; hit: Hit }
+  | { mode: 'orbit'; lastX: number; lastY: number; lastT: number }
+  | { mode: 'none' }
+  | DragTurn;
 
 export class CubeScene {
   cube: Cube;
@@ -83,8 +86,6 @@ export class CubeScene {
   private bodyMat: THREE.MeshStandardMaterial;
   private bodyGeo: THREE.BufferGeometry;
   private stickerGeo: THREE.BufferGeometry;
-  private floor: THREE.Mesh;
-  private floorTex: THREE.CanvasTexture;
   private envTex: THREE.Texture;
   private ro: ResizeObserver;
   private raf = 0;
@@ -92,10 +93,7 @@ export class CubeScene {
   private tweens: Tween[] = [];
   private ray = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
-  private pointers = new Map<number, { x: number; y: number }>();
-  private drag: Drag = null;
-  private pinchStart = 0;
-  private pinchZoom = 1;
+  private drags = new Map<number, Drag>();
   private turning = false;
   private intro = false;
   private idleDrift = true;
@@ -106,13 +104,16 @@ export class CubeScene {
     this.reduced = !!this.mq?.matches;
   };
 
-  private az = -0.62;
-  private pol = 1.08;
-  private velAz = 0;
-  private velPol = 0;
+  // View: the camera is fixed and the whole cube is rotated freely by a quaternion.
+  private readonly qHome = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.49, 0.62, 0, 'XYZ'));
+  private velYaw = 0; // rad/s about the world Y axis
+  private velPitch = 0; // rad/s about the world X axis
+  private lastOrbitMove = 0;
   private dist = 14;
   private zoom = 1;
   private disposed = false;
+  private tmpQa = new THREE.Quaternion();
+  private tmpQb = new THREE.Quaternion();
 
   constructor(container: HTMLElement, size: number, events: SceneEvents) {
     this.container = container;
@@ -135,13 +136,13 @@ export class CubeScene {
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.35));
     const key = new THREE.DirectionalLight(0xffffff, 1.5);
-    key.position.set(5, 9, 7);
+    key.position.set(4, 8, 9);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0xbfe6d0, 0.5);
-    rim.position.set(-6, 3, -7);
+    const rim = new THREE.DirectionalLight(0xdff2e6, 0.5);
+    rim.position.set(-7, 2, -6);
     this.scene.add(rim);
 
-    this.mats = COLOR_HEX.map((hex) => {
+    this.mats = PALETTES.classic.map((hex) => {
       const m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0 });
       m.emissive = new THREE.Color(hex);
       m.emissiveIntensity = 0;
@@ -151,15 +152,7 @@ export class CubeScene {
     this.bodyGeo = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.09);
     this.stickerGeo = makeStickerGeometry();
 
-    this.floorTex = makeFloorTexture();
-    this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ map: this.floorTex, transparent: true, depthWrite: false, opacity: 1 }),
-    );
-    this.floor.rotation.x = -HALF;
-    this.floor.renderOrder = -1;
-    this.scene.add(this.floor);
-
+    this.cubeRoot.quaternion.copy(this.qHome);
     this.scene.add(this.cubeRoot);
 
     this.mq = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
@@ -169,7 +162,7 @@ export class CubeScene {
     this.canvas.addEventListener('pointerdown', this.onDown);
     this.canvas.addEventListener('pointermove', this.onMove);
     this.canvas.addEventListener('pointerup', this.onUp);
-    this.canvas.addEventListener('pointercancel', this.onUp);
+    this.canvas.addEventListener('pointercancel', this.onCancel);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -185,7 +178,7 @@ export class CubeScene {
   // ---- public API ----------------------------------------------------------
 
   get busy(): boolean {
-    return this.turning || this.intro || this.drag?.mode === 'turn';
+    return this.turning || this.intro || this.hasDrag('turn');
   }
 
   get size(): number {
@@ -194,6 +187,39 @@ export class CubeScene {
 
   setIdleDrift(on: boolean) {
     this.idleDrift = on;
+  }
+
+  setPalette(hexes: string[]) {
+    this.mats.forEach((m, i) => {
+      m.color.set(hexes[i]);
+      m.emissive.set(hexes[i]);
+    });
+  }
+
+  zoomBy(factor: number) {
+    this.zoom = clamp(this.zoom * factor, 0.55, 1.7);
+    this.lastInteract = performance.now();
+  }
+
+  /** Glide back to the default angle and zoom. */
+  resetView() {
+    this.velYaw = 0;
+    this.velPitch = 0;
+    this.lastInteract = performance.now();
+    const from = this.cubeRoot.quaternion.clone();
+    const z0 = this.zoom;
+    if (this.reduced) {
+      this.cubeRoot.quaternion.copy(this.qHome);
+      this.zoom = 1;
+      return;
+    }
+    this.addTween(800, easeInOut, (k) => {
+      this.cubeRoot.quaternion.slerpQuaternions(from, this.qHome, k);
+      this.zoom = z0 + (1 - z0) * k;
+    }, () => {
+      this.cubeRoot.quaternion.copy(this.qHome);
+      this.zoom = 1;
+    });
   }
 
   /** Break the current cube apart, then build the new size. */
@@ -242,46 +268,6 @@ export class CubeScene {
     });
   }
 
-  /** Burst every piece outward with a spin. Resolves with where each one ended up. */
-  private explode(endScale: number) {
-    type Item = { g: THREE.Group; to: THREE.Vector3; toQ: THREE.Quaternion; endScale: number };
-    return new Promise<Item[]>((resolve) => {
-      this.intro = true;
-      const rnd = () => (Math.random() - 0.5) * 2;
-      const items = [...this.objs.values()].map((g) => {
-        const from = g.position.clone();
-        const fromQ = g.quaternion.clone();
-        const dir = from.clone();
-        if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
-        dir.normalize();
-        const to = from.clone().add(dir.multiplyScalar(2.6 + Math.random() * 2.6)).add(
-          new THREE.Vector3(rnd() * 1.4, rnd() * 1.4, rnd() * 1.4),
-        );
-        const toQ = new THREE.Quaternion().setFromEuler(
-          new THREE.Euler(Math.random() * 7, Math.random() * 7, Math.random() * 7),
-        );
-        return { g, from, fromQ, to, toQ, endScale, delay: Math.random() * 0.18 };
-      });
-      const total = 950;
-      const each = 0.7;
-      this.addTween(total, (t) => t, (k) => {
-        const sec = (k * total) / 1000;
-        for (const it of items) {
-          const lk = easeOutCubic(clamp((sec - it.delay) / each, 0, 1));
-          it.g.position.lerpVectors(it.from, it.to, lk);
-          it.g.quaternion.slerpQuaternions(it.fromQ, it.toQ, lk);
-          it.g.scale.setScalar(1 + (endScale - 1) * lk);
-        }
-        // a quick flash across the stickers as the cube cracks
-        const flash = Math.sin(Math.PI * clamp(k * 3.2, 0, 1));
-        this.mats.forEach((m) => (m.emissiveIntensity = 0.4 * flash));
-      }, () => {
-        this.mats.forEach((m) => (m.emissiveIntensity = 0));
-        resolve(items);
-      });
-    });
-  }
-
   async playMoves(moves: Move[], msPerMove: number): Promise<void> {
     for (const m of moves) {
       if (this.disposed) return;
@@ -314,15 +300,12 @@ export class CubeScene {
     this.canvas.removeEventListener('pointerdown', this.onDown);
     this.canvas.removeEventListener('pointermove', this.onMove);
     this.canvas.removeEventListener('pointerup', this.onUp);
-    this.canvas.removeEventListener('pointercancel', this.onUp);
+    this.canvas.removeEventListener('pointercancel', this.onCancel);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.bodyGeo.dispose();
     this.stickerGeo.dispose();
     this.bodyMat.dispose();
     this.mats.forEach((m) => m.dispose());
-    this.floor.geometry.dispose();
-    (this.floor.material as THREE.Material).dispose();
-    this.floorTex.dispose();
     this.envTex.dispose();
     this.renderer.dispose();
     this.canvas.remove();
@@ -330,12 +313,18 @@ export class CubeScene {
 
   // ---- building ------------------------------------------------------------
 
+  private hasDrag(mode: Drag['mode']): boolean {
+    for (const d of this.drags.values()) if (d.mode === mode) return true;
+    return false;
+  }
+
   private clearCubies() {
     for (const g of this.objs.values()) this.cubeRoot.remove(g);
     this.objs.clear();
     this.tweens = [];
     this.turning = false;
-    this.drag = null;
+    for (const d of this.drags.values()) if (d.mode === 'turn') this.cubeRoot.remove(d.pivot);
+    this.drags.clear();
   }
 
   private build(animate: boolean) {
@@ -357,10 +346,6 @@ export class CubeScene {
       this.objs.set(c.id, g);
     }
     this.syncAll();
-
-    const n = this.cube.n;
-    this.floor.scale.setScalar(n * 2.6);
-    this.floor.position.y = -(n / 2 + 0.6);
 
     if (!animate || this.reduced) {
       this.intro = false;
@@ -394,6 +379,45 @@ export class CubeScene {
     }, () => {
       this.syncAll();
       this.intro = false;
+    });
+  }
+
+  /** Burst every piece outward with a spin. Resolves with where each one ended up. */
+  private explode(endScale: number) {
+    type Item = { g: THREE.Group; to: THREE.Vector3; toQ: THREE.Quaternion; endScale: number };
+    return new Promise<Item[]>((resolve) => {
+      this.intro = true;
+      const rnd = () => (Math.random() - 0.5) * 2;
+      const items = [...this.objs.values()].map((g) => {
+        const from = g.position.clone();
+        const fromQ = g.quaternion.clone();
+        const dir = from.clone();
+        if (dir.lengthSq() < 1e-6) dir.set(0, 1, 0);
+        dir.normalize();
+        const to = from.clone().add(dir.multiplyScalar(2.6 + Math.random() * 2.6)).add(
+          new THREE.Vector3(rnd() * 1.4, rnd() * 1.4, rnd() * 1.4),
+        );
+        const toQ = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(Math.random() * 7, Math.random() * 7, Math.random() * 7),
+        );
+        return { g, from, fromQ, to, toQ, endScale, delay: Math.random() * 0.18 };
+      });
+      const total = 950;
+      const each = 0.7;
+      this.addTween(total, (t) => t, (k) => {
+        const sec = (k * total) / 1000;
+        for (const it of items) {
+          const lk = easeOutCubic(clamp((sec - it.delay) / each, 0, 1));
+          it.g.position.lerpVectors(it.from, it.to, lk);
+          it.g.quaternion.slerpQuaternions(it.fromQ, it.toQ, lk);
+          it.g.scale.setScalar(1 + (endScale - 1) * lk);
+        }
+        const flash = Math.sin(Math.PI * clamp(k * 3.2, 0, 1));
+        this.mats.forEach((m) => (m.emissiveIntensity = 0.4 * flash));
+      }, () => {
+        this.mats.forEach((m) => (m.emissiveIntensity = 0));
+        resolve(items);
+      });
     });
   }
 
@@ -462,14 +486,11 @@ export class CubeScene {
     let commit = 0; // -1, 0, 1 about +axis
     if (Math.abs(d.angle) > thr) commit = Math.sign(d.angle);
     else if (Math.abs(d.vProj) > 0.5 && Math.abs(d.angle) > 0.05) commit = d.dirSign * Math.sign(d.vProj);
-    const move: Move | null = commit
-      ? { axis: d.axis, layer: d.layer, dir: commit as Dir }
-      : null;
+    const move: Move | null = commit ? { axis: d.axis, layer: d.layer, dir: commit as Dir } : null;
     if (move) this.events.onUserTurn(move, performance.now());
     const target = commit * HALF;
     const from = d.angle;
     const dur = this.reduced ? 1 : 110 + 110 * (Math.abs(target - from) / HALF);
-    this.drag = null;
     this.turning = true;
     this.addTween(dur, easeOutBack, (k) => {
       d.pivot.rotation[d.axis] = from + (target - from) * k;
@@ -492,9 +513,10 @@ export class CubeScene {
     while (o && o.userData.id === undefined) o = o.parent;
     if (!o) return null;
     const nrm = new THREE.Vector3();
-    if (hit.object.userData.n0) nrm.copy(hit.object.userData.n0).transformDirection(o.matrixWorld);
-    else if (hit.face) nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+    if (hit.object.userData.n0) nrm.copy(hit.object.userData.n0);
+    else if (hit.face) nrm.copy(hit.face.normal);
     else return null;
+    nrm.transformDirection(o.matrix); // into cube-local space, whatever the cube's current orientation
     let axis: Axis = 'x';
     let best = -1;
     for (const a of AXES) {
@@ -504,7 +526,13 @@ export class CubeScene {
         axis = a;
       }
     }
-    return { point: hit.point.clone(), id: o.userData.id, axis, sign: nrm.getComponent(axisIndex(axis)) >= 0 ? 1 : -1 };
+    return {
+      point: hit.point.clone(),
+      local: this.cubeRoot.worldToLocal(hit.point.clone()),
+      id: o.userData.id,
+      axis,
+      sign: nrm.getComponent(axisIndex(axis)) >= 0 ? 1 : -1,
+    };
   }
 
   private toPx(p: THREE.Vector3) {
@@ -518,9 +546,8 @@ export class CubeScene {
     let best: { t: Axis; sx: number; sy: number; len: number; score: number } | null = null;
     for (const t of AXES) {
       if (t === h.axis) continue;
-      const q = h.point.clone();
-      q.setComponent(axisIndex(t), q.getComponent(axisIndex(t)) + 1);
-      const p1 = this.toPx(q);
+      const tw = unit(t, 1).applyQuaternion(this.cubeRoot.quaternion); // tangent in world space
+      const p1 = this.toPx(h.point.clone().add(tw));
       const sx = p1.x - p0.x;
       const sy = p1.y - p0.y;
       const len = Math.hypot(sx, sy) || 1e-6;
@@ -532,14 +559,14 @@ export class CubeScene {
     const sign: 1 | -1 = along >= 0 ? 1 : -1;
     const nv = unit(h.axis, h.sign);
     const v = unit(best.t, sign);
-    const a = nv.clone().cross(v); // axis-aligned, signed
+    const a = nv.clone().cross(v); // axis-aligned in cube space, signed
     let axis: Axis = 'x';
     for (const ax of AXES) if (Math.abs(a.getComponent(axisIndex(ax))) > 0.5) axis = ax;
     const dirSign: 1 | -1 = a.getComponent(axisIndex(axis)) >= 0 ? 1 : -1;
     const cubie = this.cube.byId(h.id);
     if (!cubie) return null;
     const layer = this.cube.index(cubie, axis);
-    const rel = h.point.clone();
+    const rel = h.local.clone();
     rel.setComponent(axisIndex(axis), 0);
     const radius = Math.max(0.9, rel.length());
     const { pivot, objs } = this.beginPivot(axis, layer);
@@ -564,67 +591,65 @@ export class CubeScene {
     };
   }
 
-  private onDown = (e: PointerEvent) => {
-    this.canvas.setPointerCapture(e.pointerId);
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    this.lastInteract = performance.now();
-    this.events.onInteract?.();
-    if (this.pointers.size === 2) {
-      this.cancelDrag();
-      const [a, b] = [...this.pointers.values()];
-      this.pinchStart = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      this.pinchZoom = this.zoom;
-      return;
-    }
-    if (this.pointers.size > 1) return;
-    const hit = !this.inputLocked && !this.busy ? this.pick(e.clientX, e.clientY) : null;
-    this.drag = hit
-      ? { mode: 'pending', startX: e.clientX, startY: e.clientY, hit }
-      : { mode: 'orbit', lastX: e.clientX, lastY: e.clientY };
-    this.velAz = 0;
-    this.velPol = 0;
-  };
-
-  private cancelDrag() {
-    const d = this.drag;
-    if (d && d.mode === 'turn') {
-      this.endPivot(d.pivot, d.objs, null);
-    }
-    this.drag = null;
+  /** Rotate the whole cube about the fixed screen axes: yaw about vertical, pitch about horizontal. */
+  private spin(yaw: number, pitch: number) {
+    this.tmpQa.setFromAxisAngle(AX_Y, yaw);
+    this.tmpQb.setFromAxisAngle(AX_X, pitch);
+    this.cubeRoot.quaternion.premultiply(this.tmpQb).premultiply(this.tmpQa).normalize();
   }
 
-  private onMove = (e: PointerEvent) => {
-    const p = this.pointers.get(e.pointerId);
-    if (!p) return;
-    p.x = e.clientX;
-    p.y = e.clientY;
+  private onDown = (e: PointerEvent) => {
+    this.canvas.setPointerCapture(e.pointerId);
     this.lastInteract = performance.now();
-    if (this.pointers.size === 2) {
-      const [a, b] = [...this.pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-      this.zoom = clamp(this.pinchZoom * (this.pinchStart / d), 0.55, 1.7);
-      return;
+    this.events.onInteract?.();
+    const locked = this.inputLocked || this.turning || this.intro;
+    const turnTaken = this.hasDrag('turn') || this.hasDrag('pending');
+    const orbitTaken = this.hasDrag('orbit');
+    const hit = this.pick(e.clientX, e.clientY);
+    if (hit && !locked && !turnTaken) {
+      this.drags.set(e.pointerId, { mode: 'pending', startX: e.clientX, startY: e.clientY, hit });
+    } else if (hit && turnTaken) {
+      this.drags.set(e.pointerId, { mode: 'none' }); // a second finger on the cube does nothing
+    } else if (!orbitTaken) {
+      this.drags.set(e.pointerId, { mode: 'orbit', lastX: e.clientX, lastY: e.clientY, lastT: performance.now() });
+      this.velYaw = 0;
+      this.velPitch = 0;
+    } else {
+      this.drags.set(e.pointerId, { mode: 'none' }); // a second finger on empty space does nothing
     }
-    const d = this.drag;
+  };
+
+  private onMove = (e: PointerEvent) => {
+    const d = this.drags.get(e.pointerId);
     if (!d) return;
+    this.lastInteract = performance.now();
     if (d.mode === 'orbit') {
+      const now = performance.now();
       const dx = e.clientX - d.lastX;
       const dy = e.clientY - d.lastY;
+      const dt = Math.max(8, now - d.lastT) / 1000;
       d.lastX = e.clientX;
       d.lastY = e.clientY;
-      this.az -= dx * 0.0065;
-      this.pol = clamp(this.pol - dy * 0.0065, 0.12, Math.PI - 0.12);
-      this.velAz = -dx * 0.0065;
-      this.velPol = -dy * 0.0065;
+      d.lastT = now;
+      const yaw = dx * 0.0075;
+      const pitch = dy * 0.0075;
+      this.spin(yaw, pitch);
+      this.velYaw = clamp(this.velYaw * 0.5 + (yaw / dt) * 0.5, -12, 12);
+      this.velPitch = clamp(this.velPitch * 0.5 + (pitch / dt) * 0.5, -12, 12);
+      this.lastOrbitMove = now;
     } else if (d.mode === 'pending') {
       const dx = e.clientX - d.startX;
       const dy = e.clientY - d.startY;
       if (Math.hypot(dx, dy) > 9) {
         const t = this.startTurn(d.hit, dx, dy, d.startX, d.startY);
-        this.drag = t;
-        if (t) this.updateTurn(t, e.clientX, e.clientY);
+        if (t) {
+          this.drags.set(e.pointerId, t);
+          this.updateTurn(t, e.clientX, e.clientY);
+        } else {
+          this.drags.set(e.pointerId, { mode: 'none' });
+        }
       }
-    } else {
+    } else if (d.mode === 'turn') {
       this.updateTurn(d, e.clientX, e.clientY);
     }
   };
@@ -641,24 +666,34 @@ export class CubeScene {
     d.lastT = now;
   }
 
-  private onUp = (e: PointerEvent) => {
-    this.pointers.delete(e.pointerId);
+  private release(e: PointerEvent, cancelled: boolean) {
+    const d = this.drags.get(e.pointerId);
+    this.drags.delete(e.pointerId);
     try {
       this.canvas.releasePointerCapture(e.pointerId);
     } catch {
       /* already released */
     }
     this.lastInteract = performance.now();
-    const d = this.drag;
-    if (this.pointers.size > 0) return;
-    if (d && d.mode === 'turn') this.finishDrag(d);
-    else this.drag = null;
-  };
+    if (!d) return;
+    if (d.mode === 'turn') {
+      if (cancelled) this.endPivot(d.pivot, d.objs, null);
+      else this.finishDrag(d);
+    } else if (d.mode === 'orbit') {
+      // A finger that was holding still must not make the cube coast on release.
+      if (cancelled || performance.now() - this.lastOrbitMove > 90) {
+        this.velYaw = 0;
+        this.velPitch = 0;
+      }
+    }
+  }
+
+  private onUp = (e: PointerEvent) => this.release(e, false);
+  private onCancel = (e: PointerEvent) => this.release(e, true);
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.001), 0.55, 1.7);
-    this.lastInteract = performance.now();
+    this.zoomBy(Math.exp(e.deltaY * 0.001));
   };
 
   // ---- frame loop ----------------------------------------------------------
@@ -698,36 +733,30 @@ export class CubeScene {
       if (k >= 1) t.done();
       else this.tweens.push(t);
     }
-    // tweens added during done() were pushed to this.tweens already
 
-    // orbit inertia and idle drift
-    const dragging = this.drag?.mode === 'orbit' || this.drag?.mode === 'turn';
-    if (!dragging) {
-      this.az += this.velAz;
-      this.pol = clamp(this.pol + this.velPol, 0.12, Math.PI - 0.12);
-      const decay = Math.pow(0.0008, dt);
-      this.velAz *= decay;
-      this.velPol *= decay;
-      if (
-        this.idleDrift &&
-        !this.reduced &&
-        !this.busy &&
-        this.pointers.size === 0 &&
-        now - this.lastInteract > 2500
-      ) {
-        this.az += dt * 0.14;
+    // coasting after a flick, then idle drift. Neither runs while any finger is down.
+    if (this.drags.size === 0) {
+      if (Math.abs(this.velYaw) + Math.abs(this.velPitch) > 0.03) {
+        this.spin(this.velYaw * dt, this.velPitch * dt);
+        const decay = Math.pow(0.03, dt);
+        this.velYaw *= decay;
+        this.velPitch *= decay;
+      } else {
+        this.velYaw = 0;
+        this.velPitch = 0;
+        if (this.idleDrift && !this.reduced && !this.busy && now - this.lastInteract > 2500) {
+          this.spin(-dt * 0.14, 0);
+        }
       }
     }
 
     const target = this.fitDistance() * this.zoom;
     this.dist += (target - this.dist) * Math.min(1, dt * 6);
-    const sp = Math.sin(this.pol);
-    this.camera.position.set(sp * Math.sin(this.az) * this.dist, Math.cos(this.pol) * this.dist, sp * Math.cos(this.az) * this.dist);
+    this.camera.position.set(0, 0, this.dist);
     this.camera.lookAt(0, 0, 0);
 
     const drifting = this.idleDrift && !this.reduced && !this.busy;
     this.cubeRoot.position.y = drifting ? Math.sin(now / 1500) * 0.05 : 0;
-    this.floor.visible = this.camera.position.y > this.floor.position.y + 0.2;
 
     this.renderer.render(this.scene, this.camera);
   };
@@ -754,19 +783,4 @@ function makeStickerGeometry(): THREE.BufferGeometry {
     bevelSegments: 2,
     curveSegments: 6,
   });
-}
-
-function makeFloorTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(4,117,84,0.22)');
-  grad.addColorStop(0.55, 'rgba(4,117,84,0.07)');
-  grad.addColorStop(1, 'rgba(4,117,84,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }

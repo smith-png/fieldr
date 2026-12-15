@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import {
-  AXES, Cube, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
+  AXES, Cube, PALETTES, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
   type Dir, type Move,
 } from './engine';
 import { averageOfN, computeSizeStats, type Attempt } from './session';
@@ -89,6 +89,19 @@ describe('cube engine', () => {
   });
 });
 
+describe('palettes', () => {
+  it('each palette has six distinct colours', () => {
+    for (const p of Object.values(PALETTES)) {
+      expect(p.length).toBe(6);
+      expect(new Set(p.map((h) => h.toLowerCase())).size).toBe(6);
+    }
+  });
+  it('classic keeps opposite faces as white/yellow, green/blue, red/orange', () => {
+    const [w, y, g, b, r, o] = PALETTES.classic;
+    expect([w, y, g, b, r, o]).toEqual(['#F0F2EE', '#F2C230', '#1FA45A', '#1F5FBF', '#C8281E', '#F07F1A']);
+  });
+});
+
 describe('session maths', () => {
   it('average of 5 drops best and worst', () => {
     expect(averageOfN([1000, 2000, 3000, 4000, 9000], 5)).toBe(3000);
@@ -126,7 +139,7 @@ describe('report', () => {
     const doc = await buildReport(
       {
         sessionStartedAt: Date.now() - 900000, exportedAt: Date.now(), attempts,
-        net: [0, 1, 2, 3, 4, 5].map((f) => cube.faceGrid(f)), netSize: 5,
+        net: [0, 1, 2, 3, 4, 5].map((f) => cube.faceGrid(f)), netSize: 5, palette: PALETTES.classic,
       },
       (file) => readFile(new URL(`../../../public/fonts/cube/${file}`, import.meta.url)).then((b) => new Uint8Array(b)),
     );

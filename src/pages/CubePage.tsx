@@ -19,6 +19,7 @@ const EMPTY: GameSnapshot = {
   canExport: false,
   solves: 0,
   busy: false,
+  palette: 'classic',
 };
 const noopSubscribe = () => () => {};
 
@@ -76,6 +77,30 @@ const Icon = {
       <path d="M16 10a6 6 0 1 1-1.9-4.4M16 3.5v3.2h-3.2" />
     </svg>
   ),
+  palette: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 3a7 7 0 1 0 0 14c1.2 0 1.7-.8 1.4-1.7-.3-.9.2-1.8 1.2-1.8H14a3 3 0 0 0 3-3C17 5.8 13.9 3 10 3Z" />
+      <circle cx="6.6" cy="9.4" r=".9" fill="currentColor" stroke="none" />
+      <circle cx="9.2" cy="6.3" r=".9" fill="currentColor" stroke="none" />
+      <circle cx="12.8" cy="7" r=".9" fill="currentColor" stroke="none" />
+    </svg>
+  ),
+  view: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 7V4h3M16 7V4h-3M4 13v3h3M16 13v3h-3" />
+      <circle cx="10" cy="10" r="2" />
+    </svg>
+  ),
+  plus: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M10 4.5v11M4.5 10h11" />
+    </svg>
+  ),
+  minus: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <path d="M4.5 10h11" />
+    </svg>
+  ),
   download: (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" />
@@ -122,10 +147,29 @@ function Btn({
   );
 }
 
+function IconBtn({ label, icon, onClick, active }: { label: string; icon: React.ReactNode; onClick: () => void; active?: boolean }) {
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      whileTap={{ scale: 0.92 }}
+      className={[
+        'inline-flex h-11 w-11 items-center justify-center rounded-full border transition-colors',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
+        active ? 'border-[#F0F2EE]/40 bg-[#F0F2EE]/12 text-[#F0F2EE]' : 'border-[#F0F2EE]/15 text-[#F0F2EE] hover:bg-[#F0F2EE]/8',
+      ].join(' ')}
+    >
+      {icon}
+    </motion.button>
+  );
+}
+
 function statusText(s: GameSnapshot): string {
   switch (s.phase) {
     case 'idle':
-      return 'Drag a layer to turn it. Drag empty space to look around.';
+      return 'Drag a layer to turn it. Drag empty space to spin the cube.';
     case 'scrambling':
       return 'Scrambling';
     case 'ready':
@@ -200,6 +244,7 @@ export default function CubePage() {
         attempts: game.session.attempts,
         net: game.netGrids,
         netSize: game.cubeSize,
+        palette: game.paletteHex,
       });
       doc.save(reportFileName(now));
       setExportState('idle');
@@ -271,6 +316,22 @@ export default function CubePage() {
             onClick={doExport}
           />
         </div>
+      </div>
+
+      {/* view controls */}
+      <div
+        className="absolute left-4 flex flex-col gap-1.5"
+        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+      >
+        <IconBtn
+          label={snap.palette === 'classic' ? 'Switch to green colours' : 'Switch to classic colours'}
+          icon={Icon.palette}
+          active={snap.palette === 'green'}
+          onClick={() => game?.setPalette(snap.palette === 'classic' ? 'green' : 'classic')}
+        />
+        <IconBtn label="Reset view" icon={Icon.view} onClick={() => game?.resetView()} />
+        <IconBtn label="Zoom in" icon={Icon.plus} onClick={() => game?.zoomBy(1 / 1.18)} />
+        <IconBtn label="Zoom out" icon={Icon.minus} onClick={() => game?.zoomBy(1.18)} />
       </div>
 
       {/* bottom readout */}

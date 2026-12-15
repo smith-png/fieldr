@@ -1,4 +1,4 @@
-import { SCRAMBLE_LENGTH, generateScramble, inverse, type Move } from './engine';
+import { PALETTES, SCRAMBLE_LENGTH, generateScramble, inverse, type Move, type PaletteId } from './engine';
 import { CubeScene } from './scene';
 import { Session, type Attempt, type MoveRec } from './session';
 
@@ -17,6 +17,7 @@ export interface GameSnapshot {
   canExport: boolean;
   solves: number;
   busy: boolean;
+  palette: PaletteId;
 }
 
 interface Current {
@@ -39,6 +40,7 @@ export class CubeGame {
   private finalMs: number | null = null;
   private disposed = false;
   private animating = false;
+  private palette: PaletteId = 'classic';
 
   constructor(container: HTMLElement, private onSolved: (ms: number, moves: number, size: number) => void) {
     this.scene = new CubeScene(container, this.size, {
@@ -68,6 +70,7 @@ export class CubeGame {
       canExport: this.session.solvedCount > 0,
       solves: this.session.solvedCount,
       busy: this.phase === 'scrambling' || this.animating,
+      palette: this.palette,
     };
   }
 
@@ -81,6 +84,21 @@ export class CubeGame {
   /** Cube state for the report's unfolded net. */
   get netGrids(): number[][][] {
     return [0, 1, 2, 3, 4, 5].map((f) => this.scene.cube.faceGrid(f));
+  }
+  get paletteHex(): string[] {
+    return PALETTES[this.palette];
+  }
+  setPalette(id: PaletteId) {
+    if (id === this.palette) return;
+    this.palette = id;
+    this.scene.setPalette(PALETTES[id]);
+    this.emit();
+  }
+  zoomBy(factor: number) {
+    this.scene.zoomBy(factor);
+  }
+  resetView() {
+    this.scene.resetView();
   }
   get cubeSize() {
     return this.size;
