@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import {
   AXES, Cube, PALETTES, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
@@ -8,7 +7,7 @@ import {
 import { Session, averageOfN, computeSizeStats, type Attempt } from './session';
 import { nextHint, pushHistory } from './guide';
 import { formatTime, layoutDots } from './dotmatrix';
-import { buildReport, reportFileName } from './report';
+import { attemptsNote, buildReport, reportFileName } from './report';
 
 const rep = (m: Move, k: number) => Array.from({ length: k }, () => m);
 
@@ -204,11 +203,15 @@ describe('report', () => {
         sessionStartedAt: Date.now() - 900000, exportedAt: Date.now(), attempts,
         net: [0, 1, 2, 3, 4, 5].map((f) => cube.faceGrid(f)), netSize: 5, palette: PALETTES.classic,
       },
-      (file) => readFile(new URL(`../../../public/fonts/cube/${file}`, import.meta.url)).then((b) => new Uint8Array(b)),
     );
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
     const bytes = doc.output('arraybuffer');
     expect(bytes.byteLength).toBeGreaterThan(20000);
+    // The compiled-in Syne and DM Sans must really be embedded, not the built-in Helvetica fallback.
+    const text = new TextDecoder('latin1').decode(bytes);
+    expect(text).toContain('FontFile2');
+    expect(text).toContain('Syne');
+    expect(text).toContain('DMSans');
     if (process.env.CUBE_PDF_OUT) await (await import('node:fs/promises')).writeFile(process.env.CUBE_PDF_OUT, Buffer.from(bytes));
   });
 
@@ -221,5 +224,10 @@ describe('report', () => {
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
     expect(doc.output('arraybuffer').byteLength).toBeGreaterThan(5000);
     expect(reportFileName(new Date(2026, 3, 5, 9, 7).getTime())).toBe('session-report-20260405-0907.pdf');
+  });
+
+  it('words the best-time card caption, showing assisted solves', () => {
+    expect(attemptsNote({ solved: 8, attempts: 9, assisted: 0 })).toBe('8 solved of 9');
+    expect(attemptsNote({ solved: 0, attempts: 1, assisted: 1 })).toBe('0 solved of 1 (1 assisted)');
   });
 });
