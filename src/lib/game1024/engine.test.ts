@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canMove, hasWon, newBoard, slide, spawn, type Board } from './engine';
-import { GAME1024_FONT_FAMILY, tileColors, tileHeight } from './scene';
+import { GAME1024_FONT_FAMILY, hapticDurationForMergedValues, tileColors } from '../../pages/Game1024Page';
 
 /** Builds a board from 16 values, row by row. 0 is empty. */
 const make = (values: number[]): Board => ({
@@ -43,13 +43,9 @@ describe('1024 engine', () => {
   });
 });
 
-describe('1024 3D visual helpers', () => {
-  it('uses Syne font family and bounded tile heights', () => {
+describe('1024 visual and haptic helpers', () => {
+  it('uses Syne font family and exact tile colour hexes', () => {
     expect(GAME1024_FONT_FAMILY).toBe("'Syne', sans-serif");
-    expect(tileHeight(1024)).toBeGreaterThan(tileHeight(2));
-    expect(tileHeight(131072) - tileHeight(2)).toBeLessThan(0.25);
-  });
-  it('returns the exact tile colour hexes', () => {
     expect(tileColors(2)).toEqual(['#F0F2EE', '#111111']);
     expect(tileColors(4)).toEqual(['#A5CF8E', '#111111']);
     expect(tileColors(8)).toEqual(['#2FBF71', '#0B0B0B']);
@@ -64,5 +60,14 @@ describe('1024 3D visual helpers', () => {
     expect(tileColors(4096)).toEqual(['#C2257A', '#FFFFFF']);
     expect(tileColors(8192)).toEqual(['#7C3AED', '#FFFFFF']);
     expect(tileColors(262144)).toEqual(tileColors(131072));
+  });
+
+  it('computes haptic duration only for merges >= 64 using highest merged value', () => {
+    expect(hapticDurationForMergedValues([])).toBeNull();
+    expect(hapticDurationForMergedValues([4, 16, 32])).toBeNull();
+    expect(hapticDurationForMergedValues([64])).toBe(10);
+    expect(hapticDurationForMergedValues([64, 512])).toBe(10);
+    expect(hapticDurationForMergedValues([64, 1024])).toBe(14);
+    expect(hapticDurationForMergedValues([2048])).toBe(14);
   });
 });
