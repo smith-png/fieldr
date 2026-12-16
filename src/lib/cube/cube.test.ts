@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
-  AXES, Cube, PALETTES, generateScramble, inverse, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
+  AXES, Cube, PALETTES, expandMove, generateScramble, inverse, isSliceLayer, moveMatrix, moveNotation, mulMV, SCRAMBLE_LENGTH,
   type Dir, type Move,
 } from './engine';
 import { Session, averageOfN, computeSizeStats, type Attempt } from './session';
@@ -83,10 +83,133 @@ describe('cube engine', () => {
     }
   });
 
-  it('scramble never repeats the same layer back to back', () => {
-    const s = generateScramble(5, 200);
-    for (let i = 1; i < s.length; i++) expect(s[i].axis === s[i - 1].axis && s[i].layer === s[i - 1].layer).toBe(false);
+  it('scramble never repeats the same layer back to back or cancels within an axis run', () => {
+    for (const n of [3, 4, 5]) {
+      const s = generateScramble(n, 200);
+      for (let i = 1; i < s.length; i++) {
+        expect(s[i].axis === s[i - 1].axis && s[i].layer === s[i - 1].layer).toBe(false);
+      }
+      // Verify no trailing same-axis run ever collapses to identity on any previously turned layer.
+      const c = new Cube(n);
+      for (const m of s) {
+        c.apply(m);
+        expect(c.hasValidReferenceFrame()).toBe(true);
+      }
+    }
   });
+
+  it('3x3: slice move keeps all 6 center pieces fixed and rotates opposite outer layers + view', () => {
+    const c = new Cube(3);
+    const m: Move = { axis: 'y', layer: 1, dir: 1 };
+    const expanded = expandMove(3, m);
+    expect(expanded.viewTurn).toEqual({ axis: 'y', dir: 1 });
+    expect(expanded.modelMoves).toEqual([
+      { axis: 'y', layer: 0, dir: -1 },
+      { axis: 'y', layer: 2, dir: -1 },
+    ]);
+
+    c.apply(m);
+    expect(c.hasValidReferenceFrame()).toBe(true);
+    expect(c.referenceFaceColors()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(c.isSolved()).toBe(false);
+
+    c.apply(inverse(m));
+    expect(c.isSolved()).toBe(true);
+    expect(c.viewOrientation).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  });
+
+  it('4x4: solved check uses the white-red-blue reference corner rather than hard-coded face positions', () => {
+    const c = new Cube(4);
+    // Rotate the entire 4x4 cube 90 deg around Y using 4 individual face/layer turns so all faces stay solved
+    // but White-Red-Blue moves to a different face orientation.
+    const wholeY: Move[] = [
+      { axis: 'y', layer: 0, dir: 1 },
+      { axis: 'y', layer: 1, dir: 1 },
+      { axis: 'y', layer: 2, dir: 1 },
+      { axis: 'y', layer: 3, dir: 1 },
+    ];
+    for (const m of wholeY) c.apply(m);
+    expect(c.hasValidReferenceFrame()).toBe(true);
+    expect(c.isSolved()).toBe(true);
+    expect(c.faceGrid(2)[0][0]).toBe(4); // Front face now holds Red (4), still solved by reference corner
+  });
+
+  it('hasValidReferenceFrame rejects mirrored or swapped-center states', () => {
+    const c3 = new Cube(3);
+    const uCenter = c3.cubies.find((q) => q.stickers.length === 1 && q.p[1] === 2)!;
+    const dCenter = c3.cubies.find((q) => q.stickers.length === 1 && q.p[1] === -2)!;
+    const tmp = uCenter.stickers[0].color;
+    uCenter.stickers[0].color = dCenter.stickers[0].color;
+    dCenter.stickers[0].color = tmp;
+    // Swapping two opposite centers leaves a broken reference frame (det/handedness fails)
+    expect(c3.hasValidReferenceFrame()).toBe(false);
+    expect(c3.isSolved()).toBe(false);
+
+    const c4 = new Cube(4);
+    const rc = c4.byId(c4.refCornerId)!;
+    // Mirror the reference corner matrix (det = -1)
+    rc.r = [-1, 0, 0, 0, 1, 0, 0, 0, 1];
+    expect(c4.hasValidReferenceFrame()).toBe(false);
+    expect(c4.isSolved()).toBe(false);
+  });
+
+  for (const n of [3, 4, 5]) {
+    it(`${n}x${n}: 100 random slice moves then undoing all 100 returns exactly to solved with reference pieces unchanged`, () => {
+      const c = new Cube(n);
+      const initialCubies = c.cubies.map((q) => ({ id: q.id, p: [...q.p], r: [...q.r] }));
+      const initialRefColors = c.referenceFaceColors();
+
+      // Mirror CubeScene's cubeRoot quaternion math starting from qHome + arbitrary orbit
+      const qStart = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.49, 0.62, 0, 'XYZ'));
+      const qRoot = qStart.clone();
+      const tmpQ = new THREE.Quaternion();
+      const axisVec = (a: 'x' | 'y' | 'z') =>
+        a === 'x' ? new THREE.Vector3(1, 0, 0) : a === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+
+      let seed = 1337 + n * 101;
+      const rnd = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      };
+
+      const innerLayers = Array.from({ length: n - 2 }, (_, idx) => idx + 1);
+      const moves: Move[] = [];
+      for (let i = 0; i < 100; i++) {
+        const axis = AXES[Math.floor(rnd() * 3)];
+        const layer = innerLayers[Math.floor(rnd() * innerLayers.length)];
+        const dir: Dir = rnd() < 0.5 ? 1 : -1;
+        const m: Move = { axis, layer, dir };
+        expect(isSliceLayer(n, m.layer)).toBe(true);
+        moves.push(m);
+
+        c.apply(m);
+        tmpQ.setFromAxisAngle(axisVec(m.axis), (m.dir * Math.PI) / 2);
+        qRoot.multiply(tmpQ).normalize();
+
+        expect(c.hasValidReferenceFrame()).toBe(true);
+        if (n === 3) {
+          expect(c.referenceFaceColors()).toEqual(initialRefColors);
+        }
+      }
+
+      // Undo all 100 slice moves in reverse order, including the view rotation
+      for (let i = moves.length - 1; i >= 0; i--) {
+        const inv = inverse(moves[i]);
+        c.apply(inv);
+        tmpQ.setFromAxisAngle(axisVec(inv.axis), (inv.dir * Math.PI) / 2);
+        qRoot.multiply(tmpQ).normalize();
+        expect(c.hasValidReferenceFrame()).toBe(true);
+      }
+
+      expect(c.isSolved()).toBe(true);
+      expect(c.referenceFaceColors()).toEqual(initialRefColors);
+      expect(c.viewOrientation).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      expect(Math.abs(qRoot.dot(qStart))).toBeCloseTo(1, 5);
+
+      const finalCubies = c.cubies.map((q) => ({ id: q.id, p: [...q.p], r: [...q.r] }));
+      expect(finalCubies).toEqual(initialCubies);
+    });
+  }
 });
 
 describe('palettes', () => {

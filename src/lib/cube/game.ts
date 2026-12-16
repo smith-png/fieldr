@@ -67,6 +67,7 @@ export class CubeGame {
       onInteract: () => this.emit(),
     });
     this.snap = this.makeSnap(null);
+    this.verifyReferenceFrame();
   }
 
   subscribe = (l: () => void) => {
@@ -161,7 +162,26 @@ export class CubeGame {
     this.emit();
   }
 
+  private verifyReferenceFrame(): boolean {
+    if (this.scene.cube.hasValidReferenceFrame()) return true;
+    console.error(`Cube reference frame invalid on ${this.size}x${this.size}; resetting to solved state.`);
+    this.undoStack = [];
+    this.history = [];
+    this.cur = null;
+    this.finalMs = null;
+    this.finalMoves = null;
+    this.finalAssisted = false;
+    this.phase = 'idle';
+    this.animating = false;
+    this.scene.inputLocked = false;
+    void this.scene.resetSolved(false);
+    this.scene.resetView();
+    this.emit();
+    return false;
+  }
+
   private turnDone(m: Move, _source: 'user' | 'queue', t: number) {
+    if (import.meta.env?.DEV && !this.verifyReferenceFrame()) return;
     this.history = pushHistory(this.history, m);
     const solved = this.scene.cube.isSolved();
     if (solved) this.history = [];
@@ -230,7 +250,8 @@ export class CubeGame {
     this.history = [];
     const moves = generateScramble(this.size, SCRAMBLE_LENGTH[this.size] ?? 20);
     await this.scene.playMoves(moves, 75);
-    if (this.disposed) return;
+    if (this.disposed || this.phase !== 'scrambling') return;
+    if (!this.verifyReferenceFrame()) return;
     this.scene.inputLocked = false;
     this.cur = {
       scramble: moves,
@@ -260,6 +281,7 @@ export class CubeGame {
     if (this.disposed) return;
     this.scene.inputLocked = false;
     this.animating = false;
+    this.verifyReferenceFrame();
     this.emit();
   }
 
@@ -280,11 +302,12 @@ export class CubeGame {
     if (this.disposed) return;
     this.scene.inputLocked = false;
     this.animating = false;
+    this.verifyReferenceFrame();
     this.emit();
   }
 
   async undo() {
-    if (this.scene.busy || this.phase === 'scrambling' || this.phase === 'solved') return;
+    if (this.scene.busy || this.animating || this.phase === 'scrambling' || this.phase === 'solved') return;
     const last = this.undoStack.pop();
     if (!last) return;
     const inv = inverse(last);

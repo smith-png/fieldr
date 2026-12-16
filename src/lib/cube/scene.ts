@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { AXES, PALETTES, Cube, axisIndex, type Axis, type Dir, type Move } from './engine';
+import { AXES, PALETTES, Cube, axisIndex, isSliceLayer, type Axis, type Dir, type Move } from './engine';
 
 export interface SceneEvents {
   /** A drag was released past the turn threshold. Fires before the snap animation. */
@@ -68,6 +68,8 @@ interface DragTurn {
   axis: Axis; // rotation axis (cube-local)
   dirSign: 1 | -1; // rotation about +axis equals dirSign * (angle about a)
   layer: number;
+  isSlice: boolean;
+  startRootQ: THREE.Quaternion;
   pivot: THREE.Group;
   objs: THREE.Object3D[];
   startX: number;
@@ -271,6 +273,7 @@ export class CubeScene {
 
   /** Glide back to the default angle and zoom. */
   resetView() {
+    if (this.busy) return;
     this.velYaw = 0;
     this.velPitch = 0;
     this.lastInteract = performance.now();
@@ -292,6 +295,7 @@ export class CubeScene {
 
   /** Snap to the nearest straight, face-on orientation (a flat, upright view of one face). */
   straighten() {
+    if (this.busy) return;
     this.velYaw = 0;
     this.velPitch = 0;
     this.lastInteract = performance.now();
@@ -638,11 +642,14 @@ export class CubeScene {
 
   // ---- turning -------------------------------------------------------------
 
-  private beginPivot(axis: Axis, layer: number) {
+  private beginPivot(axis: Axis, layer: number, isSlice: boolean) {
     const pivot = new THREE.Group();
     this.cubeRoot.add(pivot);
     const objs: THREE.Object3D[] = [];
-    for (const c of this.cube.layerCubies(axis, layer)) {
+    const list = isSlice
+      ? this.cube.cubies.filter((c) => this.cube.index(c, axis) !== layer)
+      : this.cube.layerCubies(axis, layer);
+    for (const c of list) {
       const g = this.objs.get(c.id)!;
       pivot.attach(g);
       objs.push(g);
@@ -651,22 +658,40 @@ export class CubeScene {
   }
 
   /** Put the cubies back on the cube root and snap them to the model. */
-  private endPivot(pivot: THREE.Group, objs: THREE.Object3D[], move: Move | null) {
+  private endPivot(pivot: THREE.Group, objs: THREE.Object3D[], move: Move | null, startRootQ?: THREE.Quaternion) {
     for (const o of objs) this.cubeRoot.attach(o);
     this.cubeRoot.remove(pivot);
-    if (move) this.cube.apply(move);
+    if (move) {
+      this.cube.apply(move);
+      if (startRootQ && isSliceLayer(this.cube.n, move.layer)) {
+        this.tmpQa.setFromAxisAngle(unit(move.axis, 1), move.dir * HALF);
+        this.cubeRoot.quaternion.copy(startRootQ).multiply(this.tmpQa).normalize();
+      }
+    } else if (startRootQ) {
+      this.cubeRoot.quaternion.copy(startRootQ);
+    }
     for (const o of objs) this.syncCubie(o.userData.id);
   }
 
   private turnMove(m: Move, ms: number): Promise<void> {
     return new Promise((resolve) => {
       this.turning = true;
-      const { pivot, objs } = this.beginPivot(m.axis, m.layer);
+      const isSlice = isSliceLayer(this.cube.n, m.layer);
+      const startRootQ = this.cubeRoot.quaternion.clone();
+      const { pivot, objs } = this.beginPivot(m.axis, m.layer, isSlice);
       const target = m.dir * HALF;
+      const axVec = unit(m.axis, 1);
       this.addTween(ms, easeInOut, (k) => {
-        pivot.rotation[m.axis] = target * k;
+        const ang = target * k;
+        if (isSlice) {
+          pivot.rotation[m.axis] = -ang;
+          this.tmpQa.setFromAxisAngle(axVec, ang);
+          this.cubeRoot.quaternion.copy(startRootQ).multiply(this.tmpQa);
+        } else {
+          pivot.rotation[m.axis] = ang;
+        }
       }, () => {
-        this.endPivot(pivot, objs, m);
+        this.endPivot(pivot, objs, m, startRootQ);
         this.turning = false;
         this.events.onTurnDone(m, 'queue', performance.now());
         resolve();
@@ -684,11 +709,19 @@ export class CubeScene {
     const target = commit * HALF;
     const from = d.angle;
     const dur = this.reduced ? 1 : 110 + 110 * (Math.abs(target - from) / HALF);
+    const axVec = unit(d.axis, 1);
     this.turning = true;
     this.addTween(dur, easeOutBack, (k) => {
-      d.pivot.rotation[d.axis] = from + (target - from) * k;
+      const ang = from + (target - from) * k;
+      if (d.isSlice) {
+        d.pivot.rotation[d.axis] = -ang;
+        this.tmpQa.setFromAxisAngle(axVec, ang);
+        this.cubeRoot.quaternion.copy(d.startRootQ).multiply(this.tmpQa);
+      } else {
+        d.pivot.rotation[d.axis] = ang;
+      }
     }, () => {
-      this.endPivot(d.pivot, d.objs, move);
+      this.endPivot(d.pivot, d.objs, move, d.startRootQ);
       this.turning = false;
       if (move) this.events.onTurnDone(move, 'user', performance.now());
     });
@@ -759,15 +792,21 @@ export class CubeScene {
     const cubie = this.cube.byId(h.id);
     if (!cubie) return null;
     const layer = this.cube.index(cubie, axis);
+    const isSlice = isSliceLayer(this.cube.n, layer);
+    const startRootQ = this.cubeRoot.quaternion.clone();
+    this.velYaw = 0;
+    this.velPitch = 0;
     const rel = h.local.clone();
     rel.setComponent(axisIndex(axis), 0);
     const radius = Math.max(0.9, rel.length());
-    const { pivot, objs } = this.beginPivot(axis, layer);
+    const { pivot, objs } = this.beginPivot(axis, layer, isSlice);
     return {
       mode: 'turn',
       axis,
       dirSign,
       layer,
+      isSlice,
+      startRootQ,
       pivot,
       objs,
       startX,
@@ -851,7 +890,13 @@ export class CubeScene {
     const proj = ((x - d.startX) * d.sx + (y - d.startY) * d.sy) * d.sign; // px along the drag direction
     const aboutA = proj / d.pxPerUnit / d.radius;
     d.angle = clamp(d.dirSign * aboutA, -HALF * 1.12, HALF * 1.12);
-    d.pivot.rotation[d.axis] = d.angle;
+    if (d.isSlice) {
+      d.pivot.rotation[d.axis] = -d.angle;
+      this.tmpQa.setFromAxisAngle(unit(d.axis, 1), d.angle);
+      this.cubeRoot.quaternion.copy(d.startRootQ).multiply(this.tmpQa);
+    } else {
+      d.pivot.rotation[d.axis] = d.angle;
+    }
     const now = performance.now();
     const dt = Math.max(1, now - d.lastT);
     d.vProj = d.vProj * 0.6 + ((proj - d.lastProj) / dt) * 0.4;
@@ -870,7 +915,7 @@ export class CubeScene {
     this.lastInteract = performance.now();
     if (!d) return;
     if (d.mode === 'turn') {
-      if (cancelled) this.endPivot(d.pivot, d.objs, null);
+      if (cancelled) this.endPivot(d.pivot, d.objs, null, d.startRootQ);
       else this.finishDrag(d);
     } else if (d.mode === 'orbit') {
       // A finger that was holding still must not make the cube coast on release.

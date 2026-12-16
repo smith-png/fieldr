@@ -1,104 +1,294 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { createArcade, type ArcadeMode, type CoinSide } from '../lib/arcade/game'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  createArcade,
+  type ArcadeController,
+  type ArcadeMode,
+  type ArcadeSnapshot,
+  type CoinSide,
+  type NetsBallResult,
+} from '../lib/arcade/game';
+import { fireConfetti } from '../lib/cube/confetti';
+import {
+  DotDisplay,
+  STAGE_BACKGROUND,
+  STAGE_DISPLAY,
+  STAGE_SANS,
+  StageBtn,
+  StageIcon,
+  StageIconBtn,
+  stagePillClass,
+} from '../components/stage/StageControls';
 
-const MODES: { mode: ArcadeMode; label: string }[] = [
-  { mode: 'toss', label: 'Toss' },
-  { mode: 'nets', label: 'Nets' },
-  { mode: 'rally', label: 'Rally' }
-]
-const SIDES: CoinSide[] = ['Heads', 'Tails']
+const MODES: { id: ArcadeMode; to: string; label: string }[] = [
+  { id: 'toss', to: '/toss', label: 'Toss' },
+  { id: 'nets', to: '/nets', label: 'Nets' },
+  { id: 'rally', to: '/rally', label: 'Rally' },
+];
 
-const tab = (on: boolean) =>
-  `flex-1 rounded-xl border border-[#395F3D] py-3 text-center text-sm font-medium ${
-    on ? 'bg-[#395F3D]' : 'bg-[#1b1b1b]'
-  }`
+const TITLES: Record<ArcadeMode, string> = {
+  toss: 'Toss',
+  nets: 'Nets',
+  rally: 'Rally',
+};
+
+const COIN_SIDES: CoinSide[] = ['Heads', 'Tails'];
+
+function emptySnapshot(mode: ArcadeMode): ArcadeSnapshot {
+  return {
+    mode,
+    display: mode === 'toss' ? 'CALL IT' : '0',
+    hint: '',
+    sub: '',
+    busy: false,
+    canAct: true,
+    actionLabel: mode === 'toss' ? 'Flip' : mode === 'nets' ? 'Start over' : 'Serve',
+    call: 'Heads',
+    history: [],
+    balls: [],
+    runs: 0,
+    overActive: false,
+    score: 0,
+    best: 0,
+  };
+}
+
+const noopSubscribe = () => () => {};
+
+function ballChipStyle(res: NetsBallResult | undefined): string {
+  if (res === undefined) return 'border border-[#F0F2EE]/15 text-[#F0F2EE]/30';
+  if (res === 'W') return 'border border-[#E55353]/60 bg-[#E55353]/20 text-[#F7B4B4]';
+  if (res === 6) return 'bg-[#047554] text-[#F0F2EE]';
+  if (res === 4) return 'border border-[#A5CF8E]/50 bg-[#A5CF8E]/18 text-[#D8EFCF]';
+  if (res === 0) return 'border border-[#F0F2EE]/20 bg-[#F0F2EE]/6 text-[#F0F2EE]/65';
+  return 'border border-[#F0F2EE]/25 bg-[#F0F2EE]/10 text-[#F0F2EE]';
+}
 
 export default function ArcadePage({ mode }: { mode: ArcadeMode }) {
-  const hostRef = useRef<HTMLDivElement>(null)
-  const gameRef = useRef<ReturnType<typeof createArcade> | null>(null)
-  const callRef = useRef<CoinSide>('Heads')
-  const [call, setCall] = useState<CoinSide>('Heads')
-  const [hud, setHud] = useState({ title: '', detail: '' })
-  useDocumentTitle(MODES.find((m) => m.mode === mode)?.label)
+  const hostRef = useRef<HTMLDivElement>(null);
+  const confettiRef = useRef<HTMLCanvasElement>(null);
+  const [game, setGame] = useState<ArcadeController | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fallbackRef = useRef<ArcadeSnapshot>(emptySnapshot(mode));
 
-  useEffect(() => {
-    let gone = false
-    setHud({ title: '', detail: '' })
-    // the coin faces are drawn with Syne, so wait for it (but never for long)
-    Promise.race([
-      document.fonts.load("700 40px 'Syne'"),
-      new Promise((resolve) => setTimeout(resolve, 1500))
-    ])
-      .catch(() => {})
-      .then(() => {
-        if (gone || !hostRef.current) return
-        try {
-          gameRef.current = createArcade(hostRef.current, mode, (title, detail = '') =>
-            setHud({ title, detail })
-          )
-          gameRef.current.setCall(callRef.current)
-        } catch {
-          setHud({ title: '3D unavailable', detail: 'This game needs WebGL.' })
-        }
-      })
-    return () => {
-      gone = true
-      gameRef.current?.dispose()
-      gameRef.current = null
-    }
-  }, [mode])
-
-  const pick = (side: CoinSide) => {
-    callRef.current = side
-    setCall(side)
-    gameRef.current?.setCall(side)
+  if (fallbackRef.current.mode !== mode) {
+    fallbackRef.current = emptySnapshot(mode);
   }
 
+  const snap = useSyncExternalStore(
+    game ? game.subscribe : noopSubscribe,
+    game ? game.getSnapshot : () => fallbackRef.current,
+    () => fallbackRef.current,
+  );
+
+  // Keep page out of search indexes and disable pull-to-refresh/overscroll on touch devices.
+  useEffect(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'robots';
+    meta.content = 'noindex, nofollow';
+    document.head.appendChild(meta);
+    const prevTitle = document.title;
+    document.title = TITLES[mode];
+    const root = document.documentElement;
+    const prevOverscroll = root.style.overscrollBehavior;
+    root.style.overscrollBehavior = 'none';
+    return () => {
+      meta.remove();
+      document.title = prevTitle;
+      root.style.overscrollBehavior = prevOverscroll;
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    setError(null);
+    let ctrl: ArcadeController | null = null;
+    try {
+      ctrl = createArcade(host, mode, () => {
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        if (!reduce && confettiRef.current) fireConfetti(confettiRef.current);
+      });
+      setGame(ctrl);
+    } catch (e) {
+      console.error(e);
+      setError('This browser cannot run 3D graphics (WebGL). Try Chrome or Safari with hardware acceleration on.');
+    }
+    return () => {
+      ctrl?.dispose();
+      setGame(null);
+    };
+  }, [mode]);
+
+  const primaryIcon =
+    mode === 'toss' ? StageIcon.coin : mode === 'nets' ? StageIcon.bat : StageIcon.ball;
+  const dotCell = snap.display.length >= 6 ? 5 : 6;
+
   return (
-    <main className="fixed inset-0 bg-[#121212] text-[#F0F2EE] select-none">
-      <div className="relative mx-auto h-full max-w-[480px]">
-        <div ref={hostRef} className="h-full w-full touch-none cursor-pointer" />
-        <nav
-          aria-label="Games"
-          className="absolute inset-x-3 top-[calc(env(safe-area-inset-top,0px)+12px)] flex gap-2"
-        >
-          {MODES.map((m) => (
-            <Link
-              key={m.mode}
-              to={`/${m.mode}`}
-              replace
-              aria-current={m.mode === mode ? 'page' : undefined}
-              className={tab(m.mode === mode)}
-            >
-              {m.label}
-            </Link>
-          ))}
-        </nav>
-        <div
-          aria-live="polite"
-          className="pointer-events-none absolute inset-x-4 top-[calc(env(safe-area-inset-top,0px)+76px)] text-center"
-        >
-          <h1 className="font-syne text-3xl font-bold">{hud.title}</h1>
-          <p className="mt-1 text-sm text-[#CBD1CB]">{hud.detail}</p>
-        </div>
-        {mode === 'toss' && (
-          <div className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom,0px)+14px)] flex gap-2">
-            {SIDES.map((side) => (
-              <button
-                key={side}
-                type="button"
-                aria-pressed={call === side}
-                onClick={() => pick(side)}
-                className={tab(call === side)}
+    <div
+      className="fixed inset-0 z-[100] select-none overflow-hidden bg-[#0B0B0B] text-[#F0F2EE]"
+      style={{
+        fontFamily: STAGE_SANS,
+        background: STAGE_BACKGROUND,
+        overscrollBehavior: 'none',
+      }}
+    >
+      <div ref={hostRef} className="absolute inset-0" />
+      <canvas ref={confettiRef} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
+
+      {/* top bar */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-4 pb-3"
+        style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+      >
+        <nav className="pointer-events-auto flex gap-1.5" aria-label="Arcade games">
+          {MODES.map((m) => {
+            const active = m.id === mode;
+            return (
+              <Link
+                key={m.id}
+                to={m.to}
+                aria-current={active ? 'page' : undefined}
+                className={stagePillClass(active)}
+                style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
               >
-                {side}
-              </button>
-            ))}
+                {m.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
+          <StageBtn
+            primary
+            label={snap.actionLabel}
+            icon={primaryIcon}
+            disabled={!game || !snap.canAct}
+            onClick={() => game?.act()}
+          />
+          <StageBtn
+            label="Reset"
+            icon={StageIcon.reset}
+            disabled={!game || snap.busy}
+            onClick={() => game?.reset()}
+          />
+        </div>
+      </div>
+
+      {/* view controls */}
+      <div
+        className="absolute left-4 flex flex-col gap-1.5"
+        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+      >
+        <StageIconBtn label="Reset view" icon={StageIcon.view} disabled={!game} onClick={() => game?.resetView()} />
+        <StageIconBtn label="Zoom in" icon={StageIcon.plus} disabled={!game} onClick={() => game?.zoomBy(1 / 1.18)} />
+        <StageIconBtn label="Zoom out" icon={StageIcon.minus} disabled={!game} onClick={() => game?.zoomBy(1.18)} />
+      </div>
+
+      {/* bottom readout */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-2.5 px-16 sm:px-6"
+        style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+      >
+        {/* Toss: Heads / Tails call toggles & last 5 results */}
+        {mode === 'toss' && (
+          <div className="pointer-events-auto flex flex-col items-center gap-2">
+            <div className="flex items-center gap-1.5" role="group" aria-label="Call coin side">
+              {COIN_SIDES.map((side) => {
+                const active = snap.call === side;
+                return (
+                  <motion.button
+                    key={side}
+                    type="button"
+                    disabled={!game || snap.busy}
+                    onClick={() => game?.setCall(side)}
+                    whileTap={snap.busy ? undefined : { scale: 0.95 }}
+                    aria-pressed={active}
+                    className={[
+                      'inline-flex min-h-10 items-center justify-center rounded-full px-4 text-sm font-medium transition-colors',
+                      'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
+                      active
+                        ? 'bg-[#F0F2EE] text-[#0B0B0B]'
+                        : 'border border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
+                      snap.busy ? 'cursor-not-allowed opacity-40' : '',
+                    ].join(' ')}
+                    style={{ fontFamily: STAGE_SANS }}
+                  >
+                    {side}
+                  </motion.button>
+                );
+              })}
+            </div>
+
+            {snap.history.length > 0 && (
+              <div className="flex items-center gap-1.5" aria-label="Last five flips">
+                {snap.history.map((res, idx) => (
+                  <span
+                    key={`${idx}-${res}`}
+                    title={res}
+                    className={[
+                      'inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold',
+                      idx === 0
+                        ? res === 'Heads'
+                          ? 'bg-[#DFAD45] text-[#0B0B0B]'
+                          : 'bg-[#047554] text-[#F0F2EE]'
+                        : 'border border-[#F0F2EE]/15 bg-[#F0F2EE]/6 text-[#F0F2EE]/75',
+                    ].join(' ')}
+                    style={{ fontFamily: STAGE_DISPLAY }}
+                  >
+                    {res[0]}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Nets: Six ball indicators */}
+        {mode === 'nets' && (
+          <div className="flex items-center gap-1.5" aria-label="Over ball results">
+            {Array.from({ length: 6 }, (_, i) => {
+              const res = snap.balls[i];
+              return (
+                <span
+                  key={i}
+                  className={[
+                    'inline-flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-colors',
+                    ballChipStyle(res),
+                  ].join(' ')}
+                  style={{ fontFamily: STAGE_DISPLAY }}
+                >
+                  {res === undefined ? '·' : res === 0 ? '0' : String(res)}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
+        <DotDisplay text={snap.display} cell={dotCell} />
+
+        <div className="min-h-5 text-center text-sm text-[#F0F2EE]/70" style={{ fontFamily: STAGE_SANS }} aria-live="polite">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={error ? 'err' : snap.hint}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18 }}
+              className="inline-block"
+            >
+              {error ?? snap.hint}
+            </motion.span>
+          </AnimatePresence>
+        </div>
+
+        {mode !== 'toss' && (
+          <div className="h-4 text-xs text-[#F0F2EE]/45" style={{ fontFamily: STAGE_SANS }}>
+            {snap.sub}
           </div>
         )}
       </div>
-    </main>
-  )
+    </div>
+  );
 }
