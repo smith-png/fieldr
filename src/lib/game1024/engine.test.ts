@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canMove, hasWon, newBoard, slide, spawn, type Board } from './engine';
+import { GAME1024_FONT_FAMILY, tileColors, tileHeight } from './scene';
 
 /** Builds a board from 16 values, row by row. 0 is empty. */
 const make = (values: number[]): Board => ({
@@ -39,5 +40,20 @@ describe('1024 engine', () => {
     expect(newBoard().tiles).toHaveLength(2);
     expect(spawn(first(2), () => 0.95).tiles[1]).toMatchObject({ v: 4 });
     expect(spawn(first(2), () => 0).tiles[1]).toMatchObject({ v: 2, r: 0, c: 1 });
+  });
+});
+
+describe('1024 3D visual helpers', () => {
+  it('uses Syne font family and bounded tile heights', () => {
+    expect(GAME1024_FONT_FAMILY).toBe("'Syne', sans-serif");
+    expect(tileHeight(1024)).toBeGreaterThan(tileHeight(2));
+    expect(tileHeight(131072) - tileHeight(2)).toBeLessThan(0.25);
+  });
+  it('returns light and dark palette colours', () => {
+    expect(tileColors(2, false)).toEqual(['#FFFFFF', '#111111']);
+    expect(tileColors(2, true)).toEqual(['#1C241E', '#F0F2EE']);
+    expect(tileColors(1024, false)).toEqual(['#111111', '#F4F5F1']);
+    expect(tileColors(1024, true)).toEqual(['#F0F2EE', '#0B0B0B']);
+    expect(tileColors(262144, true)).toEqual(tileColors(131072, true));
   });
 });

@@ -110,6 +110,8 @@ export function StageBtn({
   active,
   title,
   alwaysShowLabel,
+  fontFamily,
+  fontWeight,
 }: {
   label: string;
   icon?: React.ReactNode;
@@ -119,6 +121,8 @@ export function StageBtn({
   active?: boolean;
   title?: string;
   alwaysShowLabel?: boolean;
+  fontFamily?: string;
+  fontWeight?: number;
 }) {
   return (
     <motion.button
@@ -130,7 +134,8 @@ export function StageBtn({
       aria-pressed={active}
       whileTap={disabled ? undefined : { scale: 0.95 }}
       className={[
-        'inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
+        'inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm transition-colors',
+        fontWeight == null ? 'font-medium' : '',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
         primary
           ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
@@ -139,7 +144,10 @@ export function StageBtn({
             : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
-      style={{ fontFamily: STAGE_SANS }}
+      style={{
+        fontFamily: fontFamily ?? STAGE_SANS,
+        ...(fontWeight != null ? { fontWeight } : {}),
+      }}
     >
       {icon}
       <span className={alwaysShowLabel || !icon ? '' : 'hidden sm:inline'}>{label}</span>

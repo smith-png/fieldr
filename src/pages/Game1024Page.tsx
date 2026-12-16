@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DotDisplay, STAGE_BACKGROUND, STAGE_DISPLAY, STAGE_SANS, StageBtn, StageIcon, StageIconBtn } from '../components/stage/StageControls';
+import '@fontsource/syne/latin-400.css';
+import { AnimatePresence, motion } from 'motion/react';
+import { DotDisplay, STAGE_BACKGROUND, StageBtn, StageIcon, StageIconBtn } from '../components/stage/StageControls';
 import { useTheme } from '../lib/theme';
 import { fireConfetti } from '../lib/cube/confetti';
-import { Stadium } from './Game1024Stadium';
 import { canMove, hasWon, newBoard, slide, spawn, type Board, type Dir, type Tile } from '../lib/game1024/engine';
+import { GAME1024_FONT_FAMILY, Game1024Scene, tileColors, type SyncOptions } from '../lib/game1024/scene';
 
 const KEY = 'fieldr-1024';
 const HISTORY = 20;
@@ -12,94 +14,129 @@ interface State {
   board: Board;
   ghosts: Tile[];
   mergedIds: number[];
+  syncMode: NonNullable<SyncOptions['mode']>;
   history: Board[];
   best: number;
   keepGoing: boolean;
 }
 
-const fresh = (best = 0): State => ({ board: newBoard(), ghosts: [], mergedIds: [], history: [], best, keepGoing: false });
+const fresh = (best = 0, syncMode: State['syncMode'] = 'reset'): State => ({
+  board: newBoard(),
+  ghosts: [],
+  mergedIds: [],
+  syncMode,
+  history: [],
+  best,
+  keepGoing: false,
+});
 
 function load(): State {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     const ok = s?.board?.tiles?.length && s.board.tiles.every((t: Tile) => t.v >= 2 && t.r >= 0 && t.r < 4 && t.c >= 0 && t.c < 4);
-    if (ok) return { ...fresh(), board: s.board, best: Number(s.best) || 0, keepGoing: !!s.keepGoing };
-    return fresh(Number(s?.best) || 0);
+    if (ok) return { ...fresh(0, 'snap'), board: s.board, best: Number(s.best) || 0, keepGoing: !!s.keepGoing };
+    return fresh(Number(s?.best) || 0, 'snap');
   } catch {
-    return fresh();
+    return fresh(0, 'snap');
   }
 }
 
-/* Sage for the small tiles, amber from 128, cream for the goal, then a new colour per step. */
-const COLOURS: Record<number, [string, string]> = {
-  2: ['var(--g-2)', 'var(--st-ink)'],
-  4: ['var(--g-4)', 'var(--st-ink)'],
-  8: ['var(--g-8)', 'var(--st-ink)'],
-  16: ['#395F3D', '#FFFFFF'],
-  32: ['#2F6B48', '#FFFFFF'],
-  64: ['#047554', '#FFFFFF'],
-  128: ['#7A5A14', '#FFFFFF'],
-  256: ['#9C700F', '#FFFFFF'],
-  512: ['#C88B0F', '#111111'],
-  1024: ['var(--st-ink)', 'var(--st-bg)'],
-  2048: ['#FFD36B', '#111111'],
-  4096: ['#E8833A', '#111111'],
-  8192: ['#B91C1C', '#FFFFFF'],
-  16384: ['#8E2457', '#FFFFFF'],
-  32768: ['#5B2A86', '#FFFFFF'],
-  65536: ['#2A3F9D', '#FFFFFF'],
-  131072: ['#0E7C86', '#FFFFFF'],
-};
-
-/* Shrinks the number as it gains digits so it stays inside the tile. */
-const fontSize = (v: number) => `${[9, 9, 9, 7, 5.6, 4.6][String(v).length - 1]}cqw`;
+/* Shrinks the number as it gains digits so it stays inside the fallback tile. */
+const fallbackFontSize = (v: number) => `${[9, 9, 9, 7, 5.6, 4.6][Math.min(String(v).length - 1, 5)]}cqw`;
 
 const KEYS: Record<string, Dir> = {
   arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
   arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down',
 };
 
-const CSS = `
-:root{--g-2:#FFFFFF;--g-4:#DDE4DC;--g-8:#BBCDB9}
-[data-theme="dark"]{--g-2:#1C241E;--g-4:#243328;--g-8:#2E4532}
-.g-stadium{--s:min(100vw - 1rem, 100dvh - 15rem, 37rem);width:var(--s);height:var(--s);container-type:size}
-.g-board{position:absolute;inset:5.5%;container-type:size}
-.g-seg{transition:stroke .4s,stroke-opacity .4s}
-.g-lap{stroke:#FFD36B;animation:g-lap 1.1s ease-in-out forwards}
-@keyframes g-lap{from{stroke-dashoffset:0}85%{opacity:1}to{stroke-dashoffset:-100;opacity:0}}
-.g-lamp{position:absolute;display:grid;grid-template-columns:1fr 1fr;gap:.5cqw;transform:translate(-50%,-50%)}
-.g-lamp i{width:1.7cqw;height:1.7cqw;border-radius:50%;background:var(--st-ink);opacity:.14}
-.g-lamp.g-on i{background:#FFF6D8;opacity:1;box-shadow:0 0 2.5cqw .8cqw rgba(255,224,140,.55);animation:g-flicker .7s}
-.g-beam{position:absolute;width:90cqw;height:90cqw;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(255,238,190,.16),transparent);animation:g-flicker .7s}
-[data-theme="light"] .g-beam{display:none}
-[data-theme="light"] .g-lamp.g-on i{background:#C88B0F;box-shadow:none}
-@keyframes g-flicker{0%{opacity:0}20%{opacity:.8}32%{opacity:.1}55%{opacity:1}65%{opacity:.4}}
-.g-result{animation:g-fade .4s backwards}
-.g-result.g-win{animation-delay:1s}
-@keyframes g-fade{from{opacity:0}}
-.g-cell{position:absolute;width:25%;height:25%;padding:1.2cqw;transition:transform .11s ease-in-out}
-.g-face{display:flex;width:100%;height:100%;align-items:center;justify-content:center;border-radius:3cqw}
-.g-new{animation:g-in .16s .1s backwards}
-.g-merge{animation:g-pop .18s .1s backwards}
-@keyframes g-in{from{opacity:0;transform:scale(.4)}}
-@keyframes g-pop{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.12)}}
-@media (orientation:landscape) and (max-height:600px){
-  .g-main{flex-direction:row}
-  .g-stadium{--s:min(100dvh - 1rem, 60vw)}
+function FallbackBoard({
+  board,
+  ghosts,
+  dark,
+  onMove,
+}: {
+  board: Board;
+  ghosts: Tile[];
+  dark: boolean;
+  onMove: (dir: Dir) => void;
+}) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const shown = [...ghosts.map((t) => ({ t, ghost: true })), ...board.tiles.map((t) => ({ t, ghost: false }))].sort(
+    (a, b) => a.t.id - b.t.id,
+  );
+
+  return (
+    <div
+      className="flex flex-1 items-center justify-center p-4"
+      onPointerDown={(e) => {
+        if (!(e.target as HTMLElement).closest('button')) start.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={(e) => {
+        const from = start.current;
+        start.current = null;
+        if (!from) return;
+        const dx = e.clientX - from.x;
+        const dy = e.clientY - from.y;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+        onMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+      }}
+      onPointerCancel={() => (start.current = null)}
+    >
+      <div
+        className="relative aspect-square w-[min(100vw-2rem,100dvh-13rem,34rem)] rounded-2xl bg-[var(--st-ink)]/5"
+        style={{ containerType: 'size' }}
+      >
+        <div className="absolute inset-[2cqw]">
+          {Array.from({ length: 16 }, (_, i) => (
+            <div
+              key={i}
+              className="absolute h-1/4 w-1/4 p-[1.2cqw]"
+              style={{ transform: `translate(${(i % 4) * 100}%, ${Math.floor(i / 4) * 100}%)` }}
+            >
+              <div className="h-full w-full rounded-[3cqw] bg-[var(--st-ink)]/[0.05]" />
+            </div>
+          ))}
+          {shown.map(({ t, ghost }) => {
+            const [bg, fg] = tileColors(t.v, dark);
+            return (
+              <div
+                key={t.id}
+                className="absolute h-1/4 w-1/4 p-[1.2cqw] transition-transform duration-100 ease-out"
+                style={{ transform: `translate(${t.c * 100}%, ${t.r * 100}%)`, zIndex: ghost ? 1 : 2 }}
+              >
+                <div
+                  className="flex h-full w-full items-center justify-center rounded-[3cqw]"
+                  style={{ background: bg, color: fg, fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400, fontSize: fallbackFontSize(t.v) }}
+                >
+                  {t.v}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 }
-@media (prefers-reduced-motion:reduce){.g-cell,.g-seg{transition:none}.g-new,.g-merge,.g-on i,.g-beam,.g-result{animation:none!important}.g-lap{display:none}}
-`;
 
 export default function Game1024Page() {
   const [state, setState] = useState(load);
   const { resolvedTheme, setPreference } = useTheme();
   const dark = resolvedTheme === 'dark';
-  const confettiRef = useRef<HTMLCanvasElement>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
 
-  const { board, ghosts, mergedIds, history, best, keepGoing } = state;
+  const hostRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<Game1024Scene | null>(null);
+  const confettiRef = useRef<HTMLCanvasElement>(null);
+
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [winReady, setWinReady] = useState(false);
+
+  const { board, ghosts, mergedIds, syncMode, history, best, keepGoing } = state;
   const won = hasWon(board) && !keepGoing;
   const over = !won && !canMove(board);
+
+  const latestRef = useRef({ board, dark });
+  latestRef.current = { board, dark };
 
   const move = useCallback((dir: Dir) => {
     setState((s) => {
@@ -112,19 +149,70 @@ export default function Game1024Page() {
         board: { tiles: next.tiles, score: next.score, nextId: next.nextId },
         ghosts: out.ghosts,
         mergedIds: out.mergedIds,
+        syncMode: 'move',
         history: [...s.history, s.board].slice(-HISTORY),
         best: Math.max(s.best, next.score),
       };
     });
   }, []);
 
-  const undo = () =>
+  const newGame = () => {
+    sceneRef.current?.cancelWinWave();
+    setWinReady(false);
+    setState((s) => fresh(s.best, 'reset'));
+  };
+
+  const undo = () => {
+    sceneRef.current?.cancelWinWave();
+    setWinReady(false);
     setState((s) =>
       s.history.length
-        ? { ...s, board: s.history[s.history.length - 1], history: s.history.slice(0, -1), ghosts: [], mergedIds: [] }
+        ? {
+            ...s,
+            board: s.history[s.history.length - 1],
+            history: s.history.slice(0, -1),
+            ghosts: [],
+            mergedIds: [],
+            syncMode: 'snap',
+          }
         : s,
     );
+  };
 
+  // Mount 3D scene once; fall back to flat 2D board if WebGL fails.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let s: Game1024Scene | null = null;
+    try {
+      s = new Game1024Scene(host, {
+        dark: latestRef.current.dark,
+        onMove: move,
+      });
+      s.syncState(latestRef.current.board, { mode: 'snap' });
+      sceneRef.current = s;
+      setWebglFailed(false);
+    } catch (err) {
+      console.error(err);
+      setWebglFailed(true);
+    }
+    return () => {
+      sceneRef.current = null;
+      s?.dispose();
+    };
+  }, [move]);
+
+  // Keep 3D board synced with state updates.
+  useEffect(() => {
+    sceneRef.current?.syncState(board, { ghosts, mergedIds, mode: syncMode });
+  }, [board, ghosts, mergedIds, syncMode]);
+
+  // Keep 3D tile materials synced with light/dark theme.
+  useEffect(() => {
+    sceneRef.current?.setTheme(dark);
+  }, [dark]);
+
+  // Persist board and best score.
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify({ board, best, keepGoing }));
@@ -133,13 +221,28 @@ export default function Game1024Page() {
     }
   }, [board, best, keepGoing]);
 
+  // On reaching 1024: hop tiles in a wave, then fire confetti and reveal overlay.
   useEffect(() => {
+    if (!won) {
+      setWinReady(false);
+      return;
+    }
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (!won || reduce) return;
-    // Confetti follows the lap of light.
-    const id = window.setTimeout(() => confettiRef.current && fireConfetti(confettiRef.current), 1000);
-    return () => window.clearTimeout(id);
-  }, [won]);
+    if (reduce || webglFailed || !sceneRef.current) {
+      setWinReady(true);
+      if (!reduce && confettiRef.current) fireConfetti(confettiRef.current);
+      return;
+    }
+    setWinReady(false);
+    const scene = sceneRef.current;
+    scene.playWinWave(() => {
+      if (confettiRef.current) fireConfetti(confettiRef.current);
+      setWinReady(true);
+    });
+    return () => {
+      scene.cancelWinWave();
+    };
+  }, [won, webglFailed]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,83 +272,133 @@ export default function Game1024Page() {
     };
   }, []);
 
-  // Rendered in id order so React never reorders DOM nodes, which would cancel the slide.
-  const shown = [...ghosts.map((t) => ({ t, ghost: true })), ...board.tiles.map((t) => ({ t, ghost: false }))].sort(
-    (a, b) => a.t.id - b.t.id,
-  );
+  const showOverlay = (won && winReady) || over;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex touch-none select-none flex-col overflow-hidden text-[var(--st-ink)]"
-      style={{ background: STAGE_BACKGROUND, fontFamily: STAGE_SANS }}
-      onPointerDown={(e) => {
-        if (!(e.target as HTMLElement).closest('button')) start.current = { x: e.clientX, y: e.clientY };
+      className="fixed inset-0 z-[100] flex touch-none select-none flex-col overflow-hidden bg-[var(--st-bg)] text-[var(--st-ink)]"
+      style={{
+        background: STAGE_BACKGROUND,
+        fontFamily: GAME1024_FONT_FAMILY,
+        fontWeight: 400,
+        overscrollBehavior: 'none',
       }}
-      onPointerUp={(e) => {
-        const from = start.current;
-        start.current = null;
-        if (!from) return;
-        const dx = e.clientX - from.x;
-        const dy = e.clientY - from.y;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
-        move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
-      }}
-      onPointerCancel={() => (start.current = null)}
     >
-      <style>{CSS}</style>
-      <div className="g-main flex flex-1 flex-col items-center justify-center gap-5 p-4">
-        <div className="flex flex-col items-center gap-3">
-          <DotDisplay text={String(board.score)} cell={6} />
-          <p className="text-xs text-[var(--st-ink)]/45">Best {best}</p>
-          <div className="flex gap-1.5">
-            <StageBtn primary alwaysShowLabel label="New game" icon={StageIcon.reset} onClick={() => setState((s) => fresh(s.best))} />
-            <StageBtn alwaysShowLabel label="Undo" icon={StageIcon.undo} disabled={!history.length} onClick={undo} />
-            <StageIconBtn label={dark ? 'Light mode' : 'Dark mode'} icon={dark ? StageIcon.sun : StageIcon.moon} onClick={() => setPreference(dark ? 'light' : 'dark')} />
-          </div>
+      {!webglFailed ? (
+        <div ref={hostRef} className="absolute inset-0" />
+      ) : (
+        <FallbackBoard board={board} ghosts={ghosts} dark={dark} onMove={move} />
+      )}
+
+      <canvas ref={confettiRef} className="pointer-events-none absolute inset-0 z-20 h-full w-full" aria-hidden="true" />
+
+      {/* top bar */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-end gap-1.5 px-4 pb-3"
+        style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+      >
+        <div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
+          <StageBtn
+            primary
+            alwaysShowLabel
+            label="New game"
+            icon={StageIcon.reset}
+            fontFamily={GAME1024_FONT_FAMILY}
+            fontWeight={400}
+            onClick={newGame}
+          />
+          <StageBtn
+            alwaysShowLabel
+            label="Undo"
+            icon={StageIcon.undo}
+            disabled={!history.length}
+            fontFamily={GAME1024_FONT_FAMILY}
+            fontWeight={400}
+            onClick={undo}
+          />
         </div>
+      </div>
 
-        <Stadium level={Math.log2(Math.max(2, ...board.tiles.map((t) => t.v)))} won={won}>
-        <div className="g-board rounded-2xl bg-[var(--st-ink)]/5">
-          <div className="absolute inset-[1.2cqw]">
-            {Array.from({ length: 16 }, (_, i) => (
-              <div key={i} className="g-cell" style={{ transform: `translate(${(i % 4) * 100}%, ${Math.floor(i / 4) * 100}%)` }}>
-                <div className="g-face bg-[var(--st-ink)]/[0.04]" />
-              </div>
-            ))}
-            {shown.map(({ t, ghost }) => {
-              const [bg, fg] = COLOURS[t.v] ?? COLOURS[131072];
-              return (
-                <div key={t.id} className="g-cell" style={{ transform: `translate(${t.c * 100}%, ${t.r * 100}%)`, zIndex: ghost ? 1 : 2 }}>
-                  <div
-                    className={`g-face ${ghost ? '' : mergedIds.includes(t.id) ? 'g-merge' : 'g-new'}`}
-                    style={{ background: bg, color: fg, fontFamily: STAGE_DISPLAY, fontWeight: 700, fontSize: fontSize(t.v) }}
-                  >
-                    {t.v}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {/* view controls & theme */}
+      <div
+        className="absolute left-4 z-10 bottom-[calc(7.25rem+env(safe-area-inset-bottom))] flex flex-col gap-1.5 sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))]"
+      >
+        {!webglFailed && (
+          <>
+            <StageIconBtn label="Straighten view" icon={StageIcon.straight} onClick={() => sceneRef.current?.straighten()} />
+            <StageIconBtn label="Zoom in" icon={StageIcon.plus} onClick={() => sceneRef.current?.zoomBy(1 / 1.18)} />
+            <StageIconBtn label="Zoom out" icon={StageIcon.minus} onClick={() => sceneRef.current?.zoomBy(1.18)} />
+          </>
+        )}
+        <StageIconBtn
+          label={dark ? 'Light mode' : 'Dark mode'}
+          icon={dark ? StageIcon.sun : StageIcon.moon}
+          onClick={() => setPreference(dark ? 'light' : 'dark')}
+        />
+      </div>
 
-          {(won || over) && (
-            <div className={`g-result ${won ? 'g-win' : ''} absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-[var(--st-bg)]/85`} role="status">
-              <p className="text-2xl" style={{ fontFamily: STAGE_DISPLAY, fontWeight: 800 }}>
+      {/* bottom readout */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 px-4"
+        style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+      >
+        <DotDisplay text={String(board.score)} cell={6} />
+        <p className="text-xs text-[var(--st-ink)]/45" style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400 }}>
+          Best {best}
+        </p>
+      </div>
+
+      {/* win / game over overlay */}
+      <AnimatePresence>
+        {showOverlay && (
+          <motion.div
+            key={won ? 'won' : 'over'}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.22 }}
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
+            role="status"
+          >
+            <div className="pointer-events-auto flex flex-col items-center gap-4 rounded-3xl border border-[var(--st-ink)]/12 bg-[var(--st-bg)]/88 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
+              <p className="text-2xl" style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 500 }}>
                 {won ? 'You made 1024' : 'No moves left'}
               </p>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap justify-center gap-1.5">
                 {won ? (
-                  <StageBtn primary label="Keep going" onClick={() => setState((s) => ({ ...s, keepGoing: true }))} />
+                  <StageBtn
+                    primary
+                    alwaysShowLabel
+                    label="Keep going"
+                    fontFamily={GAME1024_FONT_FAMILY}
+                    fontWeight={400}
+                    onClick={() => setState((s) => ({ ...s, keepGoing: true }))}
+                  />
                 ) : (
-                  <StageBtn primary label="New game" onClick={() => setState((s) => fresh(s.best))} />
+                  <StageBtn
+                    primary
+                    alwaysShowLabel
+                    label="New game"
+                    fontFamily={GAME1024_FONT_FAMILY}
+                    fontWeight={400}
+                    onClick={newGame}
+                  />
                 )}
-                {over && <StageBtn label="Undo" disabled={!history.length} onClick={undo} />}
+                {over && (
+                  <StageBtn
+                    alwaysShowLabel
+                    label="Undo"
+                    disabled={!history.length}
+                    fontFamily={GAME1024_FONT_FAMILY}
+                    fontWeight={400}
+                    onClick={undo}
+                  />
+                )}
               </div>
             </div>
-          )}
-        </div>
-        </Stadium>
-      </div>
-      <canvas ref={confettiRef} className="pointer-events-none absolute inset-0 z-20 h-full w-full" aria-hidden="true" />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
