@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DotDisplay, STAGE_BACKGROUND, STAGE_DISPLAY, STAGE_SANS, StageBtn, StageIcon, StageIconBtn } from '../components/stage/StageControls';
 import { useTheme } from '../lib/theme';
 import { fireConfetti } from '../lib/cube/confetti';
+import { Stadium } from './Game1024Stadium';
 import { canMove, hasWon, newBoard, slide, spawn, type Board, type Dir, type Tile } from '../lib/game1024/engine';
 
 const KEY = 'fieldr-1024';
@@ -61,7 +62,21 @@ const KEYS: Record<string, Dir> = {
 const CSS = `
 :root{--g-2:#FFFFFF;--g-4:#DDE4DC;--g-8:#BBCDB9}
 [data-theme="dark"]{--g-2:#1C241E;--g-4:#243328;--g-8:#2E4532}
-.g-board{--s:min(100vw - 2rem, 100dvh - 15rem, 34rem);width:var(--s);height:var(--s);container-type:size}
+.g-stadium{--s:min(100vw - 1rem, 100dvh - 15rem, 37rem);width:var(--s);height:var(--s);container-type:size}
+.g-board{position:absolute;inset:5.5%;container-type:size}
+.g-seg{transition:stroke .4s,stroke-opacity .4s}
+.g-lap{stroke:#FFD36B;animation:g-lap 1.1s ease-in-out forwards}
+@keyframes g-lap{from{stroke-dashoffset:0}85%{opacity:1}to{stroke-dashoffset:-100;opacity:0}}
+.g-lamp{position:absolute;display:grid;grid-template-columns:1fr 1fr;gap:.5cqw;transform:translate(-50%,-50%)}
+.g-lamp i{width:1.7cqw;height:1.7cqw;border-radius:50%;background:var(--st-ink);opacity:.14}
+.g-lamp.g-on i{background:#FFF6D8;opacity:1;box-shadow:0 0 2.5cqw .8cqw rgba(255,224,140,.55);animation:g-flicker .7s}
+.g-beam{position:absolute;width:90cqw;height:90cqw;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(255,238,190,.16),transparent);animation:g-flicker .7s}
+[data-theme="light"] .g-beam{display:none}
+[data-theme="light"] .g-lamp.g-on i{background:#C88B0F;box-shadow:none}
+@keyframes g-flicker{0%{opacity:0}20%{opacity:.8}32%{opacity:.1}55%{opacity:1}65%{opacity:.4}}
+.g-result{animation:g-fade .4s backwards}
+.g-result.g-win{animation-delay:1s}
+@keyframes g-fade{from{opacity:0}}
 .g-cell{position:absolute;width:25%;height:25%;padding:1.2cqw;transition:transform .11s ease-in-out}
 .g-face{display:flex;width:100%;height:100%;align-items:center;justify-content:center;border-radius:3cqw}
 .g-new{animation:g-in .16s .1s backwards}
@@ -70,9 +85,9 @@ const CSS = `
 @keyframes g-pop{0%{opacity:0;transform:scale(.8)}60%{opacity:1;transform:scale(1.12)}}
 @media (orientation:landscape) and (max-height:600px){
   .g-main{flex-direction:row}
-  .g-board{--s:min(100dvh - 2rem, 60vw)}
+  .g-stadium{--s:min(100dvh - 1rem, 60vw)}
 }
-@media (prefers-reduced-motion:reduce){.g-cell{transition:none}.g-new,.g-merge{animation:none}}
+@media (prefers-reduced-motion:reduce){.g-cell,.g-seg{transition:none}.g-new,.g-merge,.g-on i,.g-beam,.g-result{animation:none!important}.g-lap{display:none}}
 `;
 
 export default function Game1024Page() {
@@ -120,7 +135,10 @@ export default function Game1024Page() {
 
   useEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (won && !reduce && confettiRef.current) fireConfetti(confettiRef.current);
+    if (!won || reduce) return;
+    // Confetti follows the lap of light.
+    const id = window.setTimeout(() => confettiRef.current && fireConfetti(confettiRef.current), 1000);
+    return () => window.clearTimeout(id);
   }, [won]);
 
   useEffect(() => {
@@ -186,7 +204,8 @@ export default function Game1024Page() {
           </div>
         </div>
 
-        <div className="g-board relative shrink-0 rounded-2xl bg-[var(--st-ink)]/5">
+        <Stadium level={Math.log2(Math.max(2, ...board.tiles.map((t) => t.v)))} won={won}>
+        <div className="g-board rounded-2xl bg-[var(--st-ink)]/5">
           <div className="absolute inset-[1.2cqw]">
             {Array.from({ length: 16 }, (_, i) => (
               <div key={i} className="g-cell" style={{ transform: `translate(${(i % 4) * 100}%, ${Math.floor(i / 4) * 100}%)` }}>
@@ -209,7 +228,7 @@ export default function Game1024Page() {
           </div>
 
           {(won || over) && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-[var(--st-bg)]/85" role="status">
+            <div className={`g-result ${won ? 'g-win' : ''} absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-[var(--st-bg)]/85`} role="status">
               <p className="text-2xl" style={{ fontFamily: STAGE_DISPLAY, fontWeight: 800 }}>
                 {won ? 'You made 1024' : 'No moves left'}
               </p>
@@ -224,6 +243,7 @@ export default function Game1024Page() {
             </div>
           )}
         </div>
+        </Stadium>
       </div>
       <canvas ref={confettiRef} className="pointer-events-none absolute inset-0 z-20 h-full w-full" aria-hidden="true" />
     </div>
