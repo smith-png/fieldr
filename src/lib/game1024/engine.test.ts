@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { canMove, hasWon, newBoard, slide, spawn, type Board } from './engine';
-import { GAME1024_FONT_FAMILY, hapticDurationForMergedValues, tileColors } from '../../pages/Game1024Page';
+import {
+  GAME1024_FONT_FAMILY,
+  GAME1024_OUTLINE_BTN_CLASS,
+  deleteTileAt,
+  hapticDurationForMergedValues,
+  isTapMovement,
+  placeTwoAt,
+  shouldUpdateBest,
+  tileColors,
+} from '../../pages/Game1024Page';
 
 /** Builds a board from 16 values, row by row. 0 is empty. */
 const make = (values: number[]): Board => ({
@@ -44,8 +53,11 @@ describe('1024 engine', () => {
 });
 
 describe('1024 visual and haptic helpers', () => {
-  it('uses Syne font family and exact tile colour hexes', () => {
+  it('uses Syne font family, shared sage outline buttons, and exact tile colour hexes', () => {
     expect(GAME1024_FONT_FAMILY).toBe("'Syne', sans-serif");
+    expect(GAME1024_OUTLINE_BTN_CLASS).toContain('border-[1.5px]');
+    expect(GAME1024_OUTLINE_BTN_CLASS).toContain('border-[#047554]');
+    expect(GAME1024_OUTLINE_BTN_CLASS).toContain('bg-transparent');
     expect(tileColors(2)).toEqual(['#F0F2EE', '#111111']);
     expect(tileColors(4)).toEqual(['#A5CF8E', '#111111']);
     expect(tileColors(8)).toEqual(['#2FBF71', '#0B0B0B']);
@@ -69,5 +81,31 @@ describe('1024 visual and haptic helpers', () => {
     expect(hapticDurationForMergedValues([64, 512])).toBe(10);
     expect(hapticDurationForMergedValues([64, 1024])).toBe(14);
     expect(hapticDurationForMergedValues([2048])).toBe(14);
+  });
+
+  it('supports cheat tile deletion, placing a 2 on empty cells, best-score fairness, and tap thresholds', () => {
+    const board = first(2, 4);
+    const deleted = deleteTileAt(board, 1);
+    expect(deleted).not.toBeNull();
+    expect(deleted!.deleted.v).toBe(2);
+    expect(deleted!.board.tiles).toEqual([{ id: 2, v: 4, r: 0, c: 1 }]);
+    expect(deleteTileAt(board, 999)).toBeNull();
+
+    expect(placeTwoAt(board, 0, 1)).toBeNull();
+    expect(placeTwoAt(board, -1, 0)).toBeNull();
+    const placed = placeTwoAt(deleted!.board, 0, 0);
+    expect(placed).not.toBeNull();
+    expect(placed!.nextId).toBe(board.nextId + 1);
+    expect(placed!.tiles).toContainEqual({ id: board.nextId, v: 2, r: 0, c: 0 });
+
+    expect(shouldUpdateBest(false, false)).toBe(true);
+    expect(shouldUpdateBest(true, false)).toBe(false);
+    expect(shouldUpdateBest(false, true)).toBe(false);
+    expect(shouldUpdateBest(true, true)).toBe(false);
+
+    expect(isTapMovement(0, 0)).toBe(true);
+    expect(isTapMovement(6, 7)).toBe(true);
+    expect(isTapMovement(10, 0)).toBe(false);
+    expect(isTapMovement(8, 8)).toBe(false);
   });
 });

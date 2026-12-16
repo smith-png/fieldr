@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import '@fontsource/syne/latin-400.css';
+import '@fontsource/syne/latin-500.css';
 import { Vibrate } from '@phosphor-icons/react';
-import { AnimatePresence, motion } from 'motion/react';
-import { DotDisplay, STAGE_BACKGROUND, StageBtn, StageIcon, StageIconBtn } from '../components/stage/StageControls';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { DotDisplay, STAGE_BACKGROUND, StageIcon } from '../components/stage/StageControls';
 import { useTheme } from '../lib/theme';
 import { fireConfetti } from '../lib/cube/confetti';
 import { canMove, hasWon, newBoard, slide, spawn, type Board, type Dir, type Tile } from '../lib/game1024/engine';
 
 const KEY = 'fieldr-1024';
 const HAPTICS_KEY = 'game1024_haptics';
-const HISTORY = 20;
 const SWIPE_MIN_PX = 30;
+const TAP_MAX_PX = 10;
+const CHEAT_HOLD_MS = 2000;
+const CHEAT_TOAST_MS = 1500;
+const DELETE_ANIM_MS = 150;
 const MIN_ZOOM = 0.76;
 const MAX_ZOOM = 1.24;
 const ZOOM_STEP = 0.12;
@@ -50,6 +54,36 @@ export function hapticDurationForMergedValues(values: number[]): number | null {
   return max >= 1024 ? 14 : 10;
 }
 
+export function deleteTileAt(board: Board, tileId: number): { board: Board; deleted: Tile } | null {
+  const deleted = board.tiles.find((t) => t.id === tileId);
+  if (!deleted) return null;
+  return {
+    deleted,
+    board: {
+      ...board,
+      tiles: board.tiles.filter((t) => t.id !== tileId),
+    },
+  };
+}
+
+export function placeTwoAt(board: Board, r: number, c: number): Board | null {
+  if (r < 0 || r >= 4 || c < 0 || c >= 4) return null;
+  if (board.tiles.some((t) => t.r === r && t.c === c)) return null;
+  return {
+    ...board,
+    tiles: [...board.tiles, { id: board.nextId, v: 2, r, c }],
+    nextId: board.nextId + 1,
+  };
+}
+
+export function shouldUpdateBest(cheated: boolean, cheatMode: boolean): boolean {
+  return !cheated && !cheatMode;
+}
+
+export function isTapMovement(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) < TAP_MAX_PX;
+}
+
 interface State {
   board: Board;
   ghosts: Tile[];
@@ -58,6 +92,7 @@ interface State {
   history: Board[];
   best: number;
   keepGoing: boolean;
+  cheated: boolean;
   moveSeq: number;
   moveHapticMs: number | null;
 }
@@ -72,6 +107,7 @@ const fresh = (best = 0, animateNew = true): State => {
     history: [],
     best,
     keepGoing: false,
+    cheated: false,
     moveSeq: 0,
     moveHapticMs: null,
   };
@@ -80,13 +116,17 @@ const fresh = (best = 0, animateNew = true): State => {
 function load(): State {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    const ok = s?.board?.tiles?.length && s.board.tiles.every((t: Tile) => t.v >= 2 && t.r >= 0 && t.r < 4 && t.c >= 0 && t.c < 4);
+    const ok =
+      Array.isArray(s?.board?.tiles) &&
+      s.board.tiles.length > 0 &&
+      s.board.tiles.every((t: Tile) => t.v >= 2 && t.r >= 0 && t.r < 4 && t.c >= 0 && t.c < 4);
     if (ok) {
       return {
         ...fresh(0, false),
         board: s.board,
         best: Number(s.best) || 0,
         keepGoing: !!s.keepGoing,
+        cheated: !!s.cheated,
       };
     }
     return fresh(Number(s?.best) || 0, false);
@@ -106,12 +146,22 @@ function loadHaptics(): boolean {
   }
 }
 
+function systemPrefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
 /* ~40% larger numbers sized to stay legible inside each tile up to 6 digits. */
 const tileFontSize = (v: number) => `${[12.5, 11.8, 10.2, 8.4, 7.0, 5.8][Math.min(String(v).length - 1, 5)]}cqw`;
 
 const KEYS: Record<string, Dir> = {
-  arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
-  arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down',
+  arrowleft: 'left',
+  a: 'left',
+  arrowright: 'right',
+  d: 'right',
+  arrowup: 'up',
+  w: 'up',
+  arrowdown: 'down',
+  s: 'down',
 };
 
 const CSS = `
@@ -119,10 +169,12 @@ const CSS = `
 .g1024-new{animation:g1024-in 165ms 75ms backwards cubic-bezier(.22,1,.36,1)}
 .g1024-merge{animation:g1024-pop 190ms 75ms backwards cubic-bezier(.22,1,.36,1)}
 .g1024-hop{animation:g1024-hop 360ms ease-in-out both}
+.g1024-delete{animation:g1024-out 150ms cubic-bezier(.4,0,1,1) forwards}
 @keyframes g1024-in{from{opacity:0;transform:scale(.45)}to{opacity:1;transform:scale(1)}}
 @keyframes g1024-pop{0%{opacity:0;transform:scale(.76)}58%{opacity:1;transform:scale(1.11)}100%{opacity:1;transform:scale(1)}}
 @keyframes g1024-hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-14%)}}
-@media (prefers-reduced-motion:reduce){.g1024-cell{transition:none}.g1024-new,.g1024-merge,.g1024-hop{animation:none!important}}
+@keyframes g1024-out{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(.45)}}
+@media (prefers-reduced-motion:reduce){.g1024-cell{transition:none}.g1024-new,.g1024-merge,.g1024-hop,.g1024-delete{animation:none!important}}
 `;
 
 function VibrateControlIcon({ off }: { off: boolean }) {
@@ -138,14 +190,64 @@ function VibrateControlIcon({ off }: { off: boolean }) {
   );
 }
 
+export const GAME1024_OUTLINE_BTN_CLASS =
+  'inline-flex items-center justify-center rounded-full border-[1.5px] border-[#047554] bg-transparent text-[var(--st-ink)] transition-colors enabled:hover:bg-[#047554]/14 enabled:active:bg-[#047554] enabled:active:text-[#FFFFFF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E] disabled:cursor-not-allowed disabled:opacity-35';
+
+function Game1024Btn({
+  label,
+  icon,
+  onClick,
+  disabled,
+  iconOnly,
+  reducedMotion,
+}: {
+  label: string;
+  icon?: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  iconOnly?: boolean;
+  reducedMotion?: boolean;
+}) {
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      whileTap={disabled || reducedMotion ? undefined : { scale: 0.94 }}
+      className={[
+        GAME1024_OUTLINE_BTN_CLASS,
+        iconOnly ? 'h-11 w-11' : 'min-h-11 gap-2 px-4 text-sm',
+      ].join(' ')}
+      style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400 }}
+    >
+      {icon}
+      {!iconOnly && <span>{label}</span>}
+    </motion.button>
+  );
+}
+
+interface PointerStart {
+  id: number;
+  x: number;
+  y: number;
+  tileId: number | null;
+  cell: { r: number; c: number } | null;
+}
+
 export default function Game1024Page() {
   const [state, setState] = useState(load);
   const { resolvedTheme, setPreference } = useTheme();
   const dark = resolvedTheme === 'dark';
+  const reducedMotion = useReducedMotion() ?? false;
 
   const [zoom, setZoom] = useState(1);
   const [haptics, setHaptics] = useState(loadHaptics);
   const [winReady, setWinReady] = useState(false);
+  const [cheatMode, setCheatMode] = useState(false);
+  const [cheatToast, setCheatToast] = useState<string | null>(null);
+  const [deletingTiles, setDeletingTiles] = useState<Tile[]>([]);
 
   const supportsHaptics = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
@@ -153,13 +255,74 @@ export default function Game1024Page() {
   const confettiRef = useRef<HTMLCanvasElement>(null);
 
   const activePointers = useRef<Set<number>>(new Set());
-  const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  const swipeStart = useRef<PointerStart | null>(null);
   const multiTouchCancelled = useRef(false);
   const lastVibratedSeq = useRef(0);
+  const gameOverVibratedRef = useRef(false);
+  const cheatModeRef = useRef(cheatMode);
+  cheatModeRef.current = cheatMode;
+  const boardRef = useRef(state.board);
+  boardRef.current = state.board;
 
-  const { board, ghosts, mergedIds, newIds, history, best, keepGoing, moveSeq, moveHapticMs } = state;
+  const scoreHoldRef = useRef<{ id: number; x: number; y: number; timer: number } | null>(null);
+  const cheatToastTimerRef = useRef<number | null>(null);
+  const deleteTimersRef = useRef<number[]>([]);
+
+  const { board, ghosts, mergedIds, newIds, history, best, keepGoing, cheated, moveSeq, moveHapticMs } = state;
   const won = hasWon(board) && !keepGoing;
-  const over = !won && !canMove(board);
+  const over = !won && !canMove(board) && !cheatMode;
+
+  const vibrate = useCallback(
+    (ms: number) => {
+      if (!haptics || !supportsHaptics || systemPrefersReducedMotion()) return;
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        /* ignore vibration errors */
+      }
+    },
+    [haptics, supportsHaptics],
+  );
+  const vibrateRef = useRef(vibrate);
+  vibrateRef.current = vibrate;
+
+  const clearScoreHold = useCallback(() => {
+    if (scoreHoldRef.current) {
+      window.clearTimeout(scoreHoldRef.current.timer);
+      scoreHoldRef.current = null;
+    }
+  }, []);
+
+  const showCheatToast = useCallback((message: string) => {
+    if (cheatToastTimerRef.current != null) {
+      window.clearTimeout(cheatToastTimerRef.current);
+    }
+    setCheatToast(message);
+    cheatToastTimerRef.current = window.setTimeout(() => {
+      cheatToastTimerRef.current = null;
+      setCheatToast(null);
+    }, CHEAT_TOAST_MS);
+  }, []);
+
+  const clearDeletingTiles = useCallback(() => {
+    for (const id of deleteTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    deleteTimersRef.current = [];
+    setDeletingTiles([]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearScoreHold();
+      if (cheatToastTimerRef.current != null) {
+        window.clearTimeout(cheatToastTimerRef.current);
+      }
+      for (const id of deleteTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, [clearScoreHold]);
 
   const move = useCallback((dir: Dir) => {
     setState((s) => {
@@ -169,14 +332,17 @@ export default function Game1024Page() {
       const next = spawn(out);
       const mergedValues = out.mergedIds.map((id) => out.tiles.find((t) => t.id === id)?.v ?? 0);
       const spawnedId = next.nextId > out.nextId ? next.nextId - 1 : null;
+      const isCheatActive = cheatModeRef.current;
+      const fair = shouldUpdateBest(s.cheated, isCheatActive);
       return {
         ...s,
         board: { tiles: next.tiles, score: next.score, nextId: next.nextId },
         ghosts: out.ghosts,
         mergedIds: out.mergedIds,
         newIds: spawnedId != null ? [spawnedId] : [],
-        history: [...s.history, s.board].slice(-HISTORY),
-        best: Math.max(s.best, next.score),
+        history: [...s.history, s.board],
+        best: fair ? Math.max(s.best, next.score) : s.best,
+        cheated: s.cheated || isCheatActive,
         moveSeq: s.moveSeq + 1,
         moveHapticMs: hapticDurationForMergedValues(mergedValues),
       };
@@ -185,11 +351,13 @@ export default function Game1024Page() {
 
   const newGame = () => {
     setWinReady(false);
+    clearDeletingTiles();
     setState((s) => fresh(s.best, true));
   };
 
   const undo = () => {
     setWinReady(false);
+    clearDeletingTiles();
     setState((s) =>
       s.history.length
         ? {
@@ -204,6 +372,61 @@ export default function Game1024Page() {
         : s,
     );
   };
+
+  const handleCheatTap = useCallback(
+    (tileId: number | null, cell: { r: number; c: number } | null) => {
+      if (!cheatModeRef.current) return;
+      if (hasWon(boardRef.current) && !state.keepGoing) return;
+
+      if (tileId != null) {
+        const targetTile = boardRef.current.tiles.find((t) => t.id === tileId);
+        if (!targetTile) return;
+        setState((s) => {
+          if (hasWon(s.board) && !s.keepGoing) return s;
+          const res = deleteTileAt(s.board, tileId);
+          if (!res) return s;
+          return {
+            ...s,
+            board: res.board,
+            ghosts: [],
+            mergedIds: [],
+            newIds: [],
+            history: [...s.history, s.board],
+            cheated: true,
+            moveHapticMs: null,
+          };
+        });
+        if (!systemPrefersReducedMotion()) {
+          setDeletingTiles((prev) => [...prev, targetTile]);
+          const timer = window.setTimeout(() => {
+            deleteTimersRef.current = deleteTimersRef.current.filter((t) => t !== timer);
+            setDeletingTiles((prev) => prev.filter((t) => t.id !== targetTile.id));
+          }, DELETE_ANIM_MS);
+          deleteTimersRef.current.push(timer);
+        }
+        return;
+      }
+
+      if (cell) {
+        setState((s) => {
+          if (hasWon(s.board) && !s.keepGoing) return s;
+          const nextBoard = placeTwoAt(s.board, cell.r, cell.c);
+          if (!nextBoard) return s;
+          return {
+            ...s,
+            board: nextBoard,
+            ghosts: [],
+            mergedIds: [],
+            newIds: [s.board.nextId],
+            history: [...s.history, s.board],
+            cheated: true,
+            moveHapticMs: null,
+          };
+        });
+      }
+    },
+    [state.keepGoing],
+  );
 
   const toggleHaptics = () => {
     setHaptics((prev) => {
@@ -221,28 +444,33 @@ export default function Game1024Page() {
     setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((z + delta) * 100) / 100)));
   };
 
-  // Persist board and best score.
+  // Persist board and best score (never persist cheatMode itself).
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ board, best, keepGoing }));
+      localStorage.setItem(KEY, JSON.stringify({ board, best, keepGoing, cheated }));
     } catch {
       /* storage is optional */
     }
-  }, [board, best, keepGoing]);
+  }, [board, best, keepGoing, cheated]);
 
   // Trigger slight haptic at most once per move when a merge creates >= 64.
   useEffect(() => {
     if (moveSeq === 0 || moveSeq === lastVibratedSeq.current) return;
     lastVibratedSeq.current = moveSeq;
-    if (!haptics || moveHapticMs == null) return;
-    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    try {
-      navigator.vibrate(moveHapticMs);
-    } catch {
-      /* ignore vibration errors */
+    if (moveHapticMs == null) return;
+    vibrateRef.current(moveHapticMs);
+  }, [moveSeq, moveHapticMs]);
+
+  // Trigger slight haptic once when the game-over overlay appears (not in cheat mode).
+  useEffect(() => {
+    if (!over) {
+      gameOverVibratedRef.current = false;
+      return;
     }
-  }, [moveSeq, moveHapticMs, haptics]);
+    if (gameOverVibratedRef.current) return;
+    gameOverVibratedRef.current = true;
+    vibrateRef.current(20);
+  }, [over]);
 
   // On reaching 1024: hop tiles in a wave, then fire confetti and reveal overlay.
   useEffect(() => {
@@ -250,8 +478,7 @@ export default function Game1024Page() {
       setWinReady(false);
       return;
     }
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
+    if (systemPrefersReducedMotion()) {
       setWinReady(true);
       return;
     }
@@ -268,7 +495,7 @@ export default function Game1024Page() {
     const el = canvasRef.current;
     if (!el) return;
     const onTouchMove = (e: TouchEvent) => {
-      if (swipeStart.current || activePointers.current.size > 0) {
+      if (swipeStart.current || scoreHoldRef.current || activePointers.current.size > 0) {
         e.preventDefault();
       }
     };
@@ -304,6 +531,30 @@ export default function Game1024Page() {
     };
   }, []);
 
+  const handleScorePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (activePointers.current.size > 0) {
+      clearScoreHold();
+      return;
+    }
+    clearScoreHold();
+    const x = e.clientX;
+    const y = e.clientY;
+    const pointerId = e.pointerId;
+    const timer = window.setTimeout(() => {
+      scoreHoldRef.current = null;
+      const next = !cheatModeRef.current;
+      cheatModeRef.current = next;
+      setCheatMode(next);
+      if (next) {
+        setState((s) => (s.cheated ? s : { ...s, cheated: true }));
+      }
+      vibrateRef.current(10);
+      showCheatToast(next ? 'Cheat mode on' : 'Cheat mode off');
+    }, CHEAT_HOLD_MS);
+    scoreHoldRef.current = { id: pointerId, x, y, timer };
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     activePointers.current.add(e.pointerId);
@@ -311,16 +562,32 @@ export default function Game1024Page() {
     if (activePointers.current.size > 1) {
       multiTouchCancelled.current = true;
       swipeStart.current = null;
+      clearScoreHold();
       return;
     }
 
-    if ((e.target as HTMLElement).closest('button')) {
+    const target = e.target as HTMLElement;
+    if (target.closest('button') || target.closest('[data-overlay]')) {
       swipeStart.current = null;
       return;
     }
 
+    if (target.closest('[data-score-hold]')) {
+      swipeStart.current = null;
+      e.preventDefault();
+      return;
+    }
+
+    const tileEl = target.closest<HTMLElement>('[data-tile-id]');
+    const cellEl = target.closest<HTMLElement>('[data-cell-r]');
+    const tileId = tileEl?.dataset.tileId ? Number(tileEl.dataset.tileId) : null;
+    const cell =
+      cellEl?.dataset.cellR != null && cellEl?.dataset.cellC != null
+        ? { r: Number(cellEl.dataset.cellR), c: Number(cellEl.dataset.cellC) }
+        : null;
+
     multiTouchCancelled.current = false;
-    swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY, tileId, cell };
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -330,6 +597,13 @@ export default function Game1024Page() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scoreHoldRef.current?.id === e.pointerId) {
+      if (!isTapMovement(e.clientX - scoreHoldRef.current.x, e.clientY - scoreHoldRef.current.y)) {
+        clearScoreHold();
+      }
+      e.preventDefault();
+      return;
+    }
     if (swipeStart.current?.id === e.pointerId) {
       e.preventDefault();
     }
@@ -337,6 +611,10 @@ export default function Game1024Page() {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     activePointers.current.delete(e.pointerId);
+    if (scoreHoldRef.current?.id === e.pointerId) {
+      clearScoreHold();
+    }
+
     const from = swipeStart.current;
     if (from?.id === e.pointerId) swipeStart.current = null;
 
@@ -357,6 +635,14 @@ export default function Game1024Page() {
 
     const dx = e.clientX - from.x;
     const dy = e.clientY - from.y;
+
+    if (isTapMovement(dx, dy)) {
+      if (cheatModeRef.current && !won && !over) {
+        handleCheatTap(from.tileId, from.cell);
+      }
+      return;
+    }
+
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_MIN_PX) return;
 
     move(Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
@@ -364,6 +650,7 @@ export default function Game1024Page() {
 
   const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     activePointers.current.delete(e.pointerId);
+    if (scoreHoldRef.current?.id === e.pointerId) clearScoreHold();
     if (swipeStart.current?.id === e.pointerId) swipeStart.current = null;
     if (activePointers.current.size === 0) multiTouchCancelled.current = false;
   };
@@ -416,15 +703,21 @@ export default function Game1024Page() {
           style={boardStyle}
         >
           <div className="absolute inset-[2cqw]">
-            {Array.from({ length: 16 }, (_, i) => (
-              <div
-                key={i}
-                className="g1024-cell"
-                style={{ left: `${(i % 4) * 25}%`, top: `${Math.floor(i / 4) * 25}%` }}
-              >
-                <div className="h-full w-full rounded-[3cqw]" style={emptyCellStyle} />
-              </div>
-            ))}
+            {Array.from({ length: 16 }, (_, i) => {
+              const r = Math.floor(i / 4);
+              const c = i % 4;
+              return (
+                <div
+                  key={i}
+                  data-cell-r={r}
+                  data-cell-c={c}
+                  className="g1024-cell"
+                  style={{ left: `${c * 25}%`, top: `${r * 25}%` }}
+                >
+                  <div className="h-full w-full rounded-[3cqw]" style={emptyCellStyle} />
+                </div>
+              );
+            })}
             {shown.map(({ t, ghost }) => {
               const [bg, fg] = tileColors(t.v);
               const isMerged = !ghost && mergedIds.includes(t.id);
@@ -433,7 +726,8 @@ export default function Game1024Page() {
               return (
                 <div
                   key={t.id}
-                  className="g1024-cell"
+                  data-tile-id={ghost ? undefined : t.id}
+                  className={`g1024-cell${ghost ? ' pointer-events-none' : ''}`}
                   style={{ left: `${t.c * 25}%`, top: `${t.r * 25}%`, zIndex: ghost ? 1 : 2 }}
                 >
                   <div
@@ -456,7 +750,99 @@ export default function Game1024Page() {
                 </div>
               );
             })}
+            {deletingTiles.map((t) => {
+              const [bg, fg] = tileColors(t.v);
+              return (
+                <div
+                  key={`del-${t.id}`}
+                  className="g1024-cell pointer-events-none"
+                  style={{ left: `${t.c * 25}%`, top: `${t.r * 25}%`, zIndex: 3 }}
+                  aria-hidden="true"
+                >
+                  <div
+                    className="g1024-delete flex h-full w-full items-center justify-center rounded-[3cqw]"
+                    style={{
+                      backgroundColor: bg,
+                      color: fg,
+                      border:
+                        t.v === 2 && !dark
+                          ? '1px solid rgba(17, 17, 17, 0.16)'
+                          : '1px solid rgba(255, 255, 255, 0.08)',
+                      fontFamily: GAME1024_FONT_FAMILY,
+                      fontWeight: 400,
+                      fontSize: tileFontSize(t.v),
+                    }}
+                  >
+                    {t.v}
+                  </div>
+                </div>
+              );
+            })}
           </div>
+
+          {/* win / game over overlay centered over the board */}
+          <AnimatePresence>
+            {showOverlay && (
+              <motion.div
+                key={won ? 'won' : 'over'}
+                data-overlay="true"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'linear' }}
+                className="absolute inset-0 z-10 flex items-center justify-center rounded-[1.25rem] p-4"
+                style={{ backgroundColor: 'rgba(0, 0, 0, 0.45)' }}
+                role="status"
+              >
+                <div
+                  className="flex max-w-full flex-col items-center gap-4 rounded-[1.25rem] px-6 py-5 text-center"
+                  style={{
+                    backgroundColor: dark ? '#1A1D1A' : '#DCE2DA',
+                    border: dark ? '1px solid rgba(240, 242, 238, 0.12)' : '1px solid rgba(17, 17, 17, 0.14)',
+                    boxShadow: dark
+                      ? '0 12px 30px -10px rgba(0, 0, 0, 0.55)'
+                      : '0 12px 26px -10px rgba(17, 17, 17, 0.20)',
+                  }}
+                >
+                  <p
+                    className="text-lg"
+                    style={{
+                      fontFamily: GAME1024_FONT_FAMILY,
+                      fontWeight: 500,
+                      color: dark ? '#F0F2EE' : '#111111',
+                    }}
+                  >
+                    {won ? 'You made 1024' : 'No moves left'}
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {won ? (
+                      <Game1024Btn
+                        label="Keep going"
+                        reducedMotion={reducedMotion}
+                        onClick={() => setState((s) => ({ ...s, keepGoing: true }))}
+                      />
+                    ) : (
+                      <Game1024Btn
+                        label="New game"
+                        icon={StageIcon.reset}
+                        reducedMotion={reducedMotion}
+                        onClick={newGame}
+                      />
+                    )}
+                    {over && (
+                      <Game1024Btn
+                        label="Undo"
+                        icon={StageIcon.undo}
+                        disabled={!history.length}
+                        reducedMotion={reducedMotion}
+                        onClick={undo}
+                      />
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
@@ -468,23 +854,17 @@ export default function Game1024Page() {
         style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
       >
         <div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
-          <StageBtn
-            tone="amber"
-            alwaysShowLabel
+          <Game1024Btn
             label="New game"
             icon={StageIcon.reset}
-            fontFamily={GAME1024_FONT_FAMILY}
-            fontWeight={400}
+            reducedMotion={reducedMotion}
             onClick={newGame}
           />
-          <StageBtn
-            tone="sage"
-            alwaysShowLabel
+          <Game1024Btn
             label="Undo"
             icon={StageIcon.undo}
             disabled={!history.length}
-            fontFamily={GAME1024_FONT_FAMILY}
-            fontWeight={400}
+            reducedMotion={reducedMotion}
             onClick={undo}
           />
         </div>
@@ -495,32 +875,36 @@ export default function Game1024Page() {
         className="absolute left-4 z-10 flex flex-col gap-1.5"
         style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
       >
-        <StageIconBtn
-          tone="sage"
+        <Game1024Btn
+          iconOnly
           label="Zoom in"
           icon={StageIcon.plus}
           disabled={zoom >= MAX_ZOOM}
+          reducedMotion={reducedMotion}
           onClick={() => adjustZoom(ZOOM_STEP)}
         />
-        <StageIconBtn
-          tone="sage"
+        <Game1024Btn
+          iconOnly
           label="Zoom out"
           icon={StageIcon.minus}
           disabled={zoom <= MIN_ZOOM}
+          reducedMotion={reducedMotion}
           onClick={() => adjustZoom(-ZOOM_STEP)}
         />
         {supportsHaptics && (
-          <StageIconBtn
-            tone="sage"
+          <Game1024Btn
+            iconOnly
             label={haptics ? 'Haptics on' : 'Haptics off'}
             icon={<VibrateControlIcon off={!haptics} />}
+            reducedMotion={reducedMotion}
             onClick={toggleHaptics}
           />
         )}
-        <StageIconBtn
-          tone="sage"
+        <Game1024Btn
+          iconOnly
           label={dark ? 'Light mode' : 'Dark mode'}
           icon={dark ? StageIcon.sun : StageIcon.moon}
+          reducedMotion={reducedMotion}
           onClick={() => setPreference(dark ? 'light' : 'dark')}
         />
       </div>
@@ -530,64 +914,32 @@ export default function Game1024Page() {
         className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 px-4"
         style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
       >
-        <DotDisplay text={String(board.score)} cell={6} />
+        <div
+          data-score-hold="true"
+          className="pointer-events-auto touch-none select-none"
+          onPointerDown={handleScorePointerDown}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <DotDisplay text={String(board.score)} cell={6} />
+        </div>
+        {(cheatMode || cheatToast) && (
+          <div className="flex flex-col items-center gap-1">
+            {cheatMode && (
+              <span className="inline-flex items-center rounded-full border-[1.5px] border-[#047554] px-2.5 py-1">
+                <DotDisplay text="Cheat" cell={2} />
+              </span>
+            )}
+            {cheatToast && (
+              <p className="text-xs text-[var(--st-ink)]/70" style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400 }}>
+                {cheatToast}
+              </p>
+            )}
+          </div>
+        )}
         <p className="text-xs text-[var(--st-ink)]/45" style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400 }}>
           Best {best}
         </p>
       </div>
-
-      {/* win / game over overlay */}
-      <AnimatePresence>
-        {showOverlay && (
-          <motion.div
-            key={won ? 'won' : 'over'}
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.22 }}
-            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
-            role="status"
-          >
-            <div className="pointer-events-auto flex flex-col items-center gap-4 rounded-3xl border border-[var(--st-ink)]/12 bg-[var(--st-bg)]/88 px-8 py-6 text-center shadow-2xl backdrop-blur-md">
-              <p className="text-2xl" style={{ fontFamily: GAME1024_FONT_FAMILY, fontWeight: 500 }}>
-                {won ? 'You made 1024' : 'No moves left'}
-              </p>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                {won ? (
-                  <StageBtn
-                    tone="amber"
-                    alwaysShowLabel
-                    label="Keep going"
-                    fontFamily={GAME1024_FONT_FAMILY}
-                    fontWeight={400}
-                    onClick={() => setState((s) => ({ ...s, keepGoing: true }))}
-                  />
-                ) : (
-                  <StageBtn
-                    tone="amber"
-                    alwaysShowLabel
-                    label="New game"
-                    fontFamily={GAME1024_FONT_FAMILY}
-                    fontWeight={400}
-                    onClick={newGame}
-                  />
-                )}
-                {over && (
-                  <StageBtn
-                    tone="sage"
-                    alwaysShowLabel
-                    label="Undo"
-                    disabled={!history.length}
-                    fontFamily={GAME1024_FONT_FAMILY}
-                    fontWeight={400}
-                    onClick={undo}
-                  />
-                )}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
