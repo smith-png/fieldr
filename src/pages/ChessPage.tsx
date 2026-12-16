@@ -2,14 +2,19 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import '@fontsource/syne/latin-400.css';
 import '@fontsource/syne/latin-500.css';
 import '@fontsource/syne/latin-700.css';
+import '@fontsource/syne/latin-800.css';
+import '@fontsource/dm-sans/latin-400.css';
+import '@fontsource/dm-sans/latin-500.css';
+import '@fontsource/dm-sans/latin-700.css';
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
   Check,
   CrosshairSimple,
+  DownloadSimple,
   Flag,
   Handshake,
-  ListBullets,
+  List,
   Minus,
   Moon,
   Plus,
@@ -21,7 +26,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChessOnlineModal } from '../components/chess/ChessOnlineModal';
 import { ChessPieceSvg } from '../components/chess/ChessPieceSvg';
-import { STAGE_BACKGROUND, STAGE_DISPLAY, STAGE_SANS } from '../components/stage/StageControls';
+import { STAGE_DISPLAY, STAGE_SANS } from '../components/stage/StageControls';
 import { ChessBoardScene } from '../lib/chess/boardScene';
 import { ComputerOpponent } from '../lib/chess/computerOpponent';
 import {
@@ -57,10 +62,10 @@ import type {
   PromotionPiece,
   Square,
 } from '../lib/chess/types';
-import { fireConfetti } from '../lib/cube/confetti';
 import { useTheme } from '../lib/theme';
 
 const CHESS_STARTED_KEY = 'fieldr-chess-started-v1';
+const CHESS_STARTED_AT_KEY = 'fieldr-chess-started-at-v1';
 
 const PROMO_OPTIONS: readonly { piece: PromotionPiece; label: string }[] = [
   { piece: 'q', label: 'Queen' },
@@ -91,6 +96,94 @@ function markSessionStarted() {
   }
 }
 
+function readStoredStartedAt(): number {
+  try {
+    const raw = localStorage.getItem(CHESS_STARTED_AT_KEY);
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  } catch {
+    /* storage is optional */
+  }
+  return Date.now();
+}
+
+function writeStoredStartedAt(ms: number) {
+  try {
+    localStorage.setItem(CHESS_STARTED_AT_KEY, String(ms));
+  } catch {
+    /* storage is optional */
+  }
+}
+
+function fireMonochromeConfetti(canvas: HTMLCanvasElement, dark: boolean) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(dpr, dpr);
+
+  const palette = dark
+    ? ['#F0F2EE', '#FFFFFF', '#9EA19B', '#4A4D48']
+    : ['#111111', '#2B2B2B', '#6B6E68', '#C4C7C0'];
+
+  const pieces = Array.from({ length: Math.round(Math.min(130, 70 + w / 12)) }, (_, i) => {
+    const fromLeft = i % 2 === 0;
+    const angle = (fromLeft ? -0.95 : -(Math.PI - 0.95)) + (Math.random() - 0.5) * 0.7;
+    const speed = 8.5 + Math.random() * 8;
+    return {
+      x: fromLeft ? w * 0.1 : w * 0.9,
+      y: h * 0.78,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      pw: 5 + Math.random() * 5,
+      ph: 8 + Math.random() * 6,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.28,
+      flip: Math.random() * Math.PI * 2,
+      vf: 0.12 + Math.random() * 0.16,
+      color: palette[i % palette.length],
+    };
+  });
+
+  const t0 = performance.now();
+  let last = t0;
+  const total = 3200;
+
+  const frame = (now: number) => {
+    const dt = Math.min(2, (now - last) / 16.67);
+    last = now;
+    const elapsed = now - t0;
+    ctx.clearRect(0, 0, w, h);
+
+    for (const p of pieces) {
+      p.vx *= Math.pow(0.985, dt);
+      p.vy = p.vy * Math.pow(0.985, dt) + 0.28 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      p.flip += p.vf * dt;
+      const fade = elapsed > total - 800 ? Math.max(0, (total - elapsed) / 800) : 1;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.scale(1, Math.cos(p.flip));
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.pw / 2, -p.ph / 2, p.pw, p.ph);
+      ctx.restore();
+    }
+
+    if (elapsed < total) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, w, h);
+  };
+  requestAnimationFrame(frame);
+}
+
 function ChessBtn({
   label,
   icon,
@@ -113,10 +206,10 @@ function ChessBtn({
   reducedMotion?: boolean;
 }) {
   const toneClass = primary
-    ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
+    ? 'bg-[var(--st-ink)] text-[var(--st-bg)] enabled:hover:opacity-90'
     : active
-      ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
-      : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8';
+      ? 'border border-[var(--st-ink)] bg-[var(--st-ink)] text-[var(--st-bg)]'
+      : 'border border-[var(--st-ink)]/20 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8';
 
   return (
     <motion.button
@@ -128,8 +221,8 @@ function ChessBtn({
       aria-pressed={active}
       whileTap={disabled || reducedMotion ? undefined : { scale: 0.95 }}
       className={[
-        'inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
+        'inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors sm:px-4',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-ink)]',
         toneClass,
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
@@ -167,10 +260,10 @@ function ChessIconBtn({
       whileTap={disabled || reducedMotion ? undefined : { scale: 0.92 }}
       className={[
         'inline-flex h-11 w-11 items-center justify-center rounded-full border transition-colors',
-        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-ink)]',
         active
-          ? 'border-[var(--st-ink)]/40 bg-[var(--st-ink)]/14 text-[var(--st-ink)]'
-          : 'border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
+          ? 'border-[var(--st-ink)]/45 bg-[var(--st-ink)]/14 text-[var(--st-ink)]'
+          : 'border-[var(--st-ink)]/20 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
     >
@@ -184,22 +277,40 @@ function CapturedRow({
   pieces,
   colorOfCaptured,
   advantage,
+  compact,
 }: {
   label: string;
   pieces: ChessSnapshot['captured']['byWhite'];
   colorOfCaptured: PieceColor;
   advantage: number;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex min-h-6 items-center gap-1.5 text-xs text-[var(--st-ink)]/75">
+    <div
+      className={[
+        'flex items-center gap-1.5 text-xs text-[var(--st-ink)]/80',
+        compact ? 'min-h-5' : 'min-h-6',
+      ].join(' ')}
+    >
       <span className="shrink-0 font-medium text-[var(--st-ink)]/55">{label}</span>
       <div className="flex flex-wrap items-center gap-0.5">
-        {pieces.map((p, i) => (
-          <ChessPieceSvg key={`${p}-${i}`} type={p} color={colorOfCaptured} size={17} />
-        ))}
+        {pieces.length === 0 ? (
+          <span className="text-[11px] text-[var(--st-ink)]/35">-</span>
+        ) : (
+          pieces.map((p, i) => (
+            <ChessPieceSvg
+              key={`${p}-${i}`}
+              type={p}
+              color={colorOfCaptured}
+              size={compact ? 15 : 17}
+            />
+          ))
+        )}
       </div>
       {advantage > 0 && (
-        <span className="ml-0.5 font-semibold text-[#C88B0F]">+{advantage}</span>
+        <span className="ml-0.5 font-semibold tabular-nums text-[var(--st-ink)]">
+          +{advantage}
+        </span>
       )}
     </div>
   );
@@ -208,7 +319,7 @@ function CapturedRow({
 export default function ChessPage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const confettiRef = useRef<HTMLCanvasElement>(null);
-  const moveListEndRef = useRef<HTMLDivElement>(null);
+  const moveListScrollRef = useRef<HTMLDivElement>(null);
 
   const [initialTabSession] = useState(() =>
     CHESS_ONLINE_ENABLED ? loadOnlineSession() : null,
@@ -249,15 +360,22 @@ export default function ChessPage() {
   const [legalTargets, setLegalTargets] = useState<LegalTarget[]>([]);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square } | null>(null);
   const [computerThinking, setComputerThinking] = useState(false);
-  const [showMoves, setShowMoves] = useState(false);
   const [sessionStarted, setSessionStarted] = useState(() => hasSavedSession());
   const [showNewGameModal, setShowNewGameModal] = useState(() => {
     if (initialOnlineActive) return false;
     if (CHESS_ONLINE_ENABLED && initialTabSession?.mode === 'online') return true;
     return !hasSavedSession();
   });
+  const [showExportDialog, setShowExportDialog] = useState(false);
+  const [exportingReport, setExportingReport] = useState(false);
   const [setupSide, setSetupSide] = useState<ColorPreference>(() => gameState.getSnapshot().colorPreference);
   const [setupDiff, setSetupDiff] = useState<Difficulty>(() => gameState.getSnapshot().difficulty);
+
+  // Non-invasive game duration tracking for Export Report
+  const [gameStartedAtMs, setGameStartedAtMs] = useState<number>(() => readStoredStartedAt());
+  const [gameEndedAtMs, setGameEndedAtMs] = useState<number | null>(() =>
+    gameState.getSnapshot().outcome.status === 'playing' ? null : Date.now(),
+  );
 
   // Online multiplayer state
   const [onlineSessionId] = useState(
@@ -312,8 +430,8 @@ export default function ChessPage() {
   legalRef.current = legalTargets;
   const thinkingRef = useRef(computerThinking);
   thinkingRef.current = computerThinking;
-  const newGameOpenRef = useRef(showNewGameModal);
-  newGameOpenRef.current = showNewGameModal;
+  const modalOpenRef = useRef(showNewGameModal || showExportDialog);
+  modalOpenRef.current = showNewGameModal || showExportDialog;
   const playModeRef = useRef(playMode);
   playModeRef.current = playMode;
   const activeMatchRef = useRef(activeMatch);
@@ -323,8 +441,10 @@ export default function ChessPage() {
   const rematchSentRef = useRef(rematchOfferSent);
   rematchSentRef.current = rematchOfferSent;
   const prevOutcomeStatusRef = useRef(snap.outcome.status);
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
 
-  // Page title, noindex meta, and overscroll lock (matching /cube and /1024)
+  // Page title, noindex meta, and overscroll lock
   useEffect(() => {
     const meta = document.createElement('meta');
     meta.name = 'robots';
@@ -342,14 +462,23 @@ export default function ChessPage() {
     };
   }, []);
 
-  // Persist current COMPUTER game in localStorage once started (never overwrite with Online games)
+  // Freeze end timestamp when game ends; clear when playing again (e.g. Undo)
+  useEffect(() => {
+    if (snap.outcome.status === 'playing') {
+      setGameEndedAtMs(null);
+    } else {
+      setGameEndedAtMs((prev) => prev ?? Date.now());
+    }
+  }, [snap.outcome.status]);
+
+  // Persist current COMPUTER game in localStorage once started
   useEffect(() => {
     if (playMode === 'computer' && sessionStarted) {
       gameState.saveToStorage();
     }
   }, [gameState, snap, sessionStarted, playMode]);
 
-  // Persist current ONLINE session & game in sessionStorage (survives refresh, clears when tab closes)
+  // Persist current ONLINE session & game in sessionStorage
   useEffect(() => {
     if (!CHESS_ONLINE_ENABLED) return;
     let activeGame: PersistedOnlineGame | null = null;
@@ -398,12 +527,13 @@ export default function ChessPage() {
     return () => el.removeEventListener('touchmove', onTouchMove);
   }, []);
 
-  // Scroll move list to newest move when opened or updated
+  // Keep compact move list scrolled to newest move without scrolling the document
   useEffect(() => {
-    if (showMoves) {
-      moveListEndRef.current?.scrollIntoView({ block: 'end' });
+    const el = moveListScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
     }
-  }, [showMoves, snap.plyCount]);
+  }, [snap.plyCount]);
 
   // Tick 60s opponent disconnect countdown when peer is away during an active online game
   useEffect(() => {
@@ -420,7 +550,7 @@ export default function ChessPage() {
     return () => window.clearInterval(id);
   }, [playMode, activeMatch, opponentDisconnectedAt, snap.outcome.status]);
 
-  // Confetti on player win by checkmate (respects reduced motion)
+  // Monochrome confetti on player win by checkmate (respects reduced motion)
   useEffect(() => {
     const prev = prevOutcomeStatusRef.current;
     prevOutcomeStatusRef.current = snap.outcome.status;
@@ -431,7 +561,7 @@ export default function ChessPage() {
     ) {
       const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       if (!reduce && confettiRef.current) {
-        fireConfetti(confettiRef.current);
+        fireMonochromeConfetti(confettiRef.current, darkRef.current);
       }
     }
   }, [snap.outcome, snap.playerColor]);
@@ -454,6 +584,9 @@ export default function ChessPage() {
       setShowNewGameModal(false);
 
       if (resetBoard) {
+        const now = Date.now();
+        setGameStartedAtMs(now);
+        setGameEndedAtMs(null);
         gameState.resetForOnlineMatch({ playerColor: match.playerColor });
         const next = gameState.getSnapshot();
         sceneRef.current?.setOrientation(next.playerColor, false);
@@ -617,7 +750,6 @@ export default function ChessPage() {
         },
         onRemoteRematchOffer: ({ nextGameId, nextWhiteSessionId }) => {
           const mine = rematchSentRef.current;
-          // If both offered rematch simultaneously, White from finishing game sets canonical gameId
           if (mine) {
             const isPlayerWhite = gameState.getSnapshot().playerColor === 'w';
             const chosenGameId = isPlayerWhite ? mine.nextGameId : nextGameId;
@@ -644,7 +776,6 @@ export default function ChessPage() {
 
     onlineClientRef.current = client;
 
-    // Only auto-connect on mount if tab was already in Online mode (e.g. page refresh)
     if (initialTabSession?.mode === 'online') {
       const resumeMatch: OnlineMatchDescriptor | null =
         initialTabSession.username && initialTabSession.activeGame
@@ -697,7 +828,7 @@ export default function ChessPage() {
 
   const handleSquareTap = useCallback(
     (square: Square) => {
-      if (newGameOpenRef.current || pendingPromotion) return;
+      if (modalOpenRef.current || pendingPromotion) return;
       if (playModeRef.current === 'computer' && thinkingRef.current) return;
       const current = gameState.getSnapshot();
       if (!current.isPlayerTurn || current.outcome.status !== 'playing') return;
@@ -884,7 +1015,6 @@ export default function ChessPage() {
       setUsernameError(null);
       onlineClientRef.current?.connectLobby(activeMatch);
     } else {
-      // Leaving Online disconnects all Supabase channels cleanly
       onlineClientRef.current?.disconnectAll();
       setActiveMatch(null);
       setOpponentConnected(false);
@@ -900,13 +1030,11 @@ export default function ChessPage() {
       setConnectionState('idle');
       setConnectionError(null);
 
-      // Restore offline Computer board from localStorage
       const restored = ChessGameState.restoreFromStorage().toPersisted();
       gameState.newGame({ colorPreference: restored.colorPreference, difficulty: restored.difficulty });
       if (restored.pgn || restored.fen) {
         const tmp = ChessGameState.restoreFromStorage();
         const s = tmp.getSnapshot();
-        // Reset cleanly using restored localStorage state
         gameState.resetForOnlineMatch({
           playerColor: s.playerColor,
           colorPreference: s.colorPreference,
@@ -916,6 +1044,8 @@ export default function ChessPage() {
         });
         gameState.setOnlineMode(false);
       }
+      setGameStartedAtMs(readStoredStartedAt());
+      setGameEndedAtMs(gameState.getSnapshot().outcome.status === 'playing' ? null : Date.now());
       const next = gameState.getSnapshot();
       sceneRef.current?.setOrientation(next.playerColor, false);
       sceneRef.current?.syncBoard(next.pieces);
@@ -928,6 +1058,10 @@ export default function ChessPage() {
     clearSelection();
     setPendingPromotion(null);
     setPlayMode('computer');
+    const now = Date.now();
+    setGameStartedAtMs(now);
+    setGameEndedAtMs(null);
+    writeStoredStartedAt(now);
     gameState.newGame({ colorPreference: side, difficulty: diff });
     markSessionStarted();
     setSessionStarted(true);
@@ -1046,12 +1180,43 @@ export default function ChessPage() {
     return { ok: false, error: res.error };
   };
 
+  const handleDownloadReportHtml = async () => {
+    if (exportingReport) return;
+    setExportingReport(true);
+    try {
+      const { downloadChessReportHtml } = await import('../lib/chess/report');
+      const current = gameState.getSnapshot();
+      const now = Date.now();
+      const durationMs = Math.max(0, (gameEndedAtMs ?? now) - gameStartedAtMs);
+      downloadChessReportHtml({
+        exportedAt: now,
+        durationMs,
+        difficulty: current.difficulty,
+        playMode,
+        playerColor: current.playerColor,
+        outcome: current.outcome,
+        pieces: current.pieces,
+        history: current.history,
+        movePairs: current.movePairs,
+        captured: current.captured,
+        checkedKingSquare: current.checkedKingSquare,
+      });
+      setShowExportDialog(false);
+    } finally {
+      setExportingReport(false);
+    }
+  };
+
+  const monochromeBg = dark
+    ? 'radial-gradient(ellipse at 50% 48%, rgba(240, 242, 238, 0.04) 0%, transparent 62%), #0B0B0B'
+    : 'radial-gradient(ellipse at 50% 48%, rgba(17, 17, 17, 0.03) 0%, transparent 62%), #F0F2EE';
+
   const surfaceStyle: React.CSSProperties = {
-    backgroundColor: dark ? 'rgba(22, 26, 23, 0.94)' : 'rgba(244, 245, 241, 0.95)',
-    border: dark ? '1px solid rgba(240, 242, 238, 0.14)' : '1px solid rgba(17, 17, 17, 0.14)',
+    backgroundColor: dark ? 'rgba(18, 18, 18, 0.96)' : 'rgba(240, 242, 238, 0.97)',
+    border: dark ? '1px solid rgba(240, 242, 238, 0.16)' : '1px solid rgba(11, 11, 11, 0.16)',
     boxShadow: dark
-      ? '0 16px 36px -14px rgba(0, 0, 0, 0.72)'
-      : '0 16px 36px -14px rgba(17, 17, 17, 0.18)',
+      ? '0 18px 40px -14px rgba(0, 0, 0, 0.78)'
+      : '0 18px 40px -14px rgba(11, 11, 11, 0.18)',
   };
 
   const computerColor: PieceColor = snap.playerColor === 'w' ? 'b' : 'w';
@@ -1108,12 +1273,21 @@ export default function ChessPage() {
   const difficultyLabel = DIFFICULTY_LABELS[snap.difficulty] ?? 'Medium';
   const opponentRowLabel = playMode === 'online' ? opponentName : 'CPU';
 
+  const openMenu = () => {
+    setSetupSide(snap.colorPreference);
+    setSetupDiff(snap.difficulty);
+    setShowNewGameModal(true);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[100] select-none overflow-hidden bg-[var(--st-bg)] text-[var(--st-ink)]"
+      className="fixed inset-0 z-[100] select-none overflow-hidden"
       style={{
+        ['--st-bg' as string]: dark ? '#0B0B0B' : '#F0F2EE',
+        ['--st-ink' as string]: dark ? '#F0F2EE' : '#0B0B0B',
+        background: monochromeBg,
+        color: 'var(--st-ink)',
         fontFamily: STAGE_SANS,
-        background: STAGE_BACKGROUND,
         overscrollBehavior: 'none',
       }}
     >
@@ -1130,16 +1304,16 @@ export default function ChessPage() {
         aria-hidden="true"
       />
 
-      {/* Top HUD bar */}
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 px-4 pb-3"
-        style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}
+      {/* Top Header + Status just below header */}
+      <header
+        className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 px-4 pb-2"
+        style={{ paddingTop: 'max(0.85rem, env(safe-area-inset-top))' }}
       >
-        {/* Left: Title + clean unboxed match metadata + captured pieces */}
-        <div className="pointer-events-auto flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-baseline gap-2">
+        <div className="flex items-center justify-between gap-2">
+          {/* Left: Title + clean unboxed match metadata */}
+          <div className="pointer-events-auto flex flex-wrap items-baseline gap-2">
             <h1
-              className="text-lg font-bold tracking-tight text-[var(--st-ink)] sm:text-xl"
+              className="text-lg font-extrabold tracking-tight text-[var(--st-ink)] sm:text-xl"
               style={{ fontFamily: STAGE_DISPLAY }}
             >
               Chess
@@ -1153,105 +1327,153 @@ export default function ChessPage() {
             </span>
           </div>
 
-          <div className="hidden flex-col gap-0.5 sm:flex">
+          {/* Right: Primary game actions (New game, Undo, Resign, Menu) */}
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+            {playMode === 'computer' ? (
+              <>
+                <ChessBtn
+                  primary
+                  label="New game"
+                  icon={<ArrowsClockwise size={17} weight="bold" />}
+                  reducedMotion={reducedMotion}
+                  onClick={openMenu}
+                />
+                <ChessBtn
+                  label="Undo"
+                  icon={<ArrowCounterClockwise size={17} />}
+                  disabled={!snap.canUndo}
+                  reducedMotion={reducedMotion}
+                  onClick={handleUndo}
+                />
+                <ChessBtn
+                  label="Resign"
+                  icon={<Flag size={17} />}
+                  disabled={!snap.canResign}
+                  reducedMotion={reducedMotion}
+                  onClick={handleResign}
+                />
+                <ChessBtn
+                  label="Menu"
+                  icon={<List size={17} />}
+                  reducedMotion={reducedMotion}
+                  onClick={openMenu}
+                />
+              </>
+            ) : (
+              <>
+                {isGameOver || !activeMatch ? (
+                  <ChessBtn
+                    primary
+                    label="Lobby"
+                    icon={<Users size={17} weight="bold" />}
+                    reducedMotion={reducedMotion}
+                    onClick={handleReturnToLobby}
+                  />
+                ) : (
+                  <>
+                    <ChessBtn
+                      label={
+                        pendingDrawOfferBy === snap.playerColor ? 'Draw sent' : 'Offer draw'
+                      }
+                      icon={<Handshake size={17} />}
+                      disabled={Boolean(pendingDrawOfferBy)}
+                      reducedMotion={reducedMotion}
+                      onClick={handleOfferDraw}
+                    />
+                    <ChessBtn
+                      label="Resign"
+                      icon={<Flag size={17} />}
+                      disabled={!snap.canResign}
+                      reducedMotion={reducedMotion}
+                      onClick={handleResign}
+                    />
+                  </>
+                )}
+                <ChessBtn
+                  label="Menu"
+                  icon={<List size={17} />}
+                  reducedMotion={reducedMotion}
+                  onClick={openMenu}
+                />
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Status text directly under the header */}
+        <div
+          className="min-h-5 text-center text-sm font-medium"
+          aria-live="polite"
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={
+                sceneError
+                  ? 'err'
+                  : isGameOver
+                    ? `over-${snap.outcome.status}`
+                    : computerThinking
+                      ? 'thinking'
+                      : snap.inCheck
+                        ? 'check'
+                        : snap.turn
+              }
+              initial={reducedMotion ? undefined : { opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: -3 }}
+              transition={{ duration: reducedMotion ? 0 : 0.14 }}
+              className={
+                snap.inCheck && !isGameOver
+                  ? 'inline-block font-semibold text-[#B91C1C]'
+                  : 'inline-block text-[var(--st-ink)]/80'
+              }
+            >
+              {statusText}
+            </motion.span>
+          </AnimatePresence>
+        </div>
+
+        {/* Mobile compact captured pieces row (below status on < md) */}
+        {(playerCaptured.length > 0 || computerCaptured.length > 0) && (
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-0.5 md:hidden">
             <CapturedRow
+              compact
               label="You"
               pieces={playerCaptured}
               colorOfCaptured={computerColor}
               advantage={advForPlayer}
             />
             <CapturedRow
+              compact
               label={opponentRowLabel}
               pieces={computerCaptured}
               colorOfCaptured={snap.playerColor}
               advantage={advForComputer}
             />
           </div>
-        </div>
+        )}
+      </header>
 
-        {/* Right: Primary game actions */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
-          {playMode === 'computer' ? (
-            <>
-              <ChessBtn
-                primary
-                label="New game"
-                icon={<ArrowsClockwise size={18} weight="bold" />}
-                reducedMotion={reducedMotion}
-                onClick={() => {
-                  setSetupSide(snap.colorPreference);
-                  setSetupDiff(snap.difficulty);
-                  setShowNewGameModal(true);
-                }}
-              />
-              <ChessBtn
-                label="Undo"
-                icon={<ArrowCounterClockwise size={18} />}
-                disabled={!snap.canUndo}
-                reducedMotion={reducedMotion}
-                onClick={handleUndo}
-              />
-              <ChessBtn
-                label="Resign"
-                icon={<Flag size={18} />}
-                disabled={!snap.canResign}
-                reducedMotion={reducedMotion}
-                onClick={handleResign}
-              />
-              <ChessBtn
-                label="Moves"
-                icon={<ListBullets size={18} />}
-                active={showMoves}
-                reducedMotion={reducedMotion}
-                onClick={() => setShowMoves((v) => !v)}
-              />
-            </>
-          ) : (
-            <>
-              {isGameOver || !activeMatch ? (
-                <ChessBtn
-                  primary
-                  label="Lobby"
-                  icon={<Users size={18} weight="bold" />}
-                  reducedMotion={reducedMotion}
-                  onClick={handleReturnToLobby}
-                />
-              ) : (
-                <>
-                  <ChessBtn
-                    label={
-                      pendingDrawOfferBy === snap.playerColor ? 'Draw sent' : 'Offer draw'
-                    }
-                    icon={<Handshake size={18} />}
-                    disabled={Boolean(pendingDrawOfferBy)}
-                    reducedMotion={reducedMotion}
-                    onClick={handleOfferDraw}
-                  />
-                  <ChessBtn
-                    label="Resign"
-                    icon={<Flag size={18} />}
-                    disabled={!snap.canResign}
-                    reducedMotion={reducedMotion}
-                    onClick={handleResign}
-                  />
-                </>
-              )}
-              <ChessBtn
-                label="Moves"
-                icon={<ListBullets size={18} />}
-                active={showMoves}
-                reducedMotion={reducedMotion}
-                onClick={() => setShowMoves((v) => !v)}
-              />
-            </>
-          )}
-        </div>
+      {/* Captured pieces beside the board (tablet portrait & desktop >= md) */}
+      <div className="pointer-events-none absolute left-4 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-2 md:flex">
+        <CapturedRow
+          label={opponentRowLabel}
+          pieces={computerCaptured}
+          colorOfCaptured={snap.playerColor}
+          advantage={advForComputer}
+        />
+        <CapturedRow
+          label="You"
+          pieces={playerCaptured}
+          colorOfCaptured={computerColor}
+          advantage={advForPlayer}
+        />
       </div>
 
-      {/* Online Mid-Game Alerts: Draw offer / Opponent disconnect 60s countdown */}
+      {/* Online Mid-Game Alerts */}
       {playMode === 'online' && activeMatch && !isGameOver && !showNewGameModal && (
         <div
-          className="pointer-events-none absolute inset-x-0 top-[calc(4.3rem+env(safe-area-inset-top))] z-20 flex flex-col items-center gap-2 px-4"
+          className="pointer-events-none absolute inset-x-0 top-[calc(5.6rem+env(safe-area-inset-top))] z-20 flex flex-col items-center gap-2 px-4"
         >
           {pendingDrawOfferBy && pendingDrawOfferBy !== snap.playerColor && (
             <div
@@ -1265,7 +1487,7 @@ export default function ChessPage() {
                 <button
                   type="button"
                   onClick={() => handleRespondDraw(false)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-[var(--st-ink)]/20 px-3 font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-[var(--st-ink)]/22 px-3 font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
                 >
                   <X size={13} />
                   <span>Decline</span>
@@ -1273,7 +1495,7 @@ export default function ChessPage() {
                 <button
                   type="button"
                   onClick={() => handleRespondDraw(true)}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[#047554] px-3 font-medium text-[#F0F2EE] hover:bg-[#056b4e]"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--st-ink)] px-3 font-medium text-[var(--st-bg)] hover:opacity-90"
                 >
                   <Check size={13} />
                   <span>Accept</span>
@@ -1296,20 +1518,20 @@ export default function ChessPage() {
               className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 rounded-2xl px-4 py-2 text-xs"
               style={surfaceStyle}
             >
-              <span className="font-medium text-[#DC2626]">
+              <span className="font-medium text-[#B91C1C]">
                 {connectionError ?? 'Connection lost.'}
               </span>
               <button
                 type="button"
                 onClick={() => onlineClientRef.current?.connectLobby(activeMatch)}
-                className="font-semibold text-[#047554] underline underline-offset-2"
+                className="font-semibold text-[var(--st-ink)] underline underline-offset-2"
               >
                 Reconnect
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectMode('computer')}
-                className="font-medium text-[var(--st-ink)] underline underline-offset-2"
+                className="font-medium text-[var(--st-ink)]/75 underline underline-offset-2"
               >
                 Play Computer
               </button>
@@ -1330,7 +1552,7 @@ export default function ChessPage() {
                 <button
                   type="button"
                   onClick={handleClaimWin}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#047554] px-3.5 font-medium text-[#F0F2EE] hover:bg-[#056b4e]"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--st-ink)] px-3.5 font-medium text-[var(--st-bg)] hover:opacity-90"
                 >
                   <Trophy size={14} />
                   <span>Claim win</span>
@@ -1341,9 +1563,9 @@ export default function ChessPage() {
         </div>
       )}
 
-      {/* Left view & theme controls (matching /cube layout; 2x2 on short landscape phones) */}
+      {/* Left view & theme controls (2x2 on short landscape phones) */}
       <div
-        className="absolute left-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-1.5 sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] [@media(max-height:480px)]:grid [@media(max-height:480px)]:grid-cols-2"
+        className="absolute left-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col gap-1.5 [@media(max-height:480px)]:grid [@media(max-height:480px)]:grid-cols-2"
       >
         <ChessIconBtn
           label="Reset view"
@@ -1371,119 +1593,71 @@ export default function ChessPage() {
         />
       </div>
 
-      {/* Compact mobile captured readout above bottom status */}
-      {(playerCaptured.length > 0 || computerCaptured.length > 0) && (
-        <div
-          className="pointer-events-none absolute inset-x-16 bottom-[calc(3.25rem+env(safe-area-inset-bottom))] z-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-0.5 sm:hidden"
-        >
-          <CapturedRow
-            label="You"
-            pieces={playerCaptured}
-            colorOfCaptured={computerColor}
-            advantage={advForPlayer}
-          />
-          <CapturedRow
-            label={opponentRowLabel}
-            pieces={computerCaptured}
-            colorOfCaptured={snap.playerColor}
-            advantage={advForComputer}
-          />
-        </div>
-      )}
-
-      {/* Bottom status bar */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-1.5 px-4"
-        style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+      {/* Compact scrollable move list (standard notation, e.g. e4, Nf3) */}
+      <aside
+        aria-label="Move list"
+        className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex max-h-[6.5rem] w-[min(12.25rem,calc(100vw-6.5rem))] flex-col overflow-hidden rounded-xl px-3 py-2 sm:max-h-[9.5rem] sm:w-52"
+        style={surfaceStyle}
       >
-        <div
-          className="min-h-5 text-center text-sm font-medium"
-          style={{
-            color: snap.inCheck && !isGameOver ? '#E5322D' : undefined,
-          }}
-          aria-live="polite"
-        >
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span
-              key={
-                sceneError
-                  ? 'err'
-                  : isGameOver
-                    ? `over-${snap.outcome.status}`
-                    : computerThinking
-                      ? 'thinking'
-                      : snap.inCheck
-                        ? 'check'
-                        : snap.turn
-              }
-              initial={reducedMotion ? undefined : { opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
-              transition={{ duration: reducedMotion ? 0 : 0.16 }}
-              className={
-                snap.inCheck && !isGameOver
-                  ? 'inline-block text-[#DC2626]'
-                  : 'inline-block text-[var(--st-ink)]/75'
-              }
-            >
-              {statusText}
-            </motion.span>
-          </AnimatePresence>
-        </div>
-        <div className="hidden text-xs text-[var(--st-ink)]/45 sm:block">
-          Drag empty space to rotate · Pinch or scroll to zoom
-        </div>
-      </div>
-
-      {/* Collapsible Move List drawer/panel */}
-      <AnimatePresence>
-        {showMoves && (
-          <motion.aside
-            initial={reducedMotion ? undefined : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? undefined : { opacity: 0, y: 12 }}
-            transition={{ duration: reducedMotion ? 0 : 0.16 }}
-            aria-label="Move list"
-            className="absolute right-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-20 flex max-h-[min(55dvh,22rem)] w-[min(17.5rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl p-3.5"
-            style={surfaceStyle}
+        <div className="mb-1 flex items-center justify-between border-b border-[var(--st-ink)]/10 pb-1">
+          <span
+            className="text-[11px] font-extrabold tracking-tight text-[var(--st-ink)]"
+            style={{ fontFamily: STAGE_DISPLAY }}
           >
-            <div className="mb-2 flex items-center justify-between border-b border-[var(--st-ink)]/10 pb-2">
-              <span
-                className="text-sm font-bold text-[var(--st-ink)]"
-                style={{ fontFamily: STAGE_DISPLAY }}
-              >
-                Moves
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowMoves(false)}
-                aria-label="Close move list"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--st-ink)]/70 hover:bg-[var(--st-ink)]/10 hover:text-[var(--st-ink)]"
-              >
-                <X size={16} />
-              </button>
+            Moves
+          </span>
+          <span className="text-[11px] tabular-nums text-[var(--st-ink)]/50">
+            {snap.movePairs.length}
+          </span>
+        </div>
+        <div
+          ref={moveListScrollRef}
+          className="thin-scrollbar flex-1 overflow-y-auto pr-1"
+        >
+          {snap.movePairs.length === 0 ? (
+            <p className="py-1.5 text-center text-[11px] text-[var(--st-ink)]/45">
+              No moves yet
+            </p>
+          ) : (
+            <div className="grid grid-cols-[1.8rem_1fr_1fr] gap-y-0.5 text-xs tabular-nums">
+              {snap.movePairs.map((pair) => {
+                const wCheck = pair.white?.includes('+') || pair.white?.includes('#');
+                const bCheck = pair.black?.includes('+') || pair.black?.includes('#');
+                return (
+                  <div key={pair.moveNumber} className="contents">
+                    <span className="py-0.5 text-[var(--st-ink)]/45">{pair.moveNumber}.</span>
+                    <span
+                      className={
+                        wCheck
+                          ? 'py-0.5 font-semibold text-[#B91C1C]'
+                          : 'py-0.5 font-medium text-[var(--st-ink)]'
+                      }
+                    >
+                      {pair.white ?? ''}
+                    </span>
+                    <span
+                      className={
+                        bCheck
+                          ? 'py-0.5 font-semibold text-[#B91C1C]'
+                          : 'py-0.5 font-medium text-[var(--st-ink)]/85'
+                      }
+                    >
+                      {pair.black ?? ''}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-            <div className="thin-scrollbar flex-1 overflow-y-auto pr-1 text-sm">
-              {snap.movePairs.length === 0 ? (
-                <p className="py-4 text-center text-xs text-[var(--st-ink)]/50">
-                  No moves yet
-                </p>
-              ) : (
-                <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-y-1 text-xs">
-                  {snap.movePairs.map((pair) => (
-                    <div key={pair.moveNumber} className="contents">
-                      <span className="py-0.5 text-[var(--st-ink)]/45">{pair.moveNumber}.</span>
-                      <span className="py-0.5 font-medium text-[var(--st-ink)]">{pair.white ?? ''}</span>
-                      <span className="py-0.5 font-medium text-[var(--st-ink)]/85">{pair.black ?? ''}</span>
-                    </div>
-                  ))}
-                  <div ref={moveListEndRef} />
-                </div>
-              )}
-            </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
+          )}
+        </div>
+      </aside>
+
+      {/* Subtle desktop interaction hint centered along bottom */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-0 hidden text-center text-xs text-[var(--st-ink)]/45 lg:block"
+      >
+        Drag empty space to rotate · Pinch or scroll to zoom
+      </div>
 
       {/* Promotion Picker Modal */}
       <AnimatePresence>
@@ -1494,7 +1668,7 @@ export default function ChessPage() {
             exit={reducedMotion ? undefined : { opacity: 0 }}
             transition={{ duration: reducedMotion ? 0 : 0.14 }}
             className="absolute inset-0 z-30 flex items-center justify-center p-4"
-            style={{ backgroundColor: 'rgba(0, 0, 0, 0.45)' }}
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.54)' }}
             role="dialog"
             aria-modal="true"
             aria-label="Choose promotion piece"
@@ -1504,7 +1678,7 @@ export default function ChessPage() {
               style={surfaceStyle}
             >
               <h2
-                className="text-base font-bold text-[var(--st-ink)]"
+                className="text-base font-extrabold text-[var(--st-ink)]"
                 style={{ fontFamily: STAGE_DISPLAY }}
               >
                 Promote pawn
@@ -1521,7 +1695,7 @@ export default function ChessPage() {
                         promotion: piece,
                       });
                     }}
-                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--st-ink)]/15 px-3 py-2 text-sm font-medium text-[var(--st-ink)] transition-colors hover:border-[#C88B0F] hover:bg-[#C88B0F]/15"
+                    className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--st-ink)]/18 px-3 py-2 text-sm font-medium text-[var(--st-ink)] transition-colors hover:border-[var(--st-ink)] hover:bg-[var(--st-ink)]/10"
                   >
                     <ChessPieceSvg type={piece} color={snap.playerColor} size={24} />
                     <span>{label}</span>
@@ -1545,18 +1719,18 @@ export default function ChessPage() {
 
       {/* Game Over Result Banner / Overlay */}
       <AnimatePresence>
-        {isGameOver && !showNewGameModal && (
+        {isGameOver && !showNewGameModal && !showExportDialog && (
           <motion.div
             initial={reducedMotion ? undefined : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={reducedMotion ? undefined : { opacity: 0, y: 12 }}
             transition={{ duration: reducedMotion ? 0 : 0.18 }}
             role="status"
-            className="pointer-events-auto absolute bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-1/2 z-20 flex w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-3 rounded-2xl px-5 py-4 text-center"
+            className="pointer-events-auto absolute bottom-[calc(8rem+env(safe-area-inset-bottom))] left-1/2 z-20 flex w-[min(22rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-3 rounded-2xl px-5 py-4 text-center sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
             style={surfaceStyle}
           >
             <p
-              className="text-base font-bold text-[var(--st-ink)]"
+              className="text-base font-extrabold text-[var(--st-ink)]"
               style={{ fontFamily: STAGE_DISPLAY }}
             >
               {outcomeMsg}
@@ -1629,11 +1803,7 @@ export default function ChessPage() {
                   label="New game"
                   icon={<ArrowsClockwise size={17} weight="bold" />}
                   reducedMotion={reducedMotion}
-                  onClick={() => {
-                    setSetupSide(snap.colorPreference);
-                    setSetupDiff(snap.difficulty);
-                    setShowNewGameModal(true);
-                  }}
+                  onClick={openMenu}
                 />
                 {snap.canUndo && (
                   <ChessBtn
@@ -1650,7 +1820,7 @@ export default function ChessPage() {
         )}
       </AnimatePresence>
 
-      {/* New Game / Mode Choice / Online Lobby Modal */}
+      {/* Chess Menu / Mode Choice / Online Lobby Modal */}
       <AnimatePresence>
         {showNewGameModal && (
           <ChessOnlineModal
@@ -1661,6 +1831,8 @@ export default function ChessPage() {
             sessionStarted={sessionStarted}
             inActiveOnlineGame={Boolean(activeMatch)}
             onClose={() => setShowNewGameModal(false)}
+            onRequestExportReport={() => setShowExportDialog(true)}
+            exportDisabled={exportingReport}
             surfaceStyle={surfaceStyle}
             reducedMotion={reducedMotion}
             setupSide={setupSide}
@@ -1693,6 +1865,70 @@ export default function ChessPage() {
               await onlineClientRef.current?.declineIncomingChallenge();
             }}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Pre-download HTML Export Instructions Dialog */}
+      <AnimatePresence>
+        {showExportDialog && (
+          <motion.div
+            initial={reducedMotion ? undefined : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.14 }}
+            className="absolute inset-0 z-50 flex items-center justify-center p-4"
+            style={{ backgroundColor: 'rgba(0, 0, 0, 0.58)' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Export report"
+          >
+            <div
+              className="flex w-full max-w-sm flex-col gap-4 rounded-2xl p-5 sm:p-6"
+              style={surfaceStyle}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  className="text-lg font-extrabold text-[var(--st-ink)]"
+                  style={{ fontFamily: STAGE_DISPLAY }}
+                >
+                  Export report
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowExportDialog(false)}
+                  aria-label="Cancel export"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--st-ink)]/70 hover:bg-[var(--st-ink)]/10"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <ol className="flex flex-col gap-2 pl-5 text-sm text-[var(--st-ink)]/85 list-decimal">
+                <li>Open the downloaded file in Chrome.</li>
+                <li>Tap the three-dot menu, then Share, then Print (or tap Print directly).</li>
+                <li>Choose &ldquo;Save as PDF&rdquo; as the printer and tap the PDF button.</li>
+              </ol>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowExportDialog(false)}
+                  className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/20 px-4 text-sm font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingReport}
+                  onClick={() => void handleDownloadReportHtml()}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--st-ink)] px-5 text-sm font-medium text-[var(--st-bg)] hover:opacity-90 disabled:opacity-45"
+                >
+                  <DownloadSimple size={16} weight="bold" />
+                  <span>{exportingReport ? 'Preparing...' : 'Download HTML'}</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

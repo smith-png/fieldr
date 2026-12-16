@@ -3,8 +3,12 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createPieceGeometrySet, geometriesForPiece, type PieceGeometrySet } from './pieces';
 import type { BoardPiece, ChessMoveRecord, LegalTarget, PieceColor, PieceSymbol, Square } from './types';
 
-const AMBER_HEX = 0xc88b0f;
-const CHECK_RED_HEX = 0xdc2626;
+const IVORY_HEX = 0xf0f2ee;
+const CHARCOAL_HEX = 0x1a1a1a;
+const CHECK_RED_HEX = 0xb91c1c;
+
+const HOME_POLAR = 0.74;
+const HOME_ZOOM = 1.0;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -29,6 +33,8 @@ export function isLightSquare(file: number, rank: number): boolean {
 
 interface PieceMeshEntry {
   group: THREE.Group;
+  bodyGroup: THREE.Group;
+  shadowMesh: THREE.Mesh;
   square: Square;
   color: PieceColor;
   type: PieceSymbol;
@@ -69,10 +75,104 @@ function makeCoordinateLabelTexture(text: string, color: string): THREE.CanvasTe
   if (ctx) {
     ctx.clearRect(0, 0, 64, 64);
     ctx.fillStyle = color;
-    ctx.font = '600 32px Syne, "DM Sans", system-ui, sans-serif';
+    ctx.font = '500 28px "DM Sans", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 32, 34);
+    ctx.fillText(text, 32, 33);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBoardShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, size * 0.14, half, half, size * 0.49);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
+    grad.addColorStop(0.58, 'rgba(0, 0, 0, 0.24)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makePieceShadowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, 2, half, half, half - 2);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.45)');
+    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.20)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeLegalDotTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size / 2;
+    // Crisp dark hairline outline + ivory dot so it stays visible on both #F0F2EE and #1A1A1A
+    ctx.beginPath();
+    ctx.arc(c, c, 12.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(26, 26, 26, 0.42)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(c, c, 10, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(240, 242, 238, 0.94)';
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeLegalCaptureTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size / 2;
+    ctx.beginPath();
+    ctx.arc(c, c, 51, 0, Math.PI * 2);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(26, 26, 26, 0.36)';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(c, c, 51, 0, Math.PI * 2);
+    ctx.lineWidth = 5.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -87,7 +187,7 @@ export class ChessBoardScene {
   private renderer: THREE.WebGLRenderer;
   private canvas: HTMLCanvasElement;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 140);
   private envTex: THREE.Texture;
 
   private boardRoot = new THREE.Group();
@@ -98,18 +198,20 @@ export class ChessBoardScene {
   private labelsGroup = new THREE.Group();
 
   private pieceGeos: PieceGeometrySet;
-  private whiteMat: THREE.MeshStandardMaterial;
-  private whiteBaseMat: THREE.MeshStandardMaterial;
-  private blackMat: THREE.MeshStandardMaterial;
-  private blackBaseMat: THREE.MeshStandardMaterial;
+  private whiteMat: THREE.MeshPhysicalMaterial;
+  private blackMat: THREE.MeshPhysicalMaterial;
   private lightSqMat: THREE.MeshStandardMaterial;
   private darkSqMat: THREE.MeshStandardMaterial;
   private frameMat: THREE.MeshStandardMaterial;
-  private trimMat: THREE.MeshStandardMaterial;
+  private hairlineMat: THREE.LineBasicMaterial;
+  private boardShadowMat: THREE.MeshBasicMaterial;
+  private pieceShadowMat: THREE.MeshBasicMaterial;
+  private pieceShadowGeo: THREE.BufferGeometry;
 
-  private selectedFillMat: THREE.MeshBasicMaterial;
-  private selectedRingMat: THREE.MeshBasicMaterial;
-  private lastMoveMat: THREE.MeshBasicMaterial;
+  private selectedRingOuterMat: THREE.MeshBasicMaterial;
+  private selectedRingInnerMat: THREE.MeshBasicMaterial;
+  private lastMoveOuterMat: THREE.MeshBasicMaterial;
+  private lastMoveInnerMat: THREE.MeshBasicMaterial;
   private legalDotMat: THREE.MeshBasicMaterial;
   private legalCaptureMat: THREE.MeshBasicMaterial;
   private checkMat: THREE.MeshBasicMaterial;
@@ -122,14 +224,15 @@ export class ChessBoardScene {
   private pieceEntries = new Map<Square, PieceMeshEntry>();
   private raycastTargets: THREE.Object3D[] = [];
 
-  private selectedFillMesh: THREE.Mesh;
-  private selectedRingMesh: THREE.Mesh;
-  private lastMoveFromMesh: THREE.Mesh;
-  private lastMoveToMesh: THREE.Mesh;
+  private selectedRingOuterMesh: THREE.Mesh;
+  private selectedRingInnerMesh: THREE.Mesh;
+  private lastMoveFromOuterMesh: THREE.Mesh;
+  private lastMoveFromInnerMesh: THREE.Mesh;
+  private lastMoveToOuterMesh: THREE.Mesh;
+  private lastMoveToInnerMesh: THREE.Mesh;
   private checkMesh: THREE.Mesh;
   private legalMeshes: THREE.Mesh[] = [];
-  private legalGeoDot: THREE.BufferGeometry;
-  private legalGeoRing: THREE.BufferGeometry;
+  private legalQuadGeo: THREE.BufferGeometry;
 
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
@@ -138,10 +241,10 @@ export class ChessBoardScene {
   private playerOrientation: PieceColor = 'w';
   private azimuth = 0;
   private targetAzimuth = 0;
-  private polar = 0.78;
-  private targetPolar = 0.78;
-  private zoomFactor = 1.0;
-  private targetZoomFactor = 1.0;
+  private polar = HOME_POLAR;
+  private targetPolar = HOME_POLAR;
+  private zoomFactor = HOME_ZOOM;
+  private targetZoomFactor = HOME_ZOOM;
   private viewDirty = false;
 
   // Pointer & pinch tracking
@@ -177,6 +280,14 @@ export class ChessBoardScene {
     this.reducedMotion = !!this.mq?.matches;
   };
 
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+  };
+
+  private onContextRestored = () => {
+    this.requestRender();
+  };
+
   constructor(container: HTMLElement, events: ChessSceneEvents) {
     this.container = container;
     this.events = events;
@@ -189,7 +300,7 @@ export class ChessBoardScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -199,21 +310,23 @@ export class ChessBoardScene {
     this.canvas.style.cssText =
       'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;';
     container.appendChild(this.canvas);
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
-    // Studio environment reflections
+    // Studio environment reflections (monochrome neutral reflections)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.envTex = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
     pmrem.dispose();
     this.scene.environment = this.envTex;
-    this.scene.environmentIntensity = 0.5;
+    this.scene.environmentIntensity = 0.56;
 
-    // Balanced 3-point + hemisphere studio rig
-    const hemi = new THREE.HemisphereLight(0xf6f8f4, 0x263229, 0.65);
+    // Balanced monochrome 3-point + hemisphere studio rig
+    const hemi = new THREE.HemisphereLight(0xf8f9f7, 0x222222, 0.72);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
     keyLight.position.set(5.5, 11.5, 7.5);
     if (!this.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -229,81 +342,86 @@ export class ChessBoardScene {
     }
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xd2ead9, 0.55);
-    rimLight.position.set(-7, 6, -7);
+    // Crisp neutral rim light so #111111 black pieces separate clearly from dark ground and #1A1A1A squares
+    const rimLight = new THREE.DirectionalLight(0xf0f2ee, 0.92);
+    rimLight.position.set(-7.5, 6.2, -7.0);
     this.scene.add(rimLight);
 
-    // Materials: cream & sage
-    this.whiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf4efe0,
-      roughness: 0.34,
-      metalness: 0.04,
+    const fillLight = new THREE.DirectionalLight(0xe4e7e2, 0.36);
+    fillLight.position.set(6.5, 4.0, -6.5);
+    this.scene.add(fillLight);
+
+    // Piece materials: matte ivory with satin sheen; near-black with faint rim sheen
+    this.whiteMat = new THREE.MeshPhysicalMaterial({
+      color: IVORY_HEX,
+      roughness: 0.44,
+      metalness: 0.03,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.46,
     });
-    this.whiteBaseMat = new THREE.MeshStandardMaterial({
-      color: 0xd6ceb6,
-      roughness: 0.72,
-      metalness: 0.02,
+    this.blackMat = new THREE.MeshPhysicalMaterial({
+      color: 0x111111,
+      roughness: 0.30,
+      metalness: 0.14,
+      sheen: 0.72,
+      sheenRoughness: 0.38,
+      sheenColor: new THREE.Color(0xe6e8e4),
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.38,
     });
-    this.blackMat = new THREE.MeshStandardMaterial({
-      color: 0x234734,
-      roughness: 0.34,
-      metalness: 0.06,
-    });
-    this.blackBaseMat = new THREE.MeshStandardMaterial({
-      color: 0x3b6c51,
-      roughness: 0.68,
-      metalness: 0.04,
-    });
+
+    // Board materials: ivory #F0F2EE & charcoal #1A1A1A, slim black bevelled frame, crisp hairline
     this.lightSqMat = new THREE.MeshStandardMaterial({
-      color: 0xe8e2d1,
-      roughness: 0.62,
+      color: IVORY_HEX,
+      roughness: 0.64,
       metalness: 0.02,
     });
     this.darkSqMat = new THREE.MeshStandardMaterial({
-      color: 0x5d8267,
-      roughness: 0.62,
-      metalness: 0.02,
+      color: CHARCOAL_HEX,
+      roughness: 0.56,
+      metalness: 0.05,
     });
     this.frameMat = new THREE.MeshStandardMaterial({
-      color: 0x1a201c,
-      roughness: 0.58,
-      metalness: 0.08,
-    });
-    this.trimMat = new THREE.MeshStandardMaterial({
-      color: 0x45634e,
-      roughness: 0.45,
+      color: 0x0f0f0f,
+      roughness: 0.48,
       metalness: 0.14,
     });
+    this.hairlineMat = new THREE.LineBasicMaterial({
+      color: 0x565955,
+      transparent: true,
+      opacity: 0.72,
+    });
 
-    this.selectedFillMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
+    const boardShadowTex = makeBoardShadowTexture();
+    this.boardShadowMat = new THREE.MeshBasicMaterial({
+      map: boardShadowTex,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.68,
+      depthWrite: false,
+    });
+
+    const pieceShadowTex = makePieceShadowTexture();
+    this.pieceShadowMat = new THREE.MeshBasicMaterial({
+      map: pieceShadowTex,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.pieceShadowGeo = new THREE.PlaneGeometry(0.76, 0.76);
+    this.pieceShadowGeo.rotateX(-Math.PI / 2);
+
+    // Highlights: monochrome white rings & dots; #B91C1C tint ONLY for King in check
+    this.lastMoveOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x1a1a1a,
+      transparent: true,
+      opacity: 0.30,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    this.selectedRingMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.lastMoveMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    this.legalDotMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
+    this.lastMoveInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
       transparent: true,
       opacity: 0.88,
       depthWrite: false,
@@ -311,10 +429,42 @@ export class ChessBoardScene {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    this.legalCaptureMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
+    this.selectedRingOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x111111,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.34,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.selectedRingInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const dotTex = makeLegalDotTexture();
+    dotTex.anisotropy = maxAniso;
+    const capTex = makeLegalCaptureTexture();
+    capTex.anisotropy = maxAniso;
+
+    this.legalDotMat = new THREE.MeshBasicMaterial({
+      map: dotTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.legalCaptureMat = new THREE.MeshBasicMaterial({
+      map: capTex,
+      transparent: true,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -323,25 +473,28 @@ export class ChessBoardScene {
     this.checkMat = new THREE.MeshBasicMaterial({
       color: CHECK_RED_HEX,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.78,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
 
+    this.disposableTexs.push(boardShadowTex, pieceShadowTex, dotTex, capTex);
+    this.disposableGeos.push(this.pieceShadowGeo);
     this.disposableMats.push(
       this.whiteMat,
-      this.whiteBaseMat,
       this.blackMat,
-      this.blackBaseMat,
       this.lightSqMat,
       this.darkSqMat,
       this.frameMat,
-      this.trimMat,
-      this.selectedFillMat,
-      this.selectedRingMat,
-      this.lastMoveMat,
+      this.hairlineMat,
+      this.boardShadowMat,
+      this.pieceShadowMat,
+      this.lastMoveOuterMat,
+      this.lastMoveInnerMat,
+      this.selectedRingOuterMat,
+      this.selectedRingInnerMat,
       this.legalDotMat,
       this.legalCaptureMat,
       this.checkMat,
@@ -354,46 +507,61 @@ export class ChessBoardScene {
 
     this.buildBoardFrameAndSquares();
 
-    // Shared highlight meshes
-    const fillGeo = new THREE.PlaneGeometry(0.96, 0.96);
-    fillGeo.rotateX(-Math.PI / 2);
-    const ringGeo = new THREE.RingGeometry(0.39, 0.46, 36);
-    ringGeo.rotateX(-Math.PI / 2);
-    const checkGeo = new THREE.RingGeometry(0.34, 0.47, 36);
+    // Shared highlight geometries (thin rings, small legal target quads, full-square check tint)
+    const lastOuterGeo = new THREE.RingGeometry(0.39, 0.46, 36);
+    lastOuterGeo.rotateX(-Math.PI / 2);
+    const lastInnerGeo = new THREE.RingGeometry(0.405, 0.445, 36);
+    lastInnerGeo.rotateX(-Math.PI / 2);
+
+    const selOuterGeo = new THREE.RingGeometry(0.382, 0.466, 36);
+    selOuterGeo.rotateX(-Math.PI / 2);
+    const selInnerGeo = new THREE.RingGeometry(0.398, 0.45, 36);
+    selInnerGeo.rotateX(-Math.PI / 2);
+
+    const checkGeo = new THREE.PlaneGeometry(0.992, 0.992);
     checkGeo.rotateX(-Math.PI / 2);
-    this.legalGeoDot = new THREE.CircleGeometry(0.155, 24);
-    this.legalGeoDot.rotateX(-Math.PI / 2);
-    this.legalGeoRing = new THREE.RingGeometry(0.36, 0.45, 32);
-    this.legalGeoRing.rotateX(-Math.PI / 2);
 
-    this.disposableGeos.push(fillGeo, ringGeo, checkGeo, this.legalGeoDot, this.legalGeoRing);
+    this.legalQuadGeo = new THREE.PlaneGeometry(0.96, 0.96);
+    this.legalQuadGeo.rotateX(-Math.PI / 2);
 
-    this.lastMoveFromMesh = new THREE.Mesh(fillGeo, this.lastMoveMat);
-    this.lastMoveFromMesh.position.y = 0.004;
-    this.lastMoveFromMesh.visible = false;
+    this.disposableGeos.push(lastOuterGeo, lastInnerGeo, selOuterGeo, selInnerGeo, checkGeo, this.legalQuadGeo);
 
-    this.lastMoveToMesh = new THREE.Mesh(fillGeo, this.lastMoveMat);
-    this.lastMoveToMesh.position.y = 0.004;
-    this.lastMoveToMesh.visible = false;
+    this.lastMoveFromOuterMesh = new THREE.Mesh(lastOuterGeo, this.lastMoveOuterMat);
+    this.lastMoveFromOuterMesh.position.y = 0.004;
+    this.lastMoveFromOuterMesh.visible = false;
 
-    this.selectedFillMesh = new THREE.Mesh(fillGeo, this.selectedFillMat);
-    this.selectedFillMesh.position.y = 0.006;
-    this.selectedFillMesh.visible = false;
+    this.lastMoveFromInnerMesh = new THREE.Mesh(lastInnerGeo, this.lastMoveInnerMat);
+    this.lastMoveFromInnerMesh.position.y = 0.005;
+    this.lastMoveFromInnerMesh.visible = false;
 
-    this.selectedRingMesh = new THREE.Mesh(ringGeo, this.selectedRingMat);
-    this.selectedRingMesh.position.y = 0.008;
-    this.selectedRingMesh.visible = false;
+    this.lastMoveToOuterMesh = new THREE.Mesh(lastOuterGeo, this.lastMoveOuterMat);
+    this.lastMoveToOuterMesh.position.y = 0.004;
+    this.lastMoveToOuterMesh.visible = false;
+
+    this.lastMoveToInnerMesh = new THREE.Mesh(lastInnerGeo, this.lastMoveInnerMat);
+    this.lastMoveToInnerMesh.position.y = 0.005;
+    this.lastMoveToInnerMesh.visible = false;
+
+    this.selectedRingOuterMesh = new THREE.Mesh(selOuterGeo, this.selectedRingOuterMat);
+    this.selectedRingOuterMesh.position.y = 0.006;
+    this.selectedRingOuterMesh.visible = false;
+
+    this.selectedRingInnerMesh = new THREE.Mesh(selInnerGeo, this.selectedRingInnerMat);
+    this.selectedRingInnerMesh.position.y = 0.007;
+    this.selectedRingInnerMesh.visible = false;
 
     this.checkMesh = new THREE.Mesh(checkGeo, this.checkMat);
-    this.checkMesh.position.y = 0.009;
+    this.checkMesh.position.y = 0.003;
     this.checkMesh.visible = false;
 
     this.highlightsGroup.add(
-      this.lastMoveFromMesh,
-      this.lastMoveToMesh,
-      this.selectedFillMesh,
-      this.selectedRingMesh,
       this.checkMesh,
+      this.lastMoveFromOuterMesh,
+      this.lastMoveFromInnerMesh,
+      this.lastMoveToOuterMesh,
+      this.lastMoveToInnerMesh,
+      this.selectedRingOuterMesh,
+      this.selectedRingInnerMesh,
     );
 
     this.mq = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
@@ -420,24 +588,62 @@ export class ChessBoardScene {
   }
 
   private buildBoardFrameAndSquares() {
-    // Outer plinth & inner sage trim
-    const plinthGeo = new THREE.BoxGeometry(9.05, 0.36, 9.05);
-    plinthGeo.translate(0, -0.2, 0);
-    const plinth = new THREE.Mesh(plinthGeo, this.frameMat);
-    plinth.receiveShadow = !this.isSoftwareGl;
-    this.squaresGroup.add(plinth);
-    this.disposableGeos.push(plinthGeo);
+    // Soft contact shadow grounded under the plinth (zero glow)
+    const contactPlaneGeo = new THREE.PlaneGeometry(11.4, 11.4);
+    contactPlaneGeo.rotateX(-Math.PI / 2);
+    const contactShadow = new THREE.Mesh(contactPlaneGeo, this.boardShadowMat);
+    contactShadow.position.y = -0.22;
+    this.squaresGroup.add(contactShadow);
+    this.disposableGeos.push(contactPlaneGeo);
 
-    const trimGeo = new THREE.BoxGeometry(8.2, 0.08, 8.2);
-    trimGeo.translate(0, -0.045, 0);
-    const trim = new THREE.Mesh(trimGeo, this.trimMat);
-    trim.receiveShadow = !this.isSoftwareGl;
-    this.squaresGroup.add(trim);
-    this.disposableGeos.push(trimGeo);
+    // Slim black bevelled frame around the 8x8 playing surface
+    const outerHalf = 4.44;
+    const cornerR = 0.14;
+    const frameShape = new THREE.Shape();
+    frameShape.moveTo(-outerHalf + cornerR, -outerHalf);
+    frameShape.lineTo(outerHalf - cornerR, -outerHalf);
+    frameShape.quadraticCurveTo(outerHalf, -outerHalf, outerHalf, -outerHalf + cornerR);
+    frameShape.lineTo(outerHalf, outerHalf - cornerR);
+    frameShape.quadraticCurveTo(outerHalf, outerHalf, outerHalf - cornerR, outerHalf);
+    frameShape.lineTo(-outerHalf + cornerR, outerHalf);
+    frameShape.quadraticCurveTo(-outerHalf, outerHalf, -outerHalf, outerHalf - cornerR);
+    frameShape.lineTo(-outerHalf, -outerHalf + cornerR);
+    frameShape.quadraticCurveTo(-outerHalf, -outerHalf, -outerHalf + cornerR, -outerHalf);
 
-    // 64 squares
-    const sqGeo = new THREE.BoxGeometry(0.992, 0.06, 0.992);
-    sqGeo.translate(0, -0.03, 0);
+    const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelThickness: 0.045,
+      bevelSize: 0.045,
+      bevelSegments: 2,
+      curveSegments: 6,
+    });
+    frameGeo.rotateX(-Math.PI / 2);
+    frameGeo.translate(0, -0.208, 0);
+    frameGeo.computeVertexNormals();
+    const frameMesh = new THREE.Mesh(frameGeo, this.frameMat);
+    frameMesh.receiveShadow = !this.isSoftwareGl;
+    this.squaresGroup.add(frameMesh);
+    this.disposableGeos.push(frameGeo);
+
+    // Thin hairline edge framing the 64 squares cleanly
+    const h = 4.015;
+    const hy = 0.002;
+    const hairlinePts = new Float32Array([
+      -h, hy, -h,   h, hy, -h,
+       h, hy, -h,   h, hy,  h,
+       h, hy,  h,  -h, hy,  h,
+      -h, hy,  h,  -h, hy, -h,
+    ]);
+    const hairlineGeo = new THREE.BufferGeometry();
+    hairlineGeo.setAttribute('position', new THREE.BufferAttribute(hairlinePts, 3));
+    const hairlineLoop = new THREE.LineSegments(hairlineGeo, this.hairlineMat);
+    this.squaresGroup.add(hairlineLoop);
+    this.disposableGeos.push(hairlineGeo);
+
+    // 64 squares: ivory #F0F2EE and charcoal #1A1A1A
+    const sqGeo = new THREE.BoxGeometry(0.996, 0.04, 0.996);
+    sqGeo.translate(0, -0.02, 0);
     this.disposableGeos.push(sqGeo);
 
     for (let rank = 0; rank < 8; rank++) {
@@ -458,76 +664,76 @@ export class ChessBoardScene {
   }
 
   private buildCoordinateLabels() {
-    const labelGeo = new THREE.PlaneGeometry(0.32, 0.32);
+    const labelGeo = new THREE.PlaneGeometry(0.28, 0.28);
     labelGeo.rotateX(-Math.PI / 2);
     this.disposableGeos.push(labelGeo);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
 
     const addLabel = (text: string, x: number, z: number, rotY = 0) => {
-      const tex = makeCoordinateLabelTexture(text, '#C8C5B8');
+      const tex = makeCoordinateLabelTexture(text, 'rgba(240, 242, 238, 0.44)');
       tex.anisotropy = maxAniso;
       const mat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.9,
         depthWrite: false,
       });
       this.disposableTexs.push(tex);
       this.disposableMats.push(mat);
 
       const mesh = new THREE.Mesh(labelGeo, mat);
-      mesh.position.set(x, -0.015, z);
+      mesh.position.set(x, -0.001, z);
       mesh.rotation.y = rotY;
       this.labelsGroup.add(mesh);
     };
 
     for (let i = 0; i < 8; i++) {
-      const fileChar = FILES[i].toUpperCase();
-      addLabel(fileChar, i - 3.5, 4.30, 0);
-      addLabel(fileChar, i - 3.5, -4.30, Math.PI);
+      const fileChar = FILES[i];
+      addLabel(fileChar, i - 3.5, 4.24, 0);
+      addLabel(fileChar, i - 3.5, -4.24, Math.PI);
 
       const rankChar = String(i + 1);
-      addLabel(rankChar, -4.30, 3.5 - i, 0);
-      addLabel(rankChar, 4.30, 3.5 - i, Math.PI);
+      addLabel(rankChar, -4.24, 3.5 - i, 0);
+      addLabel(rankChar, 4.24, 3.5 - i, Math.PI);
     }
   }
 
-  private createPieceGroup(type: PieceSymbol, color: PieceColor, square: Square): THREE.Group {
+  private createPieceGroup(type: PieceSymbol, color: PieceColor, square: Square): PieceMeshEntry {
     const group = new THREE.Group();
+    const bodyGroup = new THREE.Group();
     const geos = geometriesForPiece(this.pieceGeos, type);
-    const bodyMat = color === 'w' ? this.whiteMat : this.blackMat;
-    const accentMat = color === 'w' ? this.whiteBaseMat : this.blackBaseMat;
+    const mat = color === 'w' ? this.whiteMat : this.blackMat;
 
-    geos.forEach((geo, idx) => {
-      const mat = idx === 1 && (type === 'b' || type === 'k') ? accentMat : bodyMat;
+    for (const geo of geos) {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = !this.isSoftwareGl;
       mesh.receiveShadow = !this.isSoftwareGl;
       mesh.userData.square = square;
-      group.add(mesh);
-    });
-
-    // Subtle grounding base disc
-    if (type !== 'k' && type !== 'b') {
-      // already grounded via lathe profile at y=0
+      bodyGroup.add(mesh);
     }
 
     // Knights face forward toward opponent (-Z for White, +Z for Black)
     if (type === 'n') {
-      group.rotation.y = color === 'w' ? 0 : Math.PI;
+      bodyGroup.rotation.y = color === 'w' ? 0 : Math.PI;
     }
 
+    const shadowMesh = new THREE.Mesh(this.pieceShadowGeo, this.pieceShadowMat);
+    shadowMesh.position.y = 0.002;
+    shadowMesh.renderOrder = 1;
+
+    group.add(shadowMesh, bodyGroup);
     group.userData.square = square;
-    return group;
+    bodyGroup.userData.square = square;
+
+    return { group, bodyGroup, shadowMesh, square, color, type };
   }
 
   /**
    * Syncs the 3D pieces to match the authoritative board state.
-   * When `move` is provided and reduced motion is off, animates the move & any capture.
+   * When `move` is provided and reduced motion is off, slides/fades smoothly.
    */
   syncBoard(pieces: BoardPiece[], move?: ChessMoveRecord | null) {
-    // Finalize any in-flight piece tweens cleanly so piece positions match pre-move state
     const remainingTweens: ActiveTween[] = [];
     for (const tw of this.tweens) {
       if (tw.kind === 'piece') {
@@ -546,7 +752,6 @@ export class ChessBoardScene {
       return;
     }
 
-    // Check if our current pieceEntries accurately represent the pre-move state
     const movingEntry = this.pieceEntries.get(move.from);
     if (!movingEntry) {
       this.rebuildAllPieces(pieces);
@@ -554,63 +759,63 @@ export class ChessBoardScene {
       return;
     }
 
-    // Handle captured piece shrink/fade animation
+    // Short fade on capture
     const capSq = move.capturedSquare;
     if (capSq) {
       const captured = this.pieceEntries.get(capSq);
       if (captured) {
         this.pieceEntries.delete(capSq);
         this.effectsGroup.add(captured.group);
-        this.animateCapture(captured.group);
+        this.animateCaptureFade(captured);
       }
     }
 
-    // Move entry in map
     this.pieceEntries.delete(move.from);
 
-    // Handle promotion by swapping geometry cleanly
-    let finalGroup = movingEntry.group;
-    let finalType = movingEntry.type;
+    let finalEntry = movingEntry;
     if (move.promotion && move.promotion !== movingEntry.type) {
       this.piecesGroup.remove(movingEntry.group);
-      finalGroup = this.createPieceGroup(move.promotion, movingEntry.color, move.to);
+      finalEntry = this.createPieceGroup(move.promotion, movingEntry.color, move.to);
       const startPos = squareToCoords(move.from);
-      finalGroup.position.set(startPos.x, 0, startPos.z);
-      this.piecesGroup.add(finalGroup);
-      finalType = move.promotion;
+      finalEntry.group.position.set(startPos.x, 0, startPos.z);
+      this.piecesGroup.add(finalEntry.group);
     } else {
-      finalGroup.userData.square = move.to;
-      finalGroup.traverse((obj) => {
+      finalEntry.square = move.to;
+      finalEntry.group.userData.square = move.to;
+      finalEntry.bodyGroup.userData.square = move.to;
+      finalEntry.bodyGroup.traverse((obj) => {
         obj.userData.square = move.to;
       });
     }
 
-    this.pieceEntries.set(move.to, {
-      group: finalGroup,
-      square: move.to,
-      color: movingEntry.color,
-      type: finalType,
-    });
+    this.pieceEntries.set(move.to, finalEntry);
 
     const fromPos = squareToCoords(move.from);
     const toPos = squareToCoords(move.to);
     const isKnight = movingEntry.type === 'n';
-    this.animatePieceMove(finalGroup, fromPos.x, fromPos.z, toPos.x, toPos.z, isKnight ? 0.55 : 0.2);
+    this.animatePieceMove(
+      finalEntry,
+      fromPos.x,
+      fromPos.z,
+      toPos.x,
+      toPos.z,
+      isKnight ? 0.36 : 0.015,
+    );
 
-    // Handle castling rook animation
     if (move.castleRook) {
       const rookEntry = this.pieceEntries.get(move.castleRook.from);
       if (rookEntry) {
         this.pieceEntries.delete(move.castleRook.from);
         rookEntry.square = move.castleRook.to;
         rookEntry.group.userData.square = move.castleRook.to;
-        rookEntry.group.traverse((obj) => {
+        rookEntry.bodyGroup.userData.square = move.castleRook.to;
+        rookEntry.bodyGroup.traverse((obj) => {
           obj.userData.square = move.castleRook!.to;
         });
         this.pieceEntries.set(move.castleRook.to, rookEntry);
         const rFrom = squareToCoords(move.castleRook.from);
         const rTo = squareToCoords(move.castleRook.to);
-        this.animatePieceMove(rookEntry.group, rFrom.x, rFrom.z, rTo.x, rTo.z, 0.22);
+        this.animatePieceMove(rookEntry, rFrom.x, rFrom.z, rTo.x, rTo.z, 0.015);
       }
     }
 
@@ -625,22 +830,16 @@ export class ChessBoardScene {
     }
     this.pieceEntries.clear();
 
-    // Also clear any leftover capture effects
     while (this.effectsGroup.children.length > 0) {
       this.effectsGroup.remove(this.effectsGroup.children[0]);
     }
 
     for (const p of pieces) {
-      const group = this.createPieceGroup(p.type, p.color, p.square);
+      const entry = this.createPieceGroup(p.type, p.color, p.square);
       const pos = squareToCoords(p.square);
-      group.position.set(pos.x, 0, pos.z);
-      this.piecesGroup.add(group);
-      this.pieceEntries.set(p.square, {
-        group,
-        square: p.square,
-        color: p.color,
-        type: p.type,
-      });
+      entry.group.position.set(pos.x, 0, pos.z);
+      this.piecesGroup.add(entry.group);
+      this.pieceEntries.set(p.square, entry);
     }
 
     this.refreshRaycastTargets();
@@ -652,38 +851,61 @@ export class ChessBoardScene {
       this.raycastTargets.push(sqMesh);
     }
     for (const entry of this.pieceEntries.values()) {
-      this.raycastTargets.push(entry.group);
+      this.raycastTargets.push(entry.bodyGroup);
     }
   }
 
   private animatePieceMove(
-    group: THREE.Group,
+    entry: PieceMeshEntry,
     x0: number,
     z0: number,
     x1: number,
     z1: number,
     arcHeight: number,
   ) {
-    this.animatingPieces.add(group);
-    this.addTween('piece', 210, (k) => {
+    this.animatingPieces.add(entry.group);
+    this.addTween('piece', 200, (k) => {
       const e = easeOutCubic(k);
-      group.position.x = x0 + (x1 - x0) * e;
-      group.position.z = z0 + (z1 - z0) * e;
-      group.position.y = Math.sin(k * Math.PI) * arcHeight;
+      entry.group.position.x = x0 + (x1 - x0) * e;
+      entry.group.position.z = z0 + (z1 - z0) * e;
+      entry.bodyGroup.position.y = Math.sin(k * Math.PI) * arcHeight;
+      const liftRatio = Math.sin(k * Math.PI);
+      entry.shadowMesh.scale.setScalar(1 - liftRatio * 0.16);
     }, () => {
-      this.animatingPieces.delete(group);
-      group.position.set(x1, 0, z1);
+      this.animatingPieces.delete(entry.group);
+      entry.group.position.set(x1, 0, z1);
+      entry.bodyGroup.position.y = 0;
+      entry.shadowMesh.scale.setScalar(1);
     });
   }
 
-  private animateCapture(group: THREE.Group) {
+  private animateCaptureFade(entry: PieceMeshEntry) {
+    const fadeMat = (entry.color === 'w' ? this.whiteMat : this.blackMat).clone();
+    fadeMat.transparent = true;
+    fadeMat.opacity = 1;
+    fadeMat.depthWrite = false;
+
+    const fadeShadowMat = this.pieceShadowMat.clone();
+    fadeShadowMat.opacity = 0.42;
+
+    entry.bodyGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.material = fadeMat;
+        obj.castShadow = false;
+      }
+    });
+    entry.shadowMesh.material = fadeShadowMat;
+
     this.addTween('piece', 180, (k) => {
       const e = easeOutCubic(k);
-      const s = Math.max(0.01, 1 - e);
-      group.scale.setScalar(s);
-      group.position.y = e * 0.25;
+      fadeMat.opacity = Math.max(0, 1 - e);
+      fadeShadowMat.opacity = 0.42 * Math.max(0, 1 - e);
+      entry.bodyGroup.scale.setScalar(1 - e * 0.14);
+      entry.bodyGroup.position.y = e * 0.12;
     }, () => {
-      this.effectsGroup.remove(group);
+      this.effectsGroup.remove(entry.group);
+      fadeMat.dispose();
+      fadeShadowMat.dispose();
     });
   }
 
@@ -695,45 +917,51 @@ export class ChessBoardScene {
   }) {
     const { selectedSquare, legalTargets, lastMove, checkedKingSquare } = params;
 
-    // Reset piece lift on non-selected pieces (without disturbing active move tweens)
+    // Gentle lift when selected while shadow remains grounded
     for (const [sq, entry] of this.pieceEntries.entries()) {
       if (this.animatingPieces.has(entry.group)) continue;
       const shouldLift = sq === selectedSquare && !this.reducedMotion;
-      entry.group.position.y = shouldLift ? 0.08 : 0;
+      entry.bodyGroup.position.y = shouldLift ? 0.095 : 0;
+      entry.shadowMesh.scale.setScalar(shouldLift ? 0.92 : 1);
     }
 
     if (lastMove) {
       const f = squareToCoords(lastMove.from);
       const t = squareToCoords(lastMove.to);
-      this.lastMoveFromMesh.position.set(f.x, 0.004, f.z);
-      this.lastMoveToMesh.position.set(t.x, 0.004, t.z);
-      this.lastMoveFromMesh.visible = true;
-      this.lastMoveToMesh.visible = true;
+      this.lastMoveFromOuterMesh.position.set(f.x, 0.004, f.z);
+      this.lastMoveFromInnerMesh.position.set(f.x, 0.005, f.z);
+      this.lastMoveToOuterMesh.position.set(t.x, 0.004, t.z);
+      this.lastMoveToInnerMesh.position.set(t.x, 0.005, t.z);
+      this.lastMoveFromOuterMesh.visible = true;
+      this.lastMoveFromInnerMesh.visible = true;
+      this.lastMoveToOuterMesh.visible = true;
+      this.lastMoveToInnerMesh.visible = true;
     } else {
-      this.lastMoveFromMesh.visible = false;
-      this.lastMoveToMesh.visible = false;
+      this.lastMoveFromOuterMesh.visible = false;
+      this.lastMoveFromInnerMesh.visible = false;
+      this.lastMoveToOuterMesh.visible = false;
+      this.lastMoveToInnerMesh.visible = false;
     }
 
     if (selectedSquare) {
       const s = squareToCoords(selectedSquare);
-      this.selectedFillMesh.position.set(s.x, 0.006, s.z);
-      this.selectedRingMesh.position.set(s.x, 0.008, s.z);
-      this.selectedFillMesh.visible = true;
-      this.selectedRingMesh.visible = true;
+      this.selectedRingOuterMesh.position.set(s.x, 0.006, s.z);
+      this.selectedRingInnerMesh.position.set(s.x, 0.007, s.z);
+      this.selectedRingOuterMesh.visible = true;
+      this.selectedRingInnerMesh.visible = true;
     } else {
-      this.selectedFillMesh.visible = false;
-      this.selectedRingMesh.visible = false;
+      this.selectedRingOuterMesh.visible = false;
+      this.selectedRingInnerMesh.visible = false;
     }
 
     if (checkedKingSquare) {
       const c = squareToCoords(checkedKingSquare);
-      this.checkMesh.position.set(c.x, 0.009, c.z);
+      this.checkMesh.position.set(c.x, 0.003, c.z);
       this.checkMesh.visible = true;
     } else {
       this.checkMesh.visible = false;
     }
 
-    // Rebuild legal move markers
     for (const m of this.legalMeshes) {
       this.highlightsGroup.remove(m);
     }
@@ -742,10 +970,10 @@ export class ChessBoardScene {
     for (const target of legalTargets) {
       const pos = squareToCoords(target.to);
       const mesh = new THREE.Mesh(
-        target.isCapture ? this.legalGeoRing : this.legalGeoDot,
+        this.legalQuadGeo,
         target.isCapture ? this.legalCaptureMat : this.legalDotMat,
       );
-      mesh.position.set(pos.x, 0.011, pos.z);
+      mesh.position.set(pos.x, 0.008, pos.z);
       this.highlightsGroup.add(mesh);
       this.legalMeshes.push(mesh);
     }
@@ -754,17 +982,11 @@ export class ChessBoardScene {
   }
 
   setLight(light: boolean) {
-    if (light) {
-      this.frameMat.color.setHex(0x28332c);
-      this.trimMat.color.setHex(0x4b6c54);
-      this.lightSqMat.color.setHex(0xede7d6);
-      this.darkSqMat.color.setHex(0x63896d);
-    } else {
-      this.frameMat.color.setHex(0x161a17);
-      this.trimMat.color.setHex(0x3a5843);
-      this.lightSqMat.color.setHex(0xe5decb);
-      this.darkSqMat.color.setHex(0x557a5f);
-    }
+    // Keep exact ivory #F0F2EE & charcoal #1A1A1A squares; gently tune frame & shadow opacity
+    this.lightSqMat.color.setHex(IVORY_HEX);
+    this.darkSqMat.color.setHex(CHARCOAL_HEX);
+    this.frameMat.color.setHex(light ? 0x161616 : 0x0e0e0e);
+    this.boardShadowMat.opacity = light ? 0.36 : 0.72;
     this.requestRender();
   }
 
@@ -775,10 +997,10 @@ export class ChessBoardScene {
     if (!animate || this.reducedMotion) {
       this.azimuth = homeAz;
       this.targetAzimuth = homeAz;
-      this.polar = 0.78;
-      this.targetPolar = 0.78;
-      this.zoomFactor = 1.0;
-      this.targetZoomFactor = 1.0;
+      this.polar = HOME_POLAR;
+      this.targetPolar = HOME_POLAR;
+      this.zoomFactor = HOME_ZOOM;
+      this.targetZoomFactor = HOME_ZOOM;
       this.updateCameraTransform();
       this.requestRender();
       return;
@@ -799,16 +1021,14 @@ export class ChessBoardScene {
 
   resetView() {
     const homeAz = this.playerOrientation === 'w' ? 0 : Math.PI;
-    const homePolar = 0.78;
-    const homeZoom = 1.0;
 
     if (this.reducedMotion) {
       this.azimuth = homeAz;
       this.targetAzimuth = homeAz;
-      this.polar = homePolar;
-      this.targetPolar = homePolar;
-      this.zoomFactor = homeZoom;
-      this.targetZoomFactor = homeZoom;
+      this.polar = HOME_POLAR;
+      this.targetPolar = HOME_POLAR;
+      this.zoomFactor = HOME_ZOOM;
+      this.targetZoomFactor = HOME_ZOOM;
       this.viewDirty = false;
       this.updateCameraTransform();
       this.requestRender();
@@ -816,7 +1036,6 @@ export class ChessBoardScene {
     }
 
     const startAz = this.azimuth;
-    // Shortest angular delta
     let deltaAz = ((homeAz - startAz + Math.PI) % (Math.PI * 2)) - Math.PI;
     if (deltaAz < -Math.PI) deltaAz += Math.PI * 2;
     const startPolar = this.polar;
@@ -824,22 +1043,22 @@ export class ChessBoardScene {
     this.viewDirty = false;
 
     this.tweens = this.tweens.filter((t) => t.kind !== 'camera');
-    this.addTween('camera', 480, (k) => {
+    this.addTween('camera', 460, (k) => {
       const e = easeInOutCubic(k);
       this.azimuth = startAz + deltaAz * e;
       this.targetAzimuth = this.azimuth;
-      this.polar = startPolar + (homePolar - startPolar) * e;
+      this.polar = startPolar + (HOME_POLAR - startPolar) * e;
       this.targetPolar = this.polar;
-      this.zoomFactor = startZoom + (homeZoom - startZoom) * e;
+      this.zoomFactor = startZoom + (HOME_ZOOM - startZoom) * e;
       this.targetZoomFactor = this.zoomFactor;
       this.updateCameraTransform();
     }, () => {
       this.azimuth = homeAz;
       this.targetAzimuth = homeAz;
-      this.polar = homePolar;
-      this.targetPolar = homePolar;
-      this.zoomFactor = homeZoom;
-      this.targetZoomFactor = homeZoom;
+      this.polar = HOME_POLAR;
+      this.targetPolar = HOME_POLAR;
+      this.zoomFactor = HOME_ZOOM;
+      this.targetZoomFactor = HOME_ZOOM;
       this.updateCameraTransform();
     });
     this.requestRender();
@@ -848,18 +1067,24 @@ export class ChessBoardScene {
   private fitDistance(): number {
     const aspect = Math.max(0.35, this.camera.aspect);
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-    // Board outer radius ~ 5.5 units
-    const radius = 5.45;
-    const distV = radius / Math.sin(vFov / 2);
-    const distH = radius / Math.sin(hFov / 2);
-    // Give slightly extra breathing room on narrow portrait screens so top/bottom controls never overlap
-    const pad = aspect < 1 ? 1.12 : 1.04;
-    return Math.max(distV, distH) * pad;
+    const tanV = Math.tan(vFov / 2);
+    const tanH = tanV * aspect;
+
+    // Conservative half-extent covering slim frame (+/-4.48) plus subtle breathing margin
+    const halfBoard = 4.65;
+    const sinP = Math.sin(this.polar);
+    const cosP = Math.cos(this.polar);
+
+    // Ensure front edge corners never clip horizontally on tablet portrait or phones
+    const needH = halfBoard / tanH + halfBoard * sinP;
+    // Ensure top king finials and front edge clear top/bottom HUD comfortably
+    const needV = (halfBoard * cosP + 0.9) / tanV + halfBoard * sinP;
+    const pad = aspect < 1 ? 1.09 : 1.07;
+    return Math.max(needH, needV) * pad;
   }
 
   private updateCameraTransform() {
-    const dist = clamp(this.fitDistance() * this.zoomFactor, 6.2, 26);
+    const dist = clamp(this.fitDistance() * this.zoomFactor, 5.8, 62);
     const sinP = Math.sin(this.polar);
     const cosP = Math.cos(this.polar);
     this.camera.position.set(
@@ -910,12 +1135,11 @@ export class ChessBoardScene {
         lastX: e.clientX,
         lastY: e.clientY,
         startedOnBoard: hitSquare !== null,
-        orbiting: hitSquare === null, // Empty space starts orbiting immediately
+        orbiting: hitSquare === null,
         movedPx: 0,
       };
       this.lastPinchDist = null;
     } else if (this.activePointers.size >= 2) {
-      // Switch to pinch zoom; cancel any tap candidate
       this.primaryPointer = null;
       this.lastPinchDist = this.computePinchDist();
     }
@@ -952,7 +1176,6 @@ export class ChessBoardScene {
     p.movedPx = Math.hypot(e.clientX - p.startX, e.clientY - p.startY);
 
     if (!p.orbiting && p.movedPx > 12) {
-      // Deliberate drag across the board transitions cleanly into orbit without triggering a tap
       p.orbiting = true;
     }
 
@@ -1009,9 +1232,16 @@ export class ChessBoardScene {
   }
 
   private computePinchDist(): number | null {
-    const pts = Array.from(this.activePointers.values());
-    if (pts.length < 2) return null;
-    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (this.activePointers.size < 2) return null;
+    let first: { x: number; y: number } | null = null;
+    for (const pt of this.activePointers.values()) {
+      if (!first) {
+        first = pt;
+      } else {
+        return Math.hypot(first.x - pt.x, first.y - pt.y);
+      }
+    }
+    return null;
   }
 
   private onWheel = (e: WheelEvent) => {
@@ -1059,24 +1289,24 @@ export class ChessBoardScene {
     const dt = this.lastAnimTick > 0 ? Math.min(0.05, (now - this.lastAnimTick) / 1000) : 1 / 60;
     this.lastAnimTick = now;
 
-    // Advance tweens
+    // Advance tweens in-place without allocating replacement arrays
     let hasMoreWork = false;
     if (this.tweens.length > 0) {
-      const active = this.tweens;
-      this.tweens = [];
-      for (const tw of active) {
+      let writeIdx = 0;
+      for (let i = 0; i < this.tweens.length; i++) {
+        const tw = this.tweens[i];
         const k = clamp((now - tw.start) / tw.dur, 0, 1);
         tw.step(k);
         if (k >= 1) {
           tw.done?.();
         } else {
-          this.tweens.push(tw);
+          this.tweens[writeIdx++] = tw;
         }
       }
-      if (this.tweens.length > 0) hasMoreWork = true;
+      this.tweens.length = writeIdx;
+      if (writeIdx > 0) hasMoreWork = true;
     }
 
-    // Smooth camera orbit/zoom damping (stops cleanly once settled)
     if (this.viewDirty) {
       const alpha = this.isSoftwareGl ? 1 : 1 - Math.exp(-16 * dt);
       this.azimuth += (this.targetAzimuth - this.azimuth) * alpha;
@@ -1155,12 +1385,22 @@ export class ChessBoardScene {
     this.ro.disconnect();
     this.mq?.removeEventListener?.('change', this.onMqChange);
 
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+
+    for (const tw of this.tweens) {
+      if (tw.kind === 'piece') {
+        tw.done?.();
+      }
+    }
+    this.tweens = [];
+    this.animatingPieces.clear();
 
     this.pieceGeos.dispose();
     for (const g of this.disposableGeos) g.dispose();

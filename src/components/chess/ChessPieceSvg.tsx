@@ -8,13 +8,13 @@ interface ChessPieceSvgProps {
 }
 
 /**
- * Crisp Staunton-style inline SVG piece silhouettes in cream & sage.
+ * Crisp Staunton-style inline SVG piece silhouettes in matte ivory (#F0F2EE) and near-black (#111111).
  * Avoids Unicode chess characters that may render as emoji on mobile devices.
  */
 export function ChessPieceSvg({ type, color, size = 22, className }: ChessPieceSvgProps) {
-  const fill = color === 'w' ? '#F4EFE0' : '#234734';
-  const stroke = color === 'w' ? '#3B4A3F' : '#8FB99C';
-  const detail = color === 'w' ? '#6D7A70' : '#A9CEB4';
+  const fill = color === 'w' ? '#F0F2EE' : '#141414';
+  const stroke = color === 'w' ? '#1A1A1A' : '#D4D6D2';
+  const detail = color === 'w' ? '#3A3A3A' : '#8E918B';
 
   return (
     <svg

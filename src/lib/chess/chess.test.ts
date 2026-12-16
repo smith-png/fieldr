@@ -16,6 +16,13 @@ import {
   validateUsername,
 } from './onlineLogic';
 import { createPieceGeometrySet, geometriesForPiece } from './pieces';
+import {
+  buildChessReportData,
+  buildChessReportHtml,
+  computeMaterialHistory,
+  renderBoardDiagramSvg,
+  renderMaterialGraphSvg,
+} from './report';
 
 describe('chess game state and rules', () => {
   it('handles kingside and queenside castling and reports rook movement', () => {
@@ -433,4 +440,107 @@ describe('online chess rules, lobby logic, and resync', () => {
     expect(parseChallengeOffer({ challengeId: 'c1', gameId: 'g1', fromSessionId: 's1', fromUsername: 'Alice', toSessionId: 's2', toUsername: 'Bob', expiresAt: 999999 })).not.toBeNull();
   });
 });
+
+describe('move-list notation and report material graph data', () => {
+  it('formats standard move-list notation pairs including captures, castling, and check', () => {
+    const game = new ChessGameState({ playerColor: 'w', difficulty: 'medium' });
+    const seq = [
+      { from: 'e2', to: 'e4' },     // 1. e4
+      { from: 'e7', to: 'e5' },     // 1... e5
+      { from: 'g1', to: 'f3' },     // 2. Nf3
+      { from: 'b8', to: 'c6' },     // 2... Nc6
+      { from: 'f1', to: 'b5' },     // 3. Bb5
+      { from: 'a7', to: 'a6' },     // 3... a6
+      { from: 'b5', to: 'c6' },     // 4. Bxc6
+      { from: 'd7', to: 'c6' },     // 4... dxc6
+      { from: 'e1', to: 'g1' },     // 5. O-O
+      { from: 'f8', to: 'c5' },     // 5... Bc5
+      { from: 'f3', to: 'e5' },     // 6. Nxe5
+      { from: 'c5', to: 'f2' },     // 6... Bxf2+
+    ] as const;
+
+    for (const m of seq) {
+      expect(game.makeMove({ from: m.from, to: m.to })).not.toBeNull();
+    }
+
+    const snap = game.getSnapshot();
+    expect(snap.movePairs).toEqual([
+      { moveNumber: 1, white: 'e4', black: 'e5' },
+      { moveNumber: 2, white: 'Nf3', black: 'Nc6' },
+      { moveNumber: 3, white: 'Bb5', black: 'a6' },
+      { moveNumber: 4, white: 'Bxc6', black: 'dxc6' },
+      { moveNumber: 5, white: 'O-O', black: 'Bc5' },
+      { moveNumber: 6, white: 'Nxe5', black: 'Bxf2+' },
+    ]);
+  });
+
+  it('computes per-half-move material balance graph points from move history without engine searches', () => {
+    const game = new ChessGameState({ playerColor: 'w', difficulty: 'hard' });
+    // 1. e4 d5 2. exd5 (+1 White) Qxf5? No, 2... Qxd5 (0) 3. Nc3 Qd8 4. Bb5+ c6
+    expect(game.makeMove({ from: 'e2', to: 'e4' })).not.toBeNull();
+    expect(game.makeMove({ from: 'd7', to: 'd5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'e4', to: 'd5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'd8', to: 'd5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'f1', to: 'b5' })).not.toBeNull(); // Bb5+
+
+    const snap = game.getSnapshot();
+    const series = computeMaterialHistory(snap.history);
+
+    expect(series).toHaveLength(6); // starting pos + 5 plies
+    expect(series[0]).toEqual({ ply: 0, moveNumber: 0, balance: 0, isCheck: false });
+    expect(series[1]).toMatchObject({ ply: 1, moveNumber: 1, side: 'w', san: 'e4', balance: 0, isCheck: false });
+    expect(series[2]).toMatchObject({ ply: 2, moveNumber: 1, side: 'b', san: 'd5', balance: 0, isCheck: false });
+    expect(series[3]).toMatchObject({ ply: 3, moveNumber: 2, side: 'w', san: 'exd5', balance: 1, isCheck: false });
+    expect(series[4]).toMatchObject({ ply: 4, moveNumber: 2, side: 'b', san: 'Qxd5', balance: 0, isCheck: false });
+    expect(series[5]).toMatchObject({ ply: 5, moveNumber: 3, side: 'w', san: 'Bb5+', balance: 0, isCheck: true });
+
+    const graphSvg = renderMaterialGraphSvg(series);
+    expect(graphSvg).toContain('<svg');
+    expect(graphSvg).toContain('<polyline');
+    expect(graphSvg).toContain('#B91C1C'); // check dot highlight
+    expect(graphSvg).toContain('White advantage');
+    expect(graphSvg).toContain('Black advantage');
+  });
+
+  it('builds anonymous light-paper HTML report at any point in a game without key moments or branding', () => {
+    const game = new ChessGameState({ playerColor: 'b', difficulty: 'easy' });
+    game.makeMove({ from: 'e2', to: 'e4' });
+    game.makeMove({ from: 'e7', to: 'e5' });
+    const snap = game.getSnapshot();
+
+    const data = buildChessReportData({
+      exportedAt: Date.UTC(2026, 3, 15, 10, 30),
+      durationMs: 125_000,
+      difficulty: snap.difficulty,
+      playMode: 'computer',
+      playerColor: snap.playerColor,
+      outcome: snap.outcome,
+      pieces: snap.pieces,
+      history: snap.history,
+      movePairs: snap.movePairs,
+      captured: snap.captured,
+      checkedKingSquare: snap.checkedKingSquare,
+    });
+
+    expect(data.resultLabel).toBe('In progress');
+    expect(data.difficultyLabel).toBe('Easy');
+    expect(data.durationLabel).toBe('2m 05s');
+    expect(data.moveCountLabel).toBe('1 move (2 half-moves)');
+
+    const boardSvg = renderBoardDiagramSvg(data);
+    expect(boardSvg).toContain('#F0F2EE');
+    expect(boardSvg).toContain('#1A1A1A');
+
+    const html = buildChessReportHtml(data);
+    expect(html).toContain('@page');
+    expect(html).toContain('size: A4');
+    expect(html).toContain('#F0F2EE');
+    expect(html).toContain('#0B0B0B');
+    expect(html).toContain('Syne Report');
+    expect(html).toContain('DM Sans Report');
+    expect(html).not.toContain('Fieldr');
+    expect(html.toLowerCase()).not.toContain('key moments');
+  });
+});
+
 
