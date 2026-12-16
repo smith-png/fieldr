@@ -11,10 +11,10 @@ import { canMove, hasWon, newBoard, slide, spawn, type Board, type Dir, type Til
 const KEY = 'fieldr-1024';
 const HAPTICS_KEY = 'game1024_haptics';
 const SWIPE_MIN_PX = 30;
-const TAP_MAX_PX = 10;
+const HOLD_MOVE_MAX_PX = 10;
 const CHEAT_HOLD_MS = 2000;
 const CHEAT_TOAST_MS = 1500;
-const DELETE_ANIM_MS = 150;
+const RETURN_ANIM_MS = 180;
 const MIN_ZOOM = 0.76;
 const MAX_ZOOM = 1.24;
 const ZOOM_STEP = 0.12;
@@ -54,34 +54,68 @@ export function hapticDurationForMergedValues(values: number[]): number | null {
   return max >= 1024 ? 14 : 10;
 }
 
-export function deleteTileAt(board: Board, tileId: number): { board: Board; deleted: Tile } | null {
-  const deleted = board.tiles.find((t) => t.id === tileId);
-  if (!deleted) return null;
-  return {
-    deleted,
-    board: {
-      ...board,
-      tiles: board.tiles.filter((t) => t.id !== tileId),
-    },
-  };
-}
+export type CheatDropOutcome =
+  | {
+      kind: 'merge';
+      board: Board;
+      ghosts: Tile[];
+      mergedIds: number[];
+      mergedValue: number;
+    }
+  | {
+      kind: 'move';
+      board: Board;
+      movedTileId: number;
+    };
 
-export function placeTwoAt(board: Board, r: number, c: number): Board | null {
-  if (r < 0 || r >= 4 || c < 0 || c >= 4) return null;
-  if (board.tiles.some((t) => t.r === r && t.c === c)) return null;
+export function applyCheatDrop(
+  board: Board,
+  draggedTileId: number,
+  targetR: number,
+  targetC: number,
+): CheatDropOutcome | null {
+  if (targetR < 0 || targetR >= 4 || targetC < 0 || targetC >= 4) return null;
+  const dragged = board.tiles.find((t) => t.id === draggedTileId);
+  if (!dragged) return null;
+  if (dragged.r === targetR && dragged.c === targetC) return null;
+
+  const occupant = board.tiles.find((t) => t.r === targetR && t.c === targetC);
+  if (!occupant) {
+    return {
+      kind: 'move',
+      movedTileId: dragged.id,
+      board: {
+        ...board,
+        tiles: board.tiles.map((t) => (t.id === dragged.id ? { ...t, r: targetR, c: targetC } : t)),
+      },
+    };
+  }
+
+  if (occupant.v !== dragged.v) return null;
+
+  const mergedValue = dragged.v * 2;
+  const mergedId = board.nextId;
   return {
-    ...board,
-    tiles: [...board.tiles, { id: board.nextId, v: 2, r, c }],
-    nextId: board.nextId + 1,
+    kind: 'merge',
+    mergedValue,
+    mergedIds: [mergedId],
+    ghosts: [
+      { ...dragged, r: targetR, c: targetC },
+      { ...occupant, r: targetR, c: targetC },
+    ],
+    board: {
+      tiles: [
+        ...board.tiles.filter((t) => t.id !== dragged.id && t.id !== occupant.id),
+        { id: mergedId, v: mergedValue, r: targetR, c: targetC },
+      ],
+      score: board.score + mergedValue,
+      nextId: board.nextId + 1,
+    },
   };
 }
 
 export function shouldUpdateBest(cheated: boolean, cheatMode: boolean): boolean {
   return !cheated && !cheatMode;
-}
-
-export function isTapMovement(dx: number, dy: number): boolean {
-  return Math.hypot(dx, dy) < TAP_MAX_PX;
 }
 
 interface State {
@@ -169,12 +203,10 @@ const CSS = `
 .g1024-new{animation:g1024-in 165ms 75ms backwards cubic-bezier(.22,1,.36,1)}
 .g1024-merge{animation:g1024-pop 190ms 75ms backwards cubic-bezier(.22,1,.36,1)}
 .g1024-hop{animation:g1024-hop 360ms ease-in-out both}
-.g1024-delete{animation:g1024-out 150ms cubic-bezier(.4,0,1,1) forwards}
 @keyframes g1024-in{from{opacity:0;transform:scale(.45)}to{opacity:1;transform:scale(1)}}
 @keyframes g1024-pop{0%{opacity:0;transform:scale(.76)}58%{opacity:1;transform:scale(1.11)}100%{opacity:1;transform:scale(1)}}
 @keyframes g1024-hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-14%)}}
-@keyframes g1024-out{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(.45)}}
-@media (prefers-reduced-motion:reduce){.g1024-cell{transition:none}.g1024-new,.g1024-merge,.g1024-hop,.g1024-delete{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.g1024-cell{transition:none}.g1024-new,.g1024-merge,.g1024-hop{animation:none!important}}
 `;
 
 function VibrateControlIcon({ off }: { off: boolean }) {
@@ -228,12 +260,18 @@ function Game1024Btn({
   );
 }
 
-interface PointerStart {
-  id: number;
-  x: number;
-  y: number;
-  tileId: number | null;
-  cell: { r: number; c: number } | null;
+interface DragState {
+  tileId: number;
+  value: number;
+  originR: number;
+  originC: number;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+  hoverCell: { r: number; c: number } | null;
+  returning: boolean;
 }
 
 export default function Game1024Page() {
@@ -247,26 +285,31 @@ export default function Game1024Page() {
   const [winReady, setWinReady] = useState(false);
   const [cheatMode, setCheatMode] = useState(false);
   const [cheatToast, setCheatToast] = useState<string | null>(null);
-  const [deletingTiles, setDeletingTiles] = useState<Tile[]>([]);
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [justDroppedId, setJustDroppedId] = useState<number | null>(null);
 
   const supportsHaptics = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
   const canvasRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const confettiRef = useRef<HTMLCanvasElement>(null);
 
   const activePointers = useRef<Set<number>>(new Set());
-  const swipeStart = useRef<PointerStart | null>(null);
+  const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const multiTouchCancelled = useRef(false);
   const lastVibratedSeq = useRef(0);
   const gameOverVibratedRef = useRef(false);
+
   const cheatModeRef = useRef(cheatMode);
   cheatModeRef.current = cheatMode;
   const boardRef = useRef(state.board);
   boardRef.current = state.board;
+  const dragRef = useRef(dragState);
+  dragRef.current = dragState;
 
   const scoreHoldRef = useRef<{ id: number; x: number; y: number; timer: number } | null>(null);
   const cheatToastTimerRef = useRef<number | null>(null);
-  const deleteTimersRef = useRef<number[]>([]);
+  const returnTimerRef = useRef<number | null>(null);
 
   const { board, ghosts, mergedIds, newIds, history, best, keepGoing, cheated, moveSeq, moveHapticMs } = state;
   const won = hasWon(board) && !keepGoing;
@@ -293,6 +336,19 @@ export default function Game1024Page() {
     }
   }, []);
 
+  const clearReturnTimer = useCallback(() => {
+    if (returnTimerRef.current != null) {
+      window.clearTimeout(returnTimerRef.current);
+      returnTimerRef.current = null;
+    }
+  }, []);
+
+  const clearDrag = useCallback(() => {
+    clearReturnTimer();
+    dragRef.current = null;
+    setDragState(null);
+  }, [clearReturnTimer]);
+
   const showCheatToast = useCallback((message: string) => {
     if (cheatToastTimerRef.current != null) {
       window.clearTimeout(cheatToastTimerRef.current);
@@ -304,60 +360,99 @@ export default function Game1024Page() {
     }, CHEAT_TOAST_MS);
   }, []);
 
-  const clearDeletingTiles = useCallback(() => {
-    for (const id of deleteTimersRef.current) {
-      window.clearTimeout(id);
-    }
-    deleteTimersRef.current = [];
-    setDeletingTiles([]);
-  }, []);
-
   useEffect(() => {
     return () => {
       clearScoreHold();
+      clearReturnTimer();
       if (cheatToastTimerRef.current != null) {
         window.clearTimeout(cheatToastTimerRef.current);
       }
-      for (const id of deleteTimersRef.current) {
-        window.clearTimeout(id);
-      }
     };
-  }, [clearScoreHold]);
+  }, [clearScoreHold, clearReturnTimer]);
 
-  const move = useCallback((dir: Dir) => {
-    setState((s) => {
-      if (hasWon(s.board) && !s.keepGoing) return s;
-      const out = slide(s.board, dir);
-      if (!out) return s;
-      const next = spawn(out);
-      const mergedValues = out.mergedIds.map((id) => out.tiles.find((t) => t.id === id)?.v ?? 0);
-      const spawnedId = next.nextId > out.nextId ? next.nextId - 1 : null;
-      const isCheatActive = cheatModeRef.current;
-      const fair = shouldUpdateBest(s.cheated, isCheatActive);
-      return {
-        ...s,
-        board: { tiles: next.tiles, score: next.score, nextId: next.nextId },
-        ghosts: out.ghosts,
-        mergedIds: out.mergedIds,
-        newIds: spawnedId != null ? [spawnedId] : [],
-        history: [...s.history, s.board],
-        best: fair ? Math.max(s.best, next.score) : s.best,
-        cheated: s.cheated || isCheatActive,
-        moveSeq: s.moveSeq + 1,
-        moveHapticMs: hapticDurationForMergedValues(mergedValues),
-      };
+  useEffect(() => {
+    if (justDroppedId == null) return;
+    const raf = window.requestAnimationFrame(() => {
+      setJustDroppedId(null);
     });
+    return () => window.cancelAnimationFrame(raf);
+  }, [justDroppedId]);
+
+  const getCellAtPoint = useCallback((clientX: number, clientY: number): { r: number; c: number } | null => {
+    const grid = gridRef.current;
+    if (!grid) return null;
+    const rect = grid.getBoundingClientRect();
+    if (
+      rect.width <= 0 ||
+      rect.height <= 0 ||
+      clientX < rect.left ||
+      clientX >= rect.right ||
+      clientY < rect.top ||
+      clientY >= rect.bottom
+    ) {
+      return null;
+    }
+    const c = Math.min(3, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * 4)));
+    const r = Math.min(3, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * 4)));
+    return { r, c };
   }, []);
 
+  const startReturnGlide = useCallback(() => {
+    const current = dragRef.current;
+    if (!current) return;
+    clearReturnTimer();
+    if (systemPrefersReducedMotion()) {
+      clearDrag();
+      return;
+    }
+    const returningDrag: DragState = { ...current, dx: 0, dy: 0, hoverCell: null, returning: true };
+    dragRef.current = returningDrag;
+    setDragState(returningDrag);
+    returnTimerRef.current = window.setTimeout(() => {
+      returnTimerRef.current = null;
+      dragRef.current = null;
+      setDragState(null);
+    }, RETURN_ANIM_MS);
+  }, [clearDrag, clearReturnTimer]);
+
+  const move = useCallback(
+    (dir: Dir) => {
+      clearDrag();
+      setState((s) => {
+        if (hasWon(s.board) && !s.keepGoing) return s;
+        const out = slide(s.board, dir);
+        if (!out) return s;
+        const next = spawn(out);
+        const mergedValues = out.mergedIds.map((id) => out.tiles.find((t) => t.id === id)?.v ?? 0);
+        const spawnedId = next.nextId > out.nextId ? next.nextId - 1 : null;
+        const isCheatActive = cheatModeRef.current;
+        const fair = shouldUpdateBest(s.cheated, isCheatActive);
+        return {
+          ...s,
+          board: { tiles: next.tiles, score: next.score, nextId: next.nextId },
+          ghosts: out.ghosts,
+          mergedIds: out.mergedIds,
+          newIds: spawnedId != null ? [spawnedId] : [],
+          history: [...s.history, s.board],
+          best: fair ? Math.max(s.best, next.score) : s.best,
+          cheated: s.cheated || isCheatActive,
+          moveSeq: s.moveSeq + 1,
+          moveHapticMs: hapticDurationForMergedValues(mergedValues),
+        };
+      });
+    },
+    [clearDrag],
+  );
+
   const newGame = () => {
+    clearDrag();
     setWinReady(false);
-    clearDeletingTiles();
     setState((s) => fresh(s.best, true));
   };
 
   const undo = () => {
+    clearDrag();
     setWinReady(false);
-    clearDeletingTiles();
     setState((s) =>
       s.history.length
         ? {
@@ -372,61 +467,6 @@ export default function Game1024Page() {
         : s,
     );
   };
-
-  const handleCheatTap = useCallback(
-    (tileId: number | null, cell: { r: number; c: number } | null) => {
-      if (!cheatModeRef.current) return;
-      if (hasWon(boardRef.current) && !state.keepGoing) return;
-
-      if (tileId != null) {
-        const targetTile = boardRef.current.tiles.find((t) => t.id === tileId);
-        if (!targetTile) return;
-        setState((s) => {
-          if (hasWon(s.board) && !s.keepGoing) return s;
-          const res = deleteTileAt(s.board, tileId);
-          if (!res) return s;
-          return {
-            ...s,
-            board: res.board,
-            ghosts: [],
-            mergedIds: [],
-            newIds: [],
-            history: [...s.history, s.board],
-            cheated: true,
-            moveHapticMs: null,
-          };
-        });
-        if (!systemPrefersReducedMotion()) {
-          setDeletingTiles((prev) => [...prev, targetTile]);
-          const timer = window.setTimeout(() => {
-            deleteTimersRef.current = deleteTimersRef.current.filter((t) => t !== timer);
-            setDeletingTiles((prev) => prev.filter((t) => t.id !== targetTile.id));
-          }, DELETE_ANIM_MS);
-          deleteTimersRef.current.push(timer);
-        }
-        return;
-      }
-
-      if (cell) {
-        setState((s) => {
-          if (hasWon(s.board) && !s.keepGoing) return s;
-          const nextBoard = placeTwoAt(s.board, cell.r, cell.c);
-          if (!nextBoard) return s;
-          return {
-            ...s,
-            board: nextBoard,
-            ghosts: [],
-            mergedIds: [],
-            newIds: [s.board.nextId],
-            history: [...s.history, s.board],
-            cheated: true,
-            moveHapticMs: null,
-          };
-        });
-      }
-    },
-    [state.keepGoing],
-  );
 
   const toggleHaptics = () => {
     setHaptics((prev) => {
@@ -490,12 +530,12 @@ export default function Game1024Page() {
     return () => window.clearTimeout(id);
   }, [won]);
 
-  // Prevent browser scroll / pull-to-refresh while swiping on touch devices.
+  // Prevent browser scroll / pull-to-refresh while swiping or dragging on touch devices.
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onTouchMove = (e: TouchEvent) => {
-      if (swipeStart.current || scoreHoldRef.current || activePointers.current.size > 0) {
+      if (swipeStart.current || dragRef.current || scoreHoldRef.current || activePointers.current.size > 0) {
         e.preventDefault();
       }
     };
@@ -546,13 +586,157 @@ export default function Game1024Page() {
       const next = !cheatModeRef.current;
       cheatModeRef.current = next;
       setCheatMode(next);
-      if (next) {
-        setState((s) => (s.cheated ? s : { ...s, cheated: true }));
+      if (!next) {
+        clearDrag();
       }
       vibrateRef.current(10);
       showCheatToast(next ? 'Cheat mode on' : 'Cheat mode off');
     }, CHEAT_HOLD_MS);
     scoreHoldRef.current = { id: pointerId, x, y, timer };
+  };
+
+  const handleTilePointerDown = (t: Tile, e: React.PointerEvent<HTMLDivElement>) => {
+    if (!cheatModeRef.current || won) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    activePointers.current.add(e.pointerId);
+    e.stopPropagation();
+
+    if (activePointers.current.size > 1) {
+      multiTouchCancelled.current = true;
+      swipeStart.current = null;
+      clearScoreHold();
+      startReturnGlide();
+      return;
+    }
+
+    clearReturnTimer();
+    multiTouchCancelled.current = false;
+    swipeStart.current = null;
+    e.preventDefault();
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore synthetic pointer capture failures */
+    }
+
+    const nextDrag: DragState = {
+      tileId: t.id,
+      value: t.v,
+      originR: t.r,
+      originC: t.c,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      dx: 0,
+      dy: 0,
+      hoverCell: getCellAtPoint(e.clientX, e.clientY) ?? { r: t.r, c: t.c },
+      returning: false,
+    };
+    dragRef.current = nextDrag;
+    setDragState(nextDrag);
+  };
+
+  const handleTilePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const current = dragRef.current;
+    if (!current || current.returning || current.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    e.preventDefault();
+
+    const updated: DragState = {
+      ...current,
+      dx: e.clientX - current.startX,
+      dy: e.clientY - current.startY,
+      hoverCell: getCellAtPoint(e.clientX, e.clientY),
+    };
+    dragRef.current = updated;
+    setDragState(updated);
+  };
+
+  const handleTilePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== e.pointerId) return;
+
+    e.stopPropagation();
+    activePointers.current.delete(e.pointerId);
+
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const wasMultiTouch = multiTouchCancelled.current;
+    if (activePointers.current.size === 0) {
+      multiTouchCancelled.current = false;
+    }
+
+    if (current.returning) return;
+    if (wasMultiTouch || !cheatModeRef.current || won) {
+      startReturnGlide();
+      return;
+    }
+
+    const dropCell = getCellAtPoint(e.clientX, e.clientY);
+    if (!dropCell) {
+      startReturnGlide();
+      return;
+    }
+
+    const outcome = applyCheatDrop(boardRef.current, current.tileId, dropCell.r, dropCell.c);
+    if (!outcome) {
+      startReturnGlide();
+      return;
+    }
+
+    clearDrag();
+    if (outcome.kind === 'move') {
+      setJustDroppedId(outcome.movedTileId);
+    }
+
+    setState((s) => {
+      if (hasWon(s.board) && !s.keepGoing) return s;
+      const recheck = applyCheatDrop(s.board, current.tileId, dropCell.r, dropCell.c);
+      if (!recheck) return s;
+      if (recheck.kind === 'move') {
+        return {
+          ...s,
+          board: recheck.board,
+          ghosts: [],
+          mergedIds: [],
+          newIds: [],
+          history: [...s.history, s.board],
+          cheated: true,
+          moveHapticMs: null,
+        };
+      }
+      return {
+        ...s,
+        board: recheck.board,
+        ghosts: recheck.ghosts,
+        mergedIds: recheck.mergedIds,
+        newIds: [],
+        history: [...s.history, s.board],
+        cheated: true,
+        moveSeq: s.moveSeq + 1,
+        moveHapticMs: hapticDurationForMergedValues([recheck.mergedValue]),
+      };
+    });
+  };
+
+  const handleTilePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const current = dragRef.current;
+    if (!current || current.pointerId !== e.pointerId) return;
+
+    e.stopPropagation();
+    activePointers.current.delete(e.pointerId);
+    if (activePointers.current.size === 0) {
+      multiTouchCancelled.current = false;
+    }
+    startReturnGlide();
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -563,6 +747,9 @@ export default function Game1024Page() {
       multiTouchCancelled.current = true;
       swipeStart.current = null;
       clearScoreHold();
+      if (dragRef.current && !dragRef.current.returning) {
+        startReturnGlide();
+      }
       return;
     }
 
@@ -578,16 +765,13 @@ export default function Game1024Page() {
       return;
     }
 
-    const tileEl = target.closest<HTMLElement>('[data-tile-id]');
-    const cellEl = target.closest<HTMLElement>('[data-cell-r]');
-    const tileId = tileEl?.dataset.tileId ? Number(tileEl.dataset.tileId) : null;
-    const cell =
-      cellEl?.dataset.cellR != null && cellEl?.dataset.cellC != null
-        ? { r: Number(cellEl.dataset.cellR), c: Number(cellEl.dataset.cellC) }
-        : null;
+    if (cheatModeRef.current && target.closest('[data-tile-id]')) {
+      swipeStart.current = null;
+      return;
+    }
 
     multiTouchCancelled.current = false;
-    swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY, tileId, cell };
+    swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -598,7 +782,7 @@ export default function Game1024Page() {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (scoreHoldRef.current?.id === e.pointerId) {
-      if (!isTapMovement(e.clientX - scoreHoldRef.current.x, e.clientY - scoreHoldRef.current.y)) {
+      if (Math.hypot(e.clientX - scoreHoldRef.current.x, e.clientY - scoreHoldRef.current.y) >= HOLD_MOVE_MAX_PX) {
         clearScoreHold();
       }
       e.preventDefault();
@@ -635,14 +819,6 @@ export default function Game1024Page() {
 
     const dx = e.clientX - from.x;
     const dy = e.clientY - from.y;
-
-    if (isTapMovement(dx, dy)) {
-      if (cheatModeRef.current && !won && !over) {
-        handleCheatTap(from.tileId, from.cell);
-      }
-      return;
-    }
-
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_MIN_PX) return;
 
     move(Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
@@ -661,6 +837,7 @@ export default function Game1024Page() {
   );
 
   const showOverlay = (won && winReady) || over;
+  const activeDrag = dragState && !dragState.returning ? dragState : null;
 
   const boardStyle = {
     '--g-zoom': zoom,
@@ -672,7 +849,7 @@ export default function Game1024Page() {
       : 'inset 0 2px 8px rgba(17, 17, 17, 0.10), 0 14px 32px -20px rgba(17, 17, 17, 0.18)',
   } as React.CSSProperties;
 
-  const emptyCellStyle: React.CSSProperties = {
+  const baseEmptyCellStyle: React.CSSProperties = {
     backgroundColor: dark ? '#262A26' : '#C7CFC5',
     border: dark ? '1px solid rgba(240, 242, 238, 0.08)' : '1px solid rgba(17, 17, 17, 0.09)',
     boxShadow: dark ? 'inset 0 2px 5px rgba(0, 0, 0, 0.35)' : 'inset 0 2px 4px rgba(17, 17, 17, 0.08)',
@@ -702,19 +879,54 @@ export default function Game1024Page() {
           className="relative aspect-square w-[min(94vw,calc(min(92vw,100dvh-17.5rem,34rem)*var(--g-zoom)),calc(100dvh-17rem))] shrink-0 rounded-[1.25rem] transition-[width] duration-150 ease-out sm:w-[min(84vw,calc(min(84vw,100dvh-10.5rem,34rem)*var(--g-zoom)),calc(100dvh-10rem),42rem)]"
           style={boardStyle}
         >
-          <div className="absolute inset-[2cqw]">
+          <div ref={gridRef} className="absolute inset-[2cqw]">
             {Array.from({ length: 16 }, (_, i) => {
               const r = Math.floor(i / 4);
               const c = i % 4;
+              const occupant = activeDrag
+                ? board.tiles.find((t) => t.id !== activeDrag.tileId && t.r === r && t.c === c)
+                : undefined;
+              const isOrigin = activeDrag ? r === activeDrag.originR && c === activeDrag.originC : false;
+              const isValidEmpty = activeDrag != null && !occupant && !isOrigin;
+              const isHovered = activeDrag?.hoverCell?.r === r && activeDrag?.hoverCell?.c === c;
+
+              let cellStyle: React.CSSProperties = baseEmptyCellStyle;
+              if (activeDrag) {
+                if (isValidEmpty) {
+                  cellStyle = {
+                    ...baseEmptyCellStyle,
+                    backgroundColor: isHovered
+                      ? dark
+                        ? '#2A3A30'
+                        : '#B4D5C2'
+                      : baseEmptyCellStyle.backgroundColor,
+                    border: isHovered ? '1.5px solid #2FBF71' : '1.5px solid #047554',
+                  };
+                } else if (isOrigin) {
+                  cellStyle = {
+                    ...baseEmptyCellStyle,
+                    border: isHovered
+                      ? dark
+                        ? '1.5px solid rgba(240, 242, 238, 0.28)'
+                        : '1.5px solid rgba(17, 17, 17, 0.28)'
+                      : baseEmptyCellStyle.border,
+                    opacity: 0.72,
+                  };
+                } else if (occupant && occupant.v !== activeDrag.value) {
+                  cellStyle = {
+                    ...baseEmptyCellStyle,
+                    opacity: isHovered ? 0.85 : 0.6,
+                  };
+                }
+              }
+
               return (
                 <div
                   key={i}
-                  data-cell-r={r}
-                  data-cell-c={c}
                   className="g1024-cell"
                   style={{ left: `${c * 25}%`, top: `${r * 25}%` }}
                 >
-                  <div className="h-full w-full rounded-[3cqw]" style={emptyCellStyle} />
+                  <div className="h-full w-full rounded-[3cqw] transition-[border-color,opacity,background-color] duration-100" style={cellStyle} />
                 </div>
               );
             })}
@@ -723,55 +935,80 @@ export default function Game1024Page() {
               const isMerged = !ghost && mergedIds.includes(t.id);
               const isNew = !ghost && !isMerged && newIds.includes(t.id);
               const animClass = won ? 'g1024-hop' : isMerged ? 'g1024-merge' : isNew ? 'g1024-new' : '';
+
+              const isDragged = !ghost && dragState?.tileId === t.id;
+              const isReturning = isDragged && dragState?.returning;
+              const isOtherDuringDrag = !ghost && activeDrag != null && activeDrag.tileId !== t.id;
+              const isValidMergeTarget = isOtherDuringDrag && t.v === activeDrag.value;
+              const isHoveredTarget =
+                isOtherDuringDrag && activeDrag.hoverCell?.r === t.r && activeDrag.hoverCell?.c === t.c;
+
+              const outerStyle: React.CSSProperties = {
+                left: `${t.c * 25}%`,
+                top: `${t.r * 25}%`,
+                zIndex: isDragged ? 10 : ghost ? 1 : 2,
+                touchAction: 'none',
+              };
+
+              if (isDragged && dragState) {
+                const dragScale = isReturning || reducedMotion ? 1 : 1.06;
+                outerStyle.transform = `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(${dragScale})`;
+                outerStyle.transition = isReturning
+                  ? reducedMotion
+                    ? 'none'
+                    : `transform ${RETURN_ANIM_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+                  : 'none';
+              } else if (justDroppedId === t.id) {
+                outerStyle.transition = 'none';
+              }
+
+              const tileStyle: React.CSSProperties = {
+                backgroundColor: bg,
+                color: fg,
+                border:
+                  t.v === 2 && !dark
+                    ? '1px solid rgba(17, 17, 17, 0.16)'
+                    : '1px solid rgba(255, 255, 255, 0.08)',
+                animationDelay: won ? `${(t.r + t.c) * 70}ms` : undefined,
+                fontFamily: GAME1024_FONT_FAMILY,
+                fontWeight: 400,
+                fontSize: tileFontSize(t.v),
+              };
+
+              if (isDragged && !isReturning) {
+                tileStyle.boxShadow = '0 14px 28px -6px rgba(0, 0, 0, 0.55)';
+              } else if (isOtherDuringDrag) {
+                if (isValidMergeTarget) {
+                  tileStyle.outline = isHoveredTarget ? '2px solid #A5CF8E' : '1.5px solid #2FBF71';
+                  tileStyle.outlineOffset = '1px';
+                  if (isHoveredTarget) {
+                    tileStyle.boxShadow = '0 0 0 3px rgba(47, 191, 113, 0.25)';
+                  }
+                } else {
+                  tileStyle.opacity = isHoveredTarget ? 0.58 : 0.42;
+                  if (isHoveredTarget) {
+                    tileStyle.outline = dark
+                      ? '1.5px solid rgba(240, 242, 238, 0.35)'
+                      : '1.5px solid rgba(17, 17, 17, 0.35)';
+                    tileStyle.outlineOffset = '1px';
+                  }
+                }
+              }
+
               return (
                 <div
                   key={t.id}
                   data-tile-id={ghost ? undefined : t.id}
-                  className={`g1024-cell${ghost ? ' pointer-events-none' : ''}`}
-                  style={{ left: `${t.c * 25}%`, top: `${t.r * 25}%`, zIndex: ghost ? 1 : 2 }}
+                  className={`g1024-cell touch-none${ghost ? ' pointer-events-none' : ''}`}
+                  style={outerStyle}
+                  onPointerDown={ghost ? undefined : (e) => handleTilePointerDown(t, e)}
+                  onPointerMove={ghost ? undefined : handleTilePointerMove}
+                  onPointerUp={ghost ? undefined : handleTilePointerUp}
+                  onPointerCancel={ghost ? undefined : handleTilePointerCancel}
                 >
                   <div
-                    className={`flex h-full w-full items-center justify-center rounded-[3cqw] ${animClass}`}
-                    style={{
-                      backgroundColor: bg,
-                      color: fg,
-                      border:
-                        t.v === 2 && !dark
-                          ? '1px solid rgba(17, 17, 17, 0.16)'
-                          : '1px solid rgba(255, 255, 255, 0.08)',
-                      animationDelay: won ? `${(t.r + t.c) * 70}ms` : undefined,
-                      fontFamily: GAME1024_FONT_FAMILY,
-                      fontWeight: 400,
-                      fontSize: tileFontSize(t.v),
-                    }}
-                  >
-                    {t.v}
-                  </div>
-                </div>
-              );
-            })}
-            {deletingTiles.map((t) => {
-              const [bg, fg] = tileColors(t.v);
-              return (
-                <div
-                  key={`del-${t.id}`}
-                  className="g1024-cell pointer-events-none"
-                  style={{ left: `${t.c * 25}%`, top: `${t.r * 25}%`, zIndex: 3 }}
-                  aria-hidden="true"
-                >
-                  <div
-                    className="g1024-delete flex h-full w-full items-center justify-center rounded-[3cqw]"
-                    style={{
-                      backgroundColor: bg,
-                      color: fg,
-                      border:
-                        t.v === 2 && !dark
-                          ? '1px solid rgba(17, 17, 17, 0.16)'
-                          : '1px solid rgba(255, 255, 255, 0.08)',
-                      fontFamily: GAME1024_FONT_FAMILY,
-                      fontWeight: 400,
-                      fontSize: tileFontSize(t.v),
-                    }}
+                    className={`flex h-full w-full items-center justify-center rounded-[3cqw] transition-opacity duration-100 ${animClass}`}
+                    style={tileStyle}
                   >
                     {t.v}
                   </div>

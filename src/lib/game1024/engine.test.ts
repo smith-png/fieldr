@@ -3,10 +3,8 @@ import { canMove, hasWon, newBoard, slide, spawn, type Board } from './engine';
 import {
   GAME1024_FONT_FAMILY,
   GAME1024_OUTLINE_BTN_CLASS,
-  deleteTileAt,
+  applyCheatDrop,
   hapticDurationForMergedValues,
-  isTapMovement,
-  placeTwoAt,
   shouldUpdateBest,
   tileColors,
 } from '../../pages/Game1024Page';
@@ -83,29 +81,42 @@ describe('1024 visual and haptic helpers', () => {
     expect(hapticDurationForMergedValues([2048])).toBe(14);
   });
 
-  it('supports cheat tile deletion, placing a 2 on empty cells, best-score fairness, and tap thresholds', () => {
-    const board = first(2, 4);
-    const deleted = deleteTileAt(board, 1);
-    expect(deleted).not.toBeNull();
-    expect(deleted!.deleted.v).toBe(2);
-    expect(deleted!.board.tiles).toEqual([{ id: 2, v: 4, r: 0, c: 1 }]);
-    expect(deleteTileAt(board, 999)).toBeNull();
+  it('supports cheat drag-and-drop merge, move to empty cell, reject mismatch, and best-score fairness', () => {
+    const board = first(32, 32, 16);
+    // Drop on same cell -> no-op null
+    expect(applyCheatDrop(board, 1, 0, 0)).toBeNull();
+    // Drop outside board -> null
+    expect(applyCheatDrop(board, 1, -1, 0)).toBeNull();
+    expect(applyCheatDrop(board, 1, 0, 4)).toBeNull();
+    // Drop on different value -> reject null
+    expect(applyCheatDrop(board, 1, 0, 2)).toBeNull();
 
-    expect(placeTwoAt(board, 0, 1)).toBeNull();
-    expect(placeTwoAt(board, -1, 0)).toBeNull();
-    const placed = placeTwoAt(deleted!.board, 0, 0);
-    expect(placed).not.toBeNull();
-    expect(placed!.nextId).toBe(board.nextId + 1);
-    expect(placed!.tiles).toContainEqual({ id: board.nextId, v: 2, r: 0, c: 0 });
+    // Drop on same value -> merge, double value, update score, no extra spawned tile
+    const merged = applyCheatDrop(board, 1, 0, 1);
+    expect(merged).not.toBeNull();
+    expect(merged!.kind).toBe('merge');
+    if (merged?.kind === 'merge') {
+      expect(merged.mergedValue).toBe(64);
+      expect(merged.board.score).toBe(64);
+      expect(merged.board.tiles).toHaveLength(2);
+      expect(merged.board.tiles).toContainEqual({ id: board.nextId, v: 64, r: 0, c: 1 });
+      expect(merged.ghosts).toHaveLength(2);
+      expect(hapticDurationForMergedValues([merged.mergedValue])).toBe(10);
+    }
+
+    // Drop on empty cell -> moves there, no new tile spawned, score unchanged
+    const moved = applyCheatDrop(board, 1, 2, 3);
+    expect(moved).not.toBeNull();
+    expect(moved!.kind).toBe('move');
+    if (moved?.kind === 'move') {
+      expect(moved.board.score).toBe(0);
+      expect(moved.board.tiles).toHaveLength(3);
+      expect(moved.board.tiles).toContainEqual({ id: 1, v: 32, r: 2, c: 3 });
+    }
 
     expect(shouldUpdateBest(false, false)).toBe(true);
     expect(shouldUpdateBest(true, false)).toBe(false);
     expect(shouldUpdateBest(false, true)).toBe(false);
     expect(shouldUpdateBest(true, true)).toBe(false);
-
-    expect(isTapMovement(0, 0)).toBe(true);
-    expect(isTapMovement(6, 7)).toBe(true);
-    expect(isTapMovement(10, 0)).toBe(false);
-    expect(isTapMovement(8, 8)).toBe(false);
   });
 });
