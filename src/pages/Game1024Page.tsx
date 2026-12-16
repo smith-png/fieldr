@@ -42,7 +42,7 @@ function load(): State {
 }
 
 /* Shrinks the number as it gains digits so it stays inside the fallback tile. */
-const fallbackFontSize = (v: number) => `${[9, 9, 9, 7, 5.6, 4.6][Math.min(String(v).length - 1, 5)]}cqw`;
+const fallbackFontSize = (v: number) => `${[12.5, 12, 10.5, 8.8, 7.2, 6.0][Math.min(String(v).length - 1, 5)]}cqw`;
 
 const KEYS: Record<string, Dir> = {
   arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right',
@@ -83,8 +83,8 @@ function FallbackBoard({
       onPointerCancel={() => (start.current = null)}
     >
       <div
-        className="relative aspect-square w-[min(100vw-2rem,100dvh-13rem,34rem)] rounded-2xl bg-[var(--st-ink)]/5"
-        style={{ containerType: 'size' }}
+        className="relative aspect-square w-[min(92vw,100dvh-16rem,34rem)] rounded-2xl"
+        style={{ containerType: 'size', background: dark ? '#0C110D' : '#C4CEC3' }}
       >
         <div className="absolute inset-[2cqw]">
           {Array.from({ length: 16 }, (_, i) => (
@@ -93,11 +93,11 @@ function FallbackBoard({
               className="absolute h-1/4 w-1/4 p-[1.2cqw]"
               style={{ transform: `translate(${(i % 4) * 100}%, ${Math.floor(i / 4) * 100}%)` }}
             >
-              <div className="h-full w-full rounded-[3cqw] bg-[var(--st-ink)]/[0.05]" />
+              <div className="h-full w-full rounded-[3cqw]" style={{ background: dark ? '#070A08' : '#B0BCB0' }} />
             </div>
           ))}
           {shown.map(({ t, ghost }) => {
-            const [bg, fg] = tileColors(t.v, dark);
+            const [bg, fg] = tileColors(t.v);
             return (
               <div
                 key={t.id}
@@ -106,7 +106,14 @@ function FallbackBoard({
               >
                 <div
                   className="flex h-full w-full items-center justify-center rounded-[3cqw]"
-                  style={{ background: bg, color: fg, fontFamily: GAME1024_FONT_FAMILY, fontWeight: 400, fontSize: fallbackFontSize(t.v) }}
+                  style={{
+                    background: bg,
+                    color: fg,
+                    border: t.v === 2 && !dark ? '1px solid #9AA899' : undefined,
+                    fontFamily: GAME1024_FONT_FAMILY,
+                    fontWeight: 400,
+                    fontSize: fallbackFontSize(t.v),
+                  }}
                 >
                   {t.v}
                 </div>
@@ -299,7 +306,7 @@ export default function Game1024Page() {
       >
         <div className="pointer-events-auto flex flex-wrap justify-end gap-1.5">
           <StageBtn
-            primary
+            tone="amber"
             alwaysShowLabel
             label="New game"
             icon={StageIcon.reset}
@@ -308,6 +315,7 @@ export default function Game1024Page() {
             onClick={newGame}
           />
           <StageBtn
+            tone="sage"
             alwaysShowLabel
             label="Undo"
             icon={StageIcon.undo}
@@ -321,16 +329,18 @@ export default function Game1024Page() {
 
       {/* view controls & theme */}
       <div
-        className="absolute left-4 z-10 bottom-[calc(7.25rem+env(safe-area-inset-bottom))] flex flex-col gap-1.5 sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))]"
+        className="absolute left-4 z-10 flex flex-col gap-1.5"
+        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
       >
         {!webglFailed && (
           <>
-            <StageIconBtn label="Straighten view" icon={StageIcon.straight} onClick={() => sceneRef.current?.straighten()} />
-            <StageIconBtn label="Zoom in" icon={StageIcon.plus} onClick={() => sceneRef.current?.zoomBy(1 / 1.18)} />
-            <StageIconBtn label="Zoom out" icon={StageIcon.minus} onClick={() => sceneRef.current?.zoomBy(1.18)} />
+            <StageIconBtn tone="sage" label="Straighten view" icon={StageIcon.straight} onClick={() => sceneRef.current?.straighten()} />
+            <StageIconBtn tone="sage" label="Zoom in" icon={StageIcon.plus} onClick={() => sceneRef.current?.zoomBy(1 / 1.18)} />
+            <StageIconBtn tone="sage" label="Zoom out" icon={StageIcon.minus} onClick={() => sceneRef.current?.zoomBy(1.18)} />
           </>
         )}
         <StageIconBtn
+          tone="sage"
           label={dark ? 'Light mode' : 'Dark mode'}
           icon={dark ? StageIcon.sun : StageIcon.moon}
           onClick={() => setPreference(dark ? 'light' : 'dark')}
@@ -367,7 +377,7 @@ export default function Game1024Page() {
               <div className="flex flex-wrap justify-center gap-1.5">
                 {won ? (
                   <StageBtn
-                    primary
+                    tone="amber"
                     alwaysShowLabel
                     label="Keep going"
                     fontFamily={GAME1024_FONT_FAMILY}
@@ -376,7 +386,7 @@ export default function Game1024Page() {
                   />
                 ) : (
                   <StageBtn
-                    primary
+                    tone="amber"
                     alwaysShowLabel
                     label="New game"
                     fontFamily={GAME1024_FONT_FAMILY}
@@ -386,6 +396,7 @@ export default function Game1024Page() {
                 )}
                 {over && (
                   <StageBtn
+                    tone="sage"
                     alwaysShowLabel
                     label="Undo"
                     disabled={!history.length}

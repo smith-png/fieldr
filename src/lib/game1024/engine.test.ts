@@ -49,11 +49,20 @@ describe('1024 3D visual helpers', () => {
     expect(tileHeight(1024)).toBeGreaterThan(tileHeight(2));
     expect(tileHeight(131072) - tileHeight(2)).toBeLessThan(0.25);
   });
-  it('returns light and dark palette colours', () => {
-    expect(tileColors(2, false)).toEqual(['#FFFFFF', '#111111']);
-    expect(tileColors(2, true)).toEqual(['#1C241E', '#F0F2EE']);
-    expect(tileColors(1024, false)).toEqual(['#111111', '#F4F5F1']);
-    expect(tileColors(1024, true)).toEqual(['#F0F2EE', '#0B0B0B']);
-    expect(tileColors(262144, true)).toEqual(tileColors(131072, true));
+  it('returns the exact tile colour hexes', () => {
+    expect(tileColors(2)).toEqual(['#F0F2EE', '#111111']);
+    expect(tileColors(4)).toEqual(['#A5CF8E', '#111111']);
+    expect(tileColors(8)).toEqual(['#2FBF71', '#0B0B0B']);
+    expect(tileColors(16)).toEqual(['#047554', '#FFFFFF']);
+    expect(tileColors(32)).toEqual(['#00A6A6', '#0B0B0B']);
+    expect(tileColors(64)).toEqual(['#2563EB', '#FFFFFF']);
+    expect(tileColors(128)).toEqual(['#FFC233', '#111111']);
+    expect(tileColors(256)).toEqual(['#C88B0F', '#111111']);
+    expect(tileColors(512)).toEqual(['#F26B1D', '#111111']);
+    expect(tileColors(1024)).toEqual(['#E5322D', '#FFFFFF']);
+    expect(tileColors(2048)).toEqual(['#B91C1C', '#FFFFFF']);
+    expect(tileColors(4096)).toEqual(['#C2257A', '#FFFFFF']);
+    expect(tileColors(8192)).toEqual(['#7C3AED', '#FFFFFF']);
+    expect(tileColors(262144)).toEqual(tileColors(131072));
   });
 });

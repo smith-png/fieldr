@@ -1,41 +1,44 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Board, Dir, Tile } from './engine';
 
 export const GAME1024_FONT_FAMILY = "'Syne', sans-serif";
 
-const DARK_COLOURS: Record<number, [string, string]> = {
-  2: ['#1C241E', '#F0F2EE'],
-  4: ['#243328', '#F0F2EE'],
-  8: ['#2E4532', '#F0F2EE'],
-  16: ['#395F3D', '#FFFFFF'],
-  32: ['#2F6B48', '#FFFFFF'],
-  64: ['#047554', '#FFFFFF'],
-  128: ['#7A5A14', '#FFFFFF'],
-  256: ['#9C700F', '#FFFFFF'],
-  512: ['#C88B0F', '#111111'],
-  1024: ['#F0F2EE', '#0B0B0B'],
-  2048: ['#FFD36B', '#111111'],
-  4096: ['#E8833A', '#111111'],
-  8192: ['#B91C1C', '#FFFFFF'],
-  16384: ['#8E2457', '#FFFFFF'],
-  32768: ['#5B2A86', '#FFFFFF'],
-  65536: ['#2A3F9D', '#FFFFFF'],
-  131072: ['#0E7C86', '#FFFFFF'],
+const TILE_COLOURS: Record<number, [string, string]> = {
+  2: ['#F0F2EE', '#111111'],
+  4: ['#A5CF8E', '#111111'],
+  8: ['#2FBF71', '#0B0B0B'],
+  16: ['#047554', '#FFFFFF'],
+  32: ['#00A6A6', '#0B0B0B'],
+  64: ['#2563EB', '#FFFFFF'],
+  128: ['#FFC233', '#111111'],
+  256: ['#C88B0F', '#111111'],
+  512: ['#F26B1D', '#111111'],
+  1024: ['#E5322D', '#FFFFFF'],
+  2048: ['#B91C1C', '#FFFFFF'],
+  4096: ['#C2257A', '#FFFFFF'],
+  8192: ['#7C3AED', '#FFFFFF'],
+  16384: ['#4F46E5', '#FFFFFF'],
+  32768: ['#0369A1', '#FFFFFF'],
+  65536: ['#0F766E', '#FFFFFF'],
+  131072: ['#1E293B', '#FFFFFF'],
 };
 
-const LIGHT_COLOURS: Record<number, [string, string]> = {
-  ...DARK_COLOURS,
-  2: ['#FFFFFF', '#111111'],
-  4: ['#DDE4DC', '#111111'],
-  8: ['#BBCDB9', '#111111'],
-  1024: ['#111111', '#F4F5F1'],
+const BOARD_PALETTE = {
+  dark: {
+    bezel: 0x0c110d, // matte deep near-black green
+    socket: 0x070a08, // slightly darker than slab
+    tileBody: 0x0f1110,
+  },
+  light: {
+    bezel: 0xc4cec3, // light sage-grey slab
+    socket: 0xb0bcb0, // slightly darker sage-grey sockets
+    tileBody: 0x161d17, // dark frame giving 2 tile a visible edge
+  },
 };
 
-export function tileColors(v: number, dark: boolean): [string, string] {
-  const table = dark ? DARK_COLOURS : LIGHT_COLOURS;
-  return table[v] ?? table[131072];
+export function tileColors(v: number): [string, string] {
+  return TILE_COLOURS[v] ?? TILE_COLOURS[131072];
 }
 
 export function tileHeight(v: number): number {
@@ -129,7 +132,6 @@ export class Game1024Scene {
   private boardHitGroup = new THREE.Group();
   private tileContainer = new THREE.Group();
 
-  private envTex: THREE.Texture;
   private slabGeo: THREE.BufferGeometry;
   private bezelGeo: THREE.BufferGeometry;
   private stickerGeo: THREE.BufferGeometry;
@@ -160,6 +162,7 @@ export class Game1024Scene {
   private targetZoom = 1;
   private dist = 14;
   private targetDist = 14;
+  private lookY = 0;
 
   private ro: ResizeObserver;
   private raf = 0;
@@ -185,31 +188,28 @@ export class Game1024Scene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.maxAnisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
 
     this.canvas = this.renderer.domElement;
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;';
     container.appendChild(this.canvas);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const room = new RoomEnvironment();
-    this.envTex = pmrem.fromScene(room, 0.04).texture;
-    room.dispose();
-    pmrem.dispose();
-    this.scene.environment = this.envTex;
-    this.scene.environmentIntensity = 0.55;
-
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-    const key = new THREE.DirectionalLight(0xffffff, 1.5);
-    key.position.set(4, 8, 9);
+    // No environment map / reflections: matte board & glare-free true-colour stickers.
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    const key = new THREE.DirectionalLight(0xffffff, 1.55);
+    key.position.set(5, 11, 3.5);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0xdff2e6, 0.5);
+    const rim = new THREE.DirectionalLight(0xdff2e6, 0.35);
     rim.position.set(-7, 2, -6);
     this.scene.add(rim);
 
-    this.slabMat = new THREE.MeshStandardMaterial({ color: 0x0a0c0b, roughness: 0.62, metalness: 0.12 });
-    this.bezelMat = new THREE.MeshStandardMaterial({ color: 0x111412, roughness: 0.5, metalness: 0.15 });
-    this.bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f1110, roughness: 0.55, metalness: 0.15 });
+    const pal = this.dark ? BOARD_PALETTE.dark : BOARD_PALETTE.light;
+    this.slabMat = new THREE.MeshStandardMaterial({ color: pal.socket, roughness: 0.93, metalness: 0 });
+    this.bezelMat = new THREE.MeshStandardMaterial({ color: pal.bezel, roughness: 0.9, metalness: 0 });
+    this.bodyMat = new THREE.MeshStandardMaterial({ color: pal.tileBody, roughness: 0.75, metalness: 0 });
 
     this.slabGeo = new RoundedBoxGeometry(SLAB_SPAN, 0.36, SLAB_SPAN, 4, 0.16);
     this.bezelGeo = makeBezelGeometry();
@@ -255,6 +255,11 @@ export class Game1024Scene {
   setTheme(dark: boolean) {
     if (this.dark === dark) return;
     this.dark = dark;
+    const pal = dark ? BOARD_PALETTE.dark : BOARD_PALETTE.light;
+    this.slabMat.color.setHex(pal.socket);
+    this.bezelMat.color.setHex(pal.bezel);
+    this.bodyMat.color.setHex(pal.tileBody);
+
     for (const entry of this.liveTiles.values()) {
       entry.sticker.material = this.getStickerMaterial(entry.v, dark);
     }
@@ -524,7 +529,6 @@ export class Game1024Scene {
     }
     this.stickerCache.clear();
 
-    this.envTex.dispose();
     this.renderer.dispose();
     this.canvas.remove();
   }
@@ -571,7 +575,8 @@ export class Game1024Scene {
   }
 
   private getStickerMaterial(v: number, dark: boolean): THREE.MeshStandardMaterial {
-    const key = `${v}:${dark ? 'd' : 'l'}`;
+    const needsLightEdge = v === 2 && !dark;
+    const key = `${v}:${needsLightEdge ? 'l' : 'd'}`;
     let cached = this.stickerCache.get(key);
     if (!cached) {
       const canvas = document.createElement('canvas');
@@ -589,8 +594,9 @@ export class Game1024Scene {
 
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.42,
+        roughness: 0.6,
         metalness: 0,
+        envMapIntensity: 0,
       });
 
       cached = { v, dark, canvas, tex, mat, drawnText: drawText };
@@ -749,7 +755,11 @@ export class Game1024Scene {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.targetDist = this.fitDistance();
+
+    const layout = this.computeLayout();
+    this.targetDist = layout.dist;
+    this.lookY = layout.lookY;
+
     if (immediate || this.reduced) {
       this.dist = this.targetDist * this.zoom;
       this.applyCamera();
@@ -757,26 +767,41 @@ export class Game1024Scene {
     this.requestRender();
   }
 
-  private fitDistance(): number {
+  private computeLayout(): { dist: number; lookY: number } {
     const w = this.viewW;
     const h = this.viewH;
     const vf = THREE.MathUtils.degToRad(this.camera.fov);
     const halfTanV = Math.tan(vf / 2);
     const halfTanH = halfTanV * Math.max(0.25, this.camera.aspect);
 
-    // Account for top action bar and bottom DotDisplay HUD so the board never overlaps controls.
-    const hudVerticalPx = h < 520 ? 148 : 164;
-    const usableH = Math.max(120, h - hudVerticalPx);
+    const isPhone = w < 640;
+    const topClear = 68;
+    const bottomClear = isPhone ? 218 : 98;
+    const usableH = Math.max(120, h - topClear - bottomClear);
     const vScale = h / usableH;
 
-    const hudSidePx = w >= 640 ? 120 : 20;
-    const usableW = Math.max(160, w - hudSidePx);
-    const hScale = w / usableW;
-
     const halfBoard = SLAB_SPAN / 2;
-    const distV = (halfBoard * 1.14 * vScale) / halfTanV;
-    const distH = (halfBoard * 1.15 * hScale) / halfTanH;
-    return Math.max(distV, distH);
+    const frontPerspective = 1.046;
+
+    let distH: number;
+    if (isPhone) {
+      // Fill ~92% of phone width while leaving top and bottom controls clear.
+      distH = (halfBoard * frontPerspective) / (0.92 * halfTanH);
+    } else {
+      const usableW = Math.max(160, w - 156);
+      const hScale = w / usableW;
+      distH = (halfBoard * 1.12 * hScale) / halfTanH;
+    }
+
+    const distV = (halfBoard * 1.06 * vScale) / halfTanV;
+    const dist = Math.max(distV, distH);
+
+    // Center the board vertically inside the open band between top and bottom controls.
+    const bandCenterY = topClear + usableH / 2;
+    const deltaPx = h / 2 - bandCenterY;
+    const visH = 2 * dist * halfTanV;
+    const lookY = -(deltaPx / h) * visH;
+    return { dist, lookY };
   }
 
   private applyOrientation() {
@@ -786,7 +811,7 @@ export class Game1024Scene {
 
   private applyCamera() {
     this.camera.position.set(0, 0, this.dist);
-    this.camera.lookAt(0, -0.06, 0);
+    this.camera.lookAt(0, this.lookY, 0);
   }
 
   private requestRender() {
@@ -802,7 +827,6 @@ export class Game1024Scene {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
 
-    // Advance active tweens (step may complete and drop from list).
     const active = this.tweens;
     this.tweens = [];
     for (const t of active) {
@@ -852,14 +876,21 @@ function drawStickerCanvas(canvas: HTMLCanvasElement, v: number, dark: boolean, 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const [bg, fg] = tileColors(v, dark);
+  const [bg, fg] = tileColors(v);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
+
+  if (v === 2 && !dark) {
+    ctx.strokeStyle = '#9AA899';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, size - 6, size - 6);
+  }
 
   if (!drawText) return;
 
   const label = String(v);
-  const baseSizes = [212, 184, 146, 114, 90, 74];
+  // ~40% larger numbers with auto-fit width clamping for 3-4+ digits.
+  const baseSizes = [296, 256, 200, 156, 124, 102];
   let px = baseSizes[Math.min(label.length - 1, baseSizes.length - 1)];
 
   ctx.fillStyle = fg;
@@ -867,7 +898,7 @@ function drawStickerCanvas(canvas: HTMLCanvasElement, v: number, dark: boolean, 
   ctx.textBaseline = 'alphabetic';
   ctx.font = `400 ${px}px "Syne", sans-serif`;
 
-  const maxW = size * 0.72;
+  const maxW = size * 0.84;
   const measured = ctx.measureText(label);
   if (measured.width > maxW && measured.width > 0) {
     px = Math.floor(px * (maxW / measured.width));
@@ -927,7 +958,7 @@ function makeBezelGeometry(): THREE.BufferGeometry {
 }
 
 function makeStickerGeometry(): THREE.BufferGeometry {
-  const s = 0.355;
+  const s = 0.37;
   const r = 0.09;
   const bevelSize = 0.008;
   const shape = new THREE.Shape();

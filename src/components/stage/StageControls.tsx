@@ -112,6 +112,7 @@ export function StageBtn({
   alwaysShowLabel,
   fontFamily,
   fontWeight,
+  tone,
 }: {
   label: string;
   icon?: React.ReactNode;
@@ -123,7 +124,19 @@ export function StageBtn({
   alwaysShowLabel?: boolean;
   fontFamily?: string;
   fontWeight?: number;
+  tone?: 'amber' | 'sage';
 }) {
+  const toneClass =
+    tone === 'amber'
+      ? 'bg-[#C88B0F] text-[#111111] enabled:hover:bg-[#b57d0d]'
+      : tone === 'sage'
+        ? 'bg-[#047554] text-[#FFFFFF] enabled:hover:bg-[#056b4e]'
+        : primary
+          ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
+          : active
+            ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
+            : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8';
+
   return (
     <motion.button
       type="button"
@@ -137,11 +150,7 @@ export function StageBtn({
         'inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm transition-colors',
         fontWeight == null ? 'font-medium' : '',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-        primary
-          ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
-          : active
-            ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
-            : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
+        toneClass,
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
       style={{
@@ -161,13 +170,24 @@ export function StageIconBtn({
   onClick,
   active,
   disabled,
+  tone,
 }: {
   label: string;
   icon: React.ReactNode;
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
+  tone?: 'sage';
 }) {
+  const toneClass =
+    tone === 'sage'
+      ? active
+        ? 'border-[#047554] bg-[#047554] text-[#FFFFFF]'
+        : 'border-[#047554] text-[var(--st-ink)] enabled:hover:bg-[#047554]/14 enabled:active:bg-[#047554] enabled:active:text-[#FFFFFF]'
+      : active
+        ? 'border-[var(--st-ink)]/40 bg-[var(--st-ink)]/12 text-[var(--st-ink)]'
+        : 'border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8';
+
   return (
     <motion.button
       type="button"
@@ -179,7 +199,7 @@ export function StageIconBtn({
       className={[
         'inline-flex h-11 w-11 items-center justify-center rounded-full border transition-colors',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-        active ? 'border-[var(--st-ink)]/40 bg-[var(--st-ink)]/12 text-[var(--st-ink)]' : 'border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
+        toneClass,
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
     >
