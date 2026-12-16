@@ -147,10 +147,22 @@ function findKingSquare(chess: Chess, color: PieceColor): Square | null {
   return null;
 }
 
-function computeOutcome(chess: Chess, resignedBy: PieceColor | null): GameOutcome {
+function computeOutcome(
+  chess: Chess,
+  resignedBy: PieceColor | null,
+  drawAgreed: boolean,
+  abandonedWinner: PieceColor | null,
+): GameOutcome {
+  if (abandonedWinner) {
+    const loser: PieceColor = abandonedWinner === 'w' ? 'b' : 'w';
+    return { status: 'abandoned', winner: abandonedWinner, loser };
+  }
   if (resignedBy) {
     const winner: PieceColor = resignedBy === 'w' ? 'b' : 'w';
     return { status: 'resigned', winner, loser: resignedBy };
+  }
+  if (drawAgreed) {
+    return { status: 'draw', reason: 'agreement' };
   }
   if (chess.isCheckmate()) {
     const winner: PieceColor = chess.turn() === 'w' ? 'b' : 'w';
@@ -168,18 +180,24 @@ function computeOutcome(chess: Chess, resignedBy: PieceColor | null): GameOutcom
   return { status: 'playing' };
 }
 
-export function formatOutcomeMessage(outcome: GameOutcome, playerColor: PieceColor): string {
+export function formatOutcomeMessage(
+  outcome: GameOutcome,
+  playerColor: PieceColor,
+  opponentLabel = 'Computer',
+): string {
   switch (outcome.status) {
     case 'playing':
       return '';
     case 'checkmate':
       return outcome.winner === playerColor
         ? 'Checkmate. You win.'
-        : 'Checkmate. Computer wins.';
+        : `Checkmate. ${opponentLabel} wins.`;
     case 'stalemate':
       return 'Stalemate. Draw.';
     case 'draw': {
       switch (outcome.reason) {
+        case 'agreement':
+          return 'Draw by agreement.';
         case 'repetition':
           return 'Draw by threefold repetition.';
         case 'insufficient':
@@ -192,8 +210,12 @@ export function formatOutcomeMessage(outcome: GameOutcome, playerColor: PieceCol
     }
     case 'resigned':
       return outcome.loser === playerColor
-        ? 'You resigned. Computer wins.'
-        : 'Computer resigned. You win.';
+        ? `You resigned. ${opponentLabel} wins.`
+        : `${opponentLabel} resigned. You win.`;
+    case 'abandoned':
+      return outcome.winner === playerColor
+        ? `${opponentLabel} disconnected. You win.`
+        : `You disconnected. ${opponentLabel} wins.`;
   }
 }
 
@@ -202,7 +224,10 @@ export class ChessGameState {
   private playerColor: PieceColor;
   private colorPreference: ColorPreference;
   private difficulty: Difficulty;
+  private onlineMode = false;
   private resignedBy: PieceColor | null = null;
+  private drawAgreed = false;
+  private abandonedWinner: PieceColor | null = null;
   private listeners = new Set<() => void>();
   private snapshot: ChessSnapshot;
 
@@ -210,15 +235,21 @@ export class ChessGameState {
     playerColor?: PieceColor;
     colorPreference?: ColorPreference;
     difficulty?: Difficulty;
+    onlineMode?: boolean;
     fen?: string;
     pgn?: string;
     resignedBy?: PieceColor | null;
+    drawAgreed?: boolean;
+    abandonedWinner?: PieceColor | null;
   }) {
     this.chess = new Chess();
     this.colorPreference = initial?.colorPreference ?? 'w';
     this.playerColor = initial?.playerColor ?? resolvePlayerColor(this.colorPreference);
     this.difficulty = initial?.difficulty ?? 'medium';
+    this.onlineMode = Boolean(initial?.onlineMode);
     this.resignedBy = initial?.resignedBy ?? null;
+    this.drawAgreed = Boolean(initial?.drawAgreed);
+    this.abandonedWinner = initial?.abandonedWinner ?? null;
 
     if (initial?.pgn) {
       try {
@@ -262,14 +293,13 @@ export class ChessGameState {
     const last = history.length > 0 ? history[history.length - 1] : null;
     const turn = this.chess.turn();
     const inCheck = this.chess.isCheck();
-    const outcome = computeOutcome(this.chess, this.resignedBy);
+    const outcome = computeOutcome(this.chess, this.resignedBy, this.drawAgreed, this.abandonedWinner);
     const plyCount = history.length;
 
-    // Player can undo if they have made at least one move and haven't resigned.
-    // If player is White, any plyCount >= 1 means White has moved.
-    // If player is Black, Black has only moved once plyCount >= 2.
+    // Player can undo in offline play if they have made at least one move and haven't resigned.
+    // Undo is disabled completely in online mode.
     const playerHasMoved = this.playerColor === 'w' ? plyCount >= 1 : plyCount >= 2;
-    const canUndo = !this.resignedBy && playerHasMoved;
+    const canUndo = !this.onlineMode && !this.resignedBy && !this.drawAgreed && !this.abandonedWinner && playerHasMoved;
     const canResign = outcome.status === 'playing';
 
     return {
@@ -339,16 +369,133 @@ export class ChessGameState {
     }
   }
 
+  getPgn(): string {
+    return this.chess.pgn();
+  }
+
+  setOnlineMode(online: boolean): void {
+    if (this.onlineMode === online) return;
+    this.onlineMode = online;
+    this.emit();
+  }
+
+  /**
+   * Validates and applies a move received from a remote online opponent.
+   * Checks turn ownership, monotonic 1-based ply numbering, and chess.js legality.
+   */
+  applyRemoteMove(
+    input: ChessMoveInput & { moveNumber?: number; senderColor?: PieceColor },
+  ):
+    | { ok: true; record: ChessMoveRecord }
+    | { ok: false; reason: 'already-ended' | 'wrong-turn' | 'duplicate-ply' | 'gap-ply' | 'illegal' } {
+    if (this.snapshot.outcome.status !== 'playing') {
+      return { ok: false, reason: 'already-ended' };
+    }
+
+    const expectedOpponentColor: PieceColor = this.playerColor === 'w' ? 'b' : 'w';
+    if (this.chess.turn() !== expectedOpponentColor) {
+      return { ok: false, reason: 'wrong-turn' };
+    }
+    if (input.senderColor && input.senderColor !== expectedOpponentColor) {
+      return { ok: false, reason: 'wrong-turn' };
+    }
+
+    const currentPly = this.snapshot.plyCount;
+    if (typeof input.moveNumber === 'number') {
+      if (input.moveNumber <= currentPly) {
+        return { ok: false, reason: 'duplicate-ply' };
+      }
+      if (input.moveNumber > currentPly + 1) {
+        return { ok: false, reason: 'gap-ply' };
+      }
+    }
+
+    try {
+      const moved = this.chess.move({
+        from: input.from,
+        to: input.to,
+        promotion: input.promotion,
+      });
+      if (!moved) return { ok: false, reason: 'illegal' };
+      const record = toMoveRecord(moved);
+      this.emit();
+      return { ok: true, record };
+    } catch {
+      return { ok: false, reason: 'illegal' };
+    }
+  }
+
+  /**
+   * Reconciles local board state from a full PGN received after reconnect/refresh.
+   * Only adopts remote PGN if every move is valid per chess.js and extends our existing move prefix.
+   */
+  reconcileFromRemotePgn(
+    remotePgn: string,
+    terminal?: {
+      resignedBy?: PieceColor | null;
+      drawAgreed?: boolean;
+      abandonedWinner?: PieceColor | null;
+    },
+  ): { updated: boolean; valid: boolean; reason?: string } {
+    const candidate = new Chess();
+    try {
+      if (remotePgn.trim().length > 0) {
+        candidate.loadPgn(remotePgn);
+      }
+    } catch {
+      return { updated: false, valid: false, reason: 'invalid-pgn' };
+    }
+
+    const localHist = this.chess.history({ verbose: true });
+    const remoteHist = candidate.history({ verbose: true });
+
+    // Common prefix must match move-by-move so prior moves cannot be altered
+    const minLen = Math.min(localHist.length, remoteHist.length);
+    for (let i = 0; i < minLen; i++) {
+      if (
+        localHist[i].from !== remoteHist[i].from ||
+        localHist[i].to !== remoteHist[i].to ||
+        localHist[i].promotion !== remoteHist[i].promotion
+      ) {
+        return { updated: false, valid: false, reason: 'history-mismatch' };
+      }
+    }
+
+    let changed = false;
+    if (remoteHist.length > localHist.length) {
+      this.chess = candidate;
+      changed = true;
+    }
+
+    if (terminal) {
+      if (terminal.resignedBy && !this.resignedBy) {
+        this.resignedBy = terminal.resignedBy;
+        changed = true;
+      }
+      if (terminal.drawAgreed && !this.drawAgreed) {
+        this.drawAgreed = true;
+        changed = true;
+      }
+      if (terminal.abandonedWinner && !this.abandonedWinner) {
+        this.abandonedWinner = terminal.abandonedWinner;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.emit();
+    }
+    return { updated: changed, valid: true };
+  }
+
   /**
    * Takes back the player's last move and any computer reply that followed it.
    * Returns how many half-moves (plies) were undone.
    */
   undoPlayerTurn(): number {
-    if (!this.snapshot.canUndo) return 0;
+    if (!this.snapshot.canUndo || this.onlineMode) return 0;
     let undone = 0;
 
-    // If it's currently the player's turn (or game ended right after opponent's move),
-    // the opponent moved last (if plyCount > 0 and last move was opponent's).
     const history = this.chess.history({ verbose: true });
     if (history.length === 0) return 0;
 
@@ -356,7 +503,6 @@ export class ChessGameState {
     if (lastColor !== this.playerColor) {
       if (this.chess.undo()) undone++;
     }
-    // Now undo the player's move itself
     const nextHist = this.chess.history({ verbose: true });
     if (nextHist.length > 0 && nextHist[nextHist.length - 1].color === this.playerColor) {
       if (this.chess.undo()) undone++;
@@ -364,14 +510,30 @@ export class ChessGameState {
 
     if (undone > 0) {
       this.resignedBy = null;
+      this.drawAgreed = false;
+      this.abandonedWinner = null;
       this.emit();
     }
     return undone;
   }
 
-  resign(): boolean {
+  resign(byColor: PieceColor = this.playerColor): boolean {
     if (this.snapshot.outcome.status !== 'playing') return false;
-    this.resignedBy = this.playerColor;
+    this.resignedBy = byColor;
+    this.emit();
+    return true;
+  }
+
+  acceptDraw(): boolean {
+    if (this.snapshot.outcome.status !== 'playing') return false;
+    this.drawAgreed = true;
+    this.emit();
+    return true;
+  }
+
+  claimAbandonment(winner: PieceColor): boolean {
+    if (this.snapshot.outcome.status !== 'playing') return false;
+    this.abandonedWinner = winner;
     this.emit();
     return true;
   }
@@ -385,11 +547,44 @@ export class ChessGameState {
   newGame(options?: { colorPreference?: ColorPreference; difficulty?: Difficulty }): void {
     const pref = options?.colorPreference ?? this.colorPreference;
     const diff = options?.difficulty ?? this.difficulty;
+    this.onlineMode = false;
     this.colorPreference = pref;
     this.playerColor = resolvePlayerColor(pref);
     this.difficulty = diff;
     this.resignedBy = null;
+    this.drawAgreed = false;
+    this.abandonedWinner = null;
     this.chess = new Chess();
+    this.emit();
+  }
+
+  resetForOnlineMatch(options: {
+    playerColor: PieceColor;
+    colorPreference?: ColorPreference;
+    pgn?: string;
+    fen?: string;
+    resignedBy?: PieceColor | null;
+    drawAgreed?: boolean;
+    abandonedWinner?: PieceColor | null;
+  }): void {
+    this.onlineMode = true;
+    this.colorPreference = options.colorPreference ?? options.playerColor;
+    this.playerColor = options.playerColor;
+    this.resignedBy = options.resignedBy ?? null;
+    this.drawAgreed = Boolean(options.drawAgreed);
+    this.abandonedWinner = options.abandonedWinner ?? null;
+    this.chess = new Chess();
+    if (options.pgn) {
+      try {
+        this.chess.loadPgn(options.pgn);
+      } catch {
+        if (options.fen) {
+          this.chess.load(options.fen);
+        }
+      }
+    } else if (options.fen) {
+      this.chess.load(options.fen);
+    }
     this.emit();
   }
 

@@ -3,6 +3,18 @@ import { Chess } from 'chess.js';
 import { chooseBestMove, perft0x88 } from './aiSearch';
 import { isLightSquare, squareToCoords } from './boardScene';
 import { ChessGameState, formatOutcomeMessage, resolvePlayerColor } from './gameState';
+import { CHESS_ONLINE_ENABLED } from './onlineConfig';
+import {
+  isUsernameAvailable,
+  loadOnlineSession,
+  parseChallengeOffer,
+  parseLobbyPresenceState,
+  parseMoveBroadcast,
+  parseStateSyncBroadcast,
+  resolveUsernameWinner,
+  saveOnlineSession,
+  validateUsername,
+} from './onlineLogic';
 import { createPieceGeometrySet, geometriesForPiece } from './pieces';
 
 describe('chess game state and rules', () => {
@@ -226,3 +238,199 @@ describe('3D board coordinates and piece geometry', () => {
     set.dispose();
   });
 });
+
+describe('online chess rules, lobby logic, and resync', () => {
+  it('exposes the CHESS_ONLINE_ENABLED flag and validates username format & case-insensitive uniqueness', () => {
+    expect(typeof CHESS_ONLINE_ENABLED).toBe('boolean');
+
+    expect(validateUsername('ab').valid).toBe(false);
+    expect(validateUsername('12345678901234567').valid).toBe(false);
+    expect(validateUsername('alice-bob').valid).toBe(false);
+    expect(validateUsername('alice bob').valid).toBe(false);
+    expect(validateUsername('  Alice_01 ')).toEqual({ valid: true, username: 'Alice_01' });
+
+    const players = [
+      {
+        sessionId: 's1',
+        username: 'Alice_01',
+        usernameLower: 'alice_01',
+        claimedAt: 1000,
+        status: 'free' as const,
+        gameId: null,
+      },
+    ];
+    expect(isUsernameAvailable(players, 'alice_01', 's2')).toBe(false);
+    expect(isUsernameAvailable(players, 'ALICE_01', 's1')).toBe(true);
+    expect(isUsernameAvailable(players, 'Bob_99', 's2')).toBe(true);
+  });
+
+  it('resolves simultaneous username claims in favor of the earlier claim', () => {
+    const rawPresence = {
+      s2: [
+        {
+          sessionId: 's2',
+          username: 'Sam',
+          claimedAt: 2050,
+          status: 'free',
+          gameId: null,
+        },
+      ],
+      s1: [
+        {
+          sessionId: 's1',
+          username: 'sam',
+          claimedAt: 2000,
+          status: 'playing',
+          gameId: 'g-1',
+        },
+      ],
+    };
+
+    const parsed = parseLobbyPresenceState(rawPresence);
+    const winner = resolveUsernameWinner(parsed.rawClaims, 'sam');
+    expect(winner?.sessionId).toBe('s1');
+    expect(parsed.players).toHaveLength(1);
+    expect(parsed.players[0].sessionId).toBe('s1');
+    expect(parsed.players[0].status).toBe('playing');
+  });
+
+  it('validates remote moves against turn, move number, and chess.js legality, and disables undo online', () => {
+    const game = new ChessGameState({ onlineMode: true, playerColor: 'w' });
+
+    // Cannot apply Black move when it is White's turn
+    expect(
+      game.applyRemoteMove({ from: 'e7', to: 'e5', moveNumber: 1 }),
+    ).toEqual({ ok: false, reason: 'wrong-turn' });
+
+    expect(game.makeMove({ from: 'e2', to: 'e4' })).not.toBeNull();
+    // Online mode disables undo
+    expect(game.getSnapshot().canUndo).toBe(false);
+    expect(game.undoPlayerTurn()).toBe(0);
+
+    // Duplicate move number ignored
+    expect(
+      game.applyRemoteMove({ from: 'e7', to: 'e5', moveNumber: 1 }),
+    ).toEqual({ ok: false, reason: 'duplicate-ply' });
+
+    // Gap move number triggers resync instead of applying
+    expect(
+      game.applyRemoteMove({ from: 'g8', to: 'f6', moveNumber: 4 }),
+    ).toEqual({ ok: false, reason: 'gap-ply' });
+
+    // Illegal move ignored
+    expect(
+      game.applyRemoteMove({ from: 'e7', to: 'e4', moveNumber: 2 }),
+    ).toEqual({ ok: false, reason: 'illegal' });
+
+    // Valid Black reply on moveNumber 2 succeeds
+    const applied = game.applyRemoteMove({ from: 'e7', to: 'e5', moveNumber: 2 });
+    expect(applied.ok).toBe(true);
+    expect(game.getSnapshot().plyCount).toBe(2);
+  });
+
+  it('reconciles missed moves from PGN without duplicating or accepting tampered history', () => {
+    const remoteSource = new Chess();
+    remoteSource.move('e4');
+    remoteSource.move('e5');
+    remoteSource.move('Nf3');
+    remoteSource.move('Nc6');
+    const fullPgn = remoteSource.pgn();
+
+    const local = new ChessGameState({ onlineMode: true, playerColor: 'w' });
+    local.makeMove({ from: 'e2', to: 'e4' });
+    local.applyRemoteMove({ from: 'e7', to: 'e5', moveNumber: 2 });
+
+    // Tampered PGN (replaces 1.e4 with 1.d4) must be rejected
+    const tampered = new Chess();
+    tampered.move('d4');
+    tampered.move('d5');
+    expect(local.reconcileFromRemotePgn(tampered.pgn())).toEqual({
+      updated: false,
+      valid: false,
+      reason: 'history-mismatch',
+    });
+
+    // Valid extending PGN brings local from 2 plies -> 4 plies cleanly
+    expect(local.reconcileFromRemotePgn(fullPgn)).toEqual({
+      updated: true,
+      valid: true,
+    });
+    expect(local.getSnapshot().plyCount).toBe(4);
+    expect(local.getSnapshot().movePairs).toEqual([
+      { moveNumber: 1, white: 'e4', black: 'e5' },
+      { moveNumber: 2, white: 'Nf3', black: 'Nc6' },
+    ]);
+
+    // Idempotent if called again with same PGN
+    expect(local.reconcileFromRemotePgn(fullPgn)).toEqual({
+      updated: false,
+      valid: true,
+    });
+  });
+
+  it('supports draw by agreement and 60s disconnect claim win outcomes', () => {
+    const g1 = new ChessGameState({ onlineMode: true, playerColor: 'w' });
+    expect(g1.acceptDraw()).toBe(true);
+    expect(formatOutcomeMessage(g1.getSnapshot().outcome, 'w', 'Bob')).toBe(
+      'Draw by agreement.',
+    );
+
+    const g2 = new ChessGameState({ onlineMode: true, playerColor: 'b' });
+    expect(g2.claimAbandonment('b')).toBe(true);
+    expect(formatOutcomeMessage(g2.getSnapshot().outcome, 'b', 'Alice')).toBe(
+      'Alice disconnected. You win.',
+    );
+  });
+
+  it('keeps online name, sessionId, and match in sessionStorage across refreshes', () => {
+    const map = new Map<string, string>();
+    const memoryStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+
+    const initial = loadOnlineSession(memoryStorage);
+    expect(initial.mode).toBe('computer');
+    expect(initial.sessionId.length).toBeGreaterThan(5);
+
+    saveOnlineSession(
+      {
+        version: 1,
+        mode: 'online',
+        sessionId: initial.sessionId,
+        username: 'Alice_9',
+        claimedAt: 5000,
+        activeGame: {
+          gameId: 'game-abc',
+          playerColor: 'b',
+          opponentSessionId: 'opp-1',
+          opponentUsername: 'Bob',
+          pgn: '1. e4 e5',
+          fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+          plyCount: 2,
+          resignedBy: null,
+          drawAgreed: false,
+          abandonedWinner: null,
+        },
+      },
+      memoryStorage,
+    );
+
+    const restored = loadOnlineSession(memoryStorage);
+    expect(restored.mode).toBe('online');
+    expect(restored.sessionId).toBe(initial.sessionId);
+    expect(restored.username).toBe('Alice_9');
+    expect(restored.activeGame?.gameId).toBe('game-abc');
+    expect(restored.activeGame?.plyCount).toBe(2);
+  });
+
+  it('validates broadcast payload shapes strictly', () => {
+    expect(parseMoveBroadcast({ gameId: 'g1', senderSessionId: 's1', moveNumber: 0, from: 'e2', to: 'e4' })).toBeNull();
+    expect(parseMoveBroadcast({ gameId: 'g1', senderSessionId: 's1', moveNumber: 1, from: 'e2', to: 'e4' })).not.toBeNull();
+    expect(parseStateSyncBroadcast({ gameId: 'g1', senderSessionId: 's1', pgn: '', plyCount: 0 })).not.toBeNull();
+    expect(parseChallengeOffer({ challengeId: 'c1', gameId: 'g1', fromSessionId: 's1', fromUsername: 'Alice', toSessionId: 's2', toUsername: 'Bob', expiresAt: 999999 })).not.toBeNull();
+  });
+});
+

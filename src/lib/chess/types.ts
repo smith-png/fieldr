@@ -59,14 +59,21 @@ export interface CapturedSummary {
   advantageWhite: number;
 }
 
-export type DrawReason = 'repetition' | 'insufficient' | 'fifty-moves' | 'stalemate' | 'draw';
+export type DrawReason =
+  | 'repetition'
+  | 'insufficient'
+  | 'fifty-moves'
+  | 'stalemate'
+  | 'agreement'
+  | 'draw';
 
 export type GameOutcome =
   | { status: 'playing' }
   | { status: 'checkmate'; winner: PieceColor }
   | { status: 'stalemate' }
   | { status: 'draw'; reason: DrawReason }
-  | { status: 'resigned'; winner: PieceColor; loser: PieceColor };
+  | { status: 'resigned'; winner: PieceColor; loser: PieceColor }
+  | { status: 'abandoned'; winner: PieceColor; loser: PieceColor };
 
 export interface ChessSnapshot {
   fen: string;
