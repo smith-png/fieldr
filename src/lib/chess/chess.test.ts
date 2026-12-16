@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest';
+import { Chess } from 'chess.js';
+import { chooseBestMove, perft0x88 } from './aiSearch';
+import { isLightSquare, squareToCoords } from './boardScene';
+import { ChessGameState, formatOutcomeMessage, resolvePlayerColor } from './gameState';
+import { createPieceGeometrySet, geometriesForPiece } from './pieces';
+
+describe('chess game state and rules', () => {
+  it('handles kingside and queenside castling and reports rook movement', () => {
+    const game = new ChessGameState({
+      fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+      playerColor: 'w',
+    });
+
+    const targets = game.getLegalTargets('e1');
+    const ks = targets.find((t) => t.to === 'g1');
+    const qs = targets.find((t) => t.to === 'c1');
+    expect(ks?.isCastle).toBe(true);
+    expect(qs?.isCastle).toBe(true);
+
+    const move = game.makeMove({ from: 'e1', to: 'g1' });
+    expect(move).not.toBeNull();
+    expect(move?.castleRook).toEqual({ from: 'h1', to: 'f1' });
+
+    const snap = game.getSnapshot();
+    expect(snap.pieces.find((p) => p.square === 'g1')?.type).toBe('k');
+    expect(snap.pieces.find((p) => p.square === 'f1')?.type).toBe('r');
+  });
+
+  it('handles en passant capture and records capturedSquare accurately', () => {
+    const game = new ChessGameState({ playerColor: 'w' });
+    expect(game.makeMove({ from: 'e2', to: 'e4' })).not.toBeNull();
+    expect(game.makeMove({ from: 'a7', to: 'a6' })).not.toBeNull();
+    expect(game.makeMove({ from: 'e4', to: 'e5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'd7', to: 'd5' })).not.toBeNull();
+
+    const targets = game.getLegalTargets('e5');
+    const epTarget = targets.find((t) => t.to === 'd6');
+    expect(epTarget).toBeDefined();
+    expect(epTarget?.isEnPassant).toBe(true);
+    expect(epTarget?.isCapture).toBe(true);
+
+    const epMove = game.makeMove({ from: 'e5', to: 'd6' });
+    expect(epMove).not.toBeNull();
+    expect(epMove?.captured).toBe('p');
+    expect(epMove?.capturedSquare).toBe('d5');
+
+    const snap = game.getSnapshot();
+    expect(snap.pieces.find((p) => p.square === 'd5')).toBeUndefined();
+    expect(snap.pieces.find((p) => p.square === 'd6')?.color).toBe('w');
+    expect(snap.captured.byWhite).toEqual(['p']);
+    expect(snap.captured.advantageWhite).toBe(1);
+  });
+
+  it('detects and executes pawn promotion to any chosen piece', () => {
+    for (const promo of ['q', 'r', 'b', 'n'] as const) {
+      const game = new ChessGameState({
+        fen: '4k3/P7/8/8/8/8/8/4K3 w - - 0 1',
+        playerColor: 'w',
+      });
+
+      expect(game.isPromotionMove('a7', 'a8')).toBe(true);
+      const targets = game.getLegalTargets('a7');
+      expect(targets.find((t) => t.to === 'a8')?.isPromotion).toBe(true);
+
+      const move = game.makeMove({ from: 'a7', to: 'a8', promotion: promo });
+      expect(move?.promotion).toBe(promo);
+      const promoted = game.getSnapshot().pieces.find((p) => p.square === 'a8');
+      expect(promoted?.type).toBe(promo);
+      expect(promoted?.color).toBe('w');
+    }
+  });
+
+  it('detects check and checkmate (Scholar mate)', () => {
+    const game = new ChessGameState({ playerColor: 'w' });
+    expect(game.makeMove({ from: 'e2', to: 'e4' })).not.toBeNull();
+    expect(game.makeMove({ from: 'e7', to: 'e5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'f1', to: 'c4' })).not.toBeNull();
+    expect(game.makeMove({ from: 'b8', to: 'c6' })).not.toBeNull();
+    expect(game.makeMove({ from: 'd1', to: 'h5' })).not.toBeNull();
+    expect(game.makeMove({ from: 'g8', to: 'f6' })).not.toBeNull();
+    const mateMove = game.makeMove({ from: 'h5', to: 'f7' });
+
+    expect(mateMove).not.toBeNull();
+    const snap = game.getSnapshot();
+    expect(snap.inCheck).toBe(true);
+    expect(snap.checkedKingSquare).toBe('e8');
+    expect(snap.outcome).toEqual({ status: 'checkmate', winner: 'w' });
+    expect(formatOutcomeMessage(snap.outcome, 'w')).toBe('Checkmate. You win.');
+    expect(formatOutcomeMessage(snap.outcome, 'b')).toBe('Checkmate. Computer wins.');
+  });
+
+  it('detects stalemate', () => {
+    const game = new ChessGameState({
+      fen: '7k/5Q2/6K1/8/8/8/8/8 w - - 0 1',
+      playerColor: 'w',
+    });
+    // Qf7->g6 would be checkmate or Qf7->f6; let's play Qa7->c7 or similar: from 7k/5Q2/6K1 -> Qf8+? No, Qg7 is mate.
+    // Play Kf6! Wait: Kg6->f6 leaves Black king on h8 with only g8? No, Qf7 guards g7,g8. Wait: Kf7? No, queen is on f7.
+    // Setup direct stalemate after 1 move: White Queen on c7, King on f6, Black King on h8 -> Qg7 is mate, Qb7 -> ... wait.
+    // Classic 1-move stalemate: 7k/5Q2/5K2/8/8/8/8/8 w -> Kg6 makes Black stalemate!
+    const stalemateGame = new ChessGameState({
+      fen: '7k/5Q2/5K2/8/8/8/8/8 w - - 0 1',
+      playerColor: 'w',
+    });
+    expect(stalemateGame.makeMove({ from: 'f6', to: 'g6' })).not.toBeNull();
+    const snap = stalemateGame.getSnapshot();
+    expect(snap.inCheck).toBe(false);
+    expect(snap.outcome).toEqual({ status: 'stalemate' });
+    expect(formatOutcomeMessage(snap.outcome, 'w')).toBe('Stalemate. Draw.');
+    expect(game.getSnapshot().outcome.status).toBe('playing');
+  });
+
+  it('undoes both player move and computer reply, and supports resign', () => {
+    const game = new ChessGameState({ playerColor: 'w', difficulty: 'hard' });
+    expect(game.getSnapshot().canUndo).toBe(false);
+
+    game.makeMove({ from: 'e2', to: 'e4' });
+    game.makeMove({ from: 'e7', to: 'e5' });
+    expect(game.getSnapshot().plyCount).toBe(2);
+    expect(game.getSnapshot().canUndo).toBe(true);
+
+    const undone = game.undoPlayerTurn();
+    expect(undone).toBe(2);
+    expect(game.getSnapshot().plyCount).toBe(0);
+    expect(game.getSnapshot().turn).toBe('w');
+
+    game.makeMove({ from: 'd2', to: 'd4' });
+    expect(game.resign()).toBe(true);
+    const snap = game.getSnapshot();
+    expect(snap.outcome).toEqual({ status: 'resigned', winner: 'b', loser: 'w' });
+    expect(snap.canUndo).toBe(false);
+    expect(snap.canResign).toBe(false);
+    expect(game.makeMove({ from: 'd7', to: 'd5' })).toBeNull();
+  });
+
+  it('serializes and restores full move history via PGN/FEN', () => {
+    const game = new ChessGameState({ playerColor: 'b', colorPreference: 'random', difficulty: 'hard' });
+    game.makeMove({ from: 'e2', to: 'e4' });
+    game.makeMove({ from: 'c7', to: 'c5' });
+    const persisted = game.toPersisted();
+
+    const restored = new ChessGameState({
+      pgn: persisted.pgn,
+      fen: persisted.fen,
+      playerColor: persisted.playerColor,
+      colorPreference: persisted.colorPreference,
+      difficulty: persisted.difficulty,
+      resignedBy: persisted.resignedBy,
+    });
+
+    const snap = restored.getSnapshot();
+    expect(snap.fen).toBe(game.getSnapshot().fen);
+    expect(snap.movePairs).toEqual([{ moveNumber: 1, white: 'e4', black: 'c5' }]);
+    expect(snap.playerColor).toBe('b');
+    expect(snap.colorPreference).toBe('random');
+    expect(snap.difficulty).toBe('hard');
+  });
+
+  it('resolves color preferences properly', () => {
+    expect(resolvePlayerColor('w')).toBe('w');
+    expect(resolvePlayerColor('b')).toBe('b');
+    expect(resolvePlayerColor('random', () => 0.1)).toBe('w');
+    expect(resolvePlayerColor('random', () => 0.9)).toBe('b');
+  });
+});
+
+describe('0x88 AI search engine', () => {
+  it('matches chess.js perft counts on starting position and Kiwipete', () => {
+    const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    expect(perft0x88(startFen, 1)).toBe(20);
+    expect(perft0x88(startFen, 2)).toBe(400);
+    expect(perft0x88(startFen, 3)).toBe(8902);
+
+    // Kiwipete covers castling, en passant, promotions, and discovered checks
+    const kiwipeteFen = 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1';
+    const chess = new Chess(kiwipeteFen);
+    expect(perft0x88(kiwipeteFen, 1)).toBe(chess.moves().length);
+    expect(perft0x88(kiwipeteFen, 2)).toBe(2039);
+  });
+
+  it('finds mate-in-1 across difficulties and completes well under 3 seconds', () => {
+    const mateInOneFen = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1'; // Rd8#
+    for (const diff of ['easy', 'medium', 'hard'] as const) {
+      const t0 = performance.now();
+      const move = chooseBestMove(mateInOneFen, diff, () => 0.5);
+      const elapsed = performance.now() - t0;
+      expect(move).toEqual({ from: 'd1', to: 'd8', promotion: undefined });
+      expect(elapsed).toBeLessThan(2800);
+    }
+  });
+
+  it('completes middlegame search well within 3 second budget on Hard', () => {
+    const middlegameFen = 'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 8';
+    const t0 = performance.now();
+    const move = chooseBestMove(middlegameFen, 'hard');
+    const elapsed = performance.now() - t0;
+    expect(move).not.toBeNull();
+    expect(elapsed).toBeLessThan(2800);
+
+    const chess = new Chess(middlegameFen);
+    expect(chess.move(move!)).not.toBeNull();
+  });
+});
+
+describe('3D board coordinates and piece geometry', () => {
+  it('maps chess squares to standard right-handed board coordinates and colors', () => {
+    expect(isLightSquare(0, 0)).toBe(false); // a1 is dark (sage)
+    expect(isLightSquare(7, 0)).toBe(true); // h1 is light (cream)
+    expect(isLightSquare(3, 0)).toBe(true); // d1 (White Queen) is light
+    expect(isLightSquare(3, 7)).toBe(false); // d8 (Black Queen) is dark
+
+    expect(squareToCoords('a1')).toEqual({ file: 0, rank: 0, x: -3.5, z: 3.5 });
+    expect(squareToCoords('h8')).toEqual({ file: 7, rank: 7, x: 3.5, z: -3.5 });
+  });
+
+  it('builds and disposes procedural geometries for all six piece types', () => {
+    const set = createPieceGeometrySet();
+    for (const type of ['p', 'r', 'n', 'b', 'q', 'k'] as const) {
+      const geos = geometriesForPiece(set, type);
+      expect(geos.length).toBeGreaterThanOrEqual(2);
+      for (const g of geos) {
+        expect(g.attributes.position.count).toBeGreaterThan(10);
+      }
+    }
+    set.dispose();
+  });
+});
