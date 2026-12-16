@@ -693,9 +693,7 @@ export default function Game1024Page() {
     }
 
     clearDrag();
-    if (outcome.kind === 'move') {
-      setJustDroppedId(outcome.movedTileId);
-    }
+    setJustDroppedId(current.tileId);
 
     setState((s) => {
       if (hasWon(s.board) && !s.keepGoing) return s;
@@ -948,6 +946,7 @@ export default function Game1024Page() {
                 top: `${t.r * 25}%`,
                 zIndex: isDragged ? 10 : ghost ? 1 : 2,
                 touchAction: 'none',
+                ...(ghost && dragState ? { visibility: 'hidden' } : {}),
               };
 
               if (isDragged && dragState) {

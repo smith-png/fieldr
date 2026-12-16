@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "node scripts/generate-test-report.mjs && vite build",
+    "build": "node scripts/generate-test-report.mjs && vite build && node scripts/build-og-pages.mjs",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "lint:eslint": "eslint src",
@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
