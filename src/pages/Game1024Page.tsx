@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DotDisplay, STAGE_BACKGROUND, STAGE_DISPLAY, STAGE_SANS, StageBtn, StageIcon } from '../components/stage/StageControls';
+import { DotDisplay, STAGE_BACKGROUND, STAGE_DISPLAY, STAGE_SANS, StageBtn, StageIcon, StageIconBtn } from '../components/stage/StageControls';
+import { useTheme } from '../lib/theme';
 import { fireConfetti } from '../lib/cube/confetti';
 import { canMove, hasWon, newBoard, slide, spawn, type Board, type Dir, type Tile } from '../lib/game1024/engine';
 
@@ -30,16 +31,16 @@ function load(): State {
 
 /* Sage for the small tiles, amber from 128, cream for the goal, then a new colour per step. */
 const COLOURS: Record<number, [string, string]> = {
-  2: ['#1C241E', '#CBD1CB'],
-  4: ['#243328', '#F0F2EE'],
-  8: ['#2E4532', '#F0F2EE'],
+  2: ['var(--g-2)', 'var(--st-ink)'],
+  4: ['var(--g-4)', 'var(--st-ink)'],
+  8: ['var(--g-8)', 'var(--st-ink)'],
   16: ['#395F3D', '#FFFFFF'],
   32: ['#2F6B48', '#FFFFFF'],
   64: ['#047554', '#FFFFFF'],
   128: ['#7A5A14', '#FFFFFF'],
   256: ['#9C700F', '#FFFFFF'],
   512: ['#C88B0F', '#111111'],
-  1024: ['#F0F2EE', '#111111'],
+  1024: ['var(--st-ink)', 'var(--st-bg)'],
   2048: ['#FFD36B', '#111111'],
   4096: ['#E8833A', '#111111'],
   8192: ['#B91C1C', '#FFFFFF'],
@@ -58,6 +59,8 @@ const KEYS: Record<string, Dir> = {
 };
 
 const CSS = `
+:root{--g-2:#FFFFFF;--g-4:#DDE4DC;--g-8:#BBCDB9}
+[data-theme="dark"]{--g-2:#1C241E;--g-4:#243328;--g-8:#2E4532}
 .g-board{--s:min(100vw - 2rem, 100dvh - 15rem, 34rem);width:var(--s);height:var(--s);container-type:size}
 .g-cell{position:absolute;width:25%;height:25%;padding:1.2cqw;transition:transform .11s ease-in-out}
 .g-face{display:flex;width:100%;height:100%;align-items:center;justify-content:center;border-radius:3cqw}
@@ -74,6 +77,8 @@ const CSS = `
 
 export default function Game1024Page() {
   const [state, setState] = useState(load);
+  const { resolvedTheme, setPreference } = useTheme();
+  const dark = resolvedTheme === 'dark';
   const confettiRef = useRef<HTMLCanvasElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
 
@@ -153,7 +158,7 @@ export default function Game1024Page() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex touch-none select-none flex-col overflow-hidden text-[#F0F2EE]"
+      className="fixed inset-0 z-[100] flex touch-none select-none flex-col overflow-hidden text-[var(--st-ink)]"
       style={{ background: STAGE_BACKGROUND, fontFamily: STAGE_SANS }}
       onPointerDown={(e) => {
         if (!(e.target as HTMLElement).closest('button')) start.current = { x: e.clientX, y: e.clientY };
@@ -173,18 +178,19 @@ export default function Game1024Page() {
       <div className="g-main flex flex-1 flex-col items-center justify-center gap-5 p-4">
         <div className="flex flex-col items-center gap-3">
           <DotDisplay text={String(board.score)} cell={6} />
-          <p className="text-xs text-[#F0F2EE]/45">Best {best}</p>
+          <p className="text-xs text-[var(--st-ink)]/45">Best {best}</p>
           <div className="flex gap-1.5">
             <StageBtn primary alwaysShowLabel label="New game" icon={StageIcon.reset} onClick={() => setState((s) => fresh(s.best))} />
             <StageBtn alwaysShowLabel label="Undo" icon={StageIcon.undo} disabled={!history.length} onClick={undo} />
+            <StageIconBtn label={dark ? 'Light mode' : 'Dark mode'} icon={dark ? StageIcon.sun : StageIcon.moon} onClick={() => setPreference(dark ? 'light' : 'dark')} />
           </div>
         </div>
 
-        <div className="g-board relative shrink-0 rounded-2xl bg-[#F0F2EE]/5">
+        <div className="g-board relative shrink-0 rounded-2xl bg-[var(--st-ink)]/5">
           <div className="absolute inset-[1.2cqw]">
             {Array.from({ length: 16 }, (_, i) => (
               <div key={i} className="g-cell" style={{ transform: `translate(${(i % 4) * 100}%, ${Math.floor(i / 4) * 100}%)` }}>
-                <div className="g-face bg-[#F0F2EE]/[0.04]" />
+                <div className="g-face bg-[var(--st-ink)]/[0.04]" />
               </div>
             ))}
             {shown.map(({ t, ghost }) => {
@@ -203,7 +209,7 @@ export default function Game1024Page() {
           </div>
 
           {(won || over) && (
-            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-[#0B0B0B]/80" role="status">
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-[var(--st-bg)]/85" role="status">
               <p className="text-2xl" style={{ fontFamily: STAGE_DISPLAY, fontWeight: 800 }}>
                 {won ? 'You made 1024' : 'No moves left'}
               </p>

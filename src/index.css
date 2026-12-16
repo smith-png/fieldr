@@ -2141,3 +2141,7 @@ button, input, select, textarea {
     transition: none;
   }
 }
+
+/* Full-screen game pages (/cube, /1024) */
+:root { --st-bg: #F4F5F1; --st-ink: #111111; }
+[data-theme="dark"] { --st-bg: #0B0B0B; --st-ink: #F0F2EE; }

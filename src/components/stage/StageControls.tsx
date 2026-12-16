@@ -5,7 +5,7 @@ import { DOT_ROWS, layoutDots } from '../../lib/cube/dotmatrix';
 export const STAGE_SANS = "'DM Sans', system-ui, sans-serif";
 export const STAGE_DISPLAY = "'Syne', 'DM Sans', system-ui, sans-serif";
 export const STAGE_BACKGROUND =
-  'radial-gradient(ellipse at 50% 46%, rgba(4,117,84,0.10) 0%, rgba(11,11,11,0) 62%), #0B0B0B';
+  'radial-gradient(ellipse at 50% 46%, rgba(4,117,84,0.10) 0%, transparent 62%), var(--st-bg)';
 
 export function DotDisplay({ text, cell, className }: { text: string; cell: number; className?: string }) {
   const { cols, dots } = layoutDots(text);
@@ -25,7 +25,7 @@ export function DotDisplay({ text, cell, className }: { text: string; cell: numb
           cx={d.col + 0.5}
           cy={d.row + 0.5}
           r={d.on ? 0.38 : 0.2}
-          fill={d.on ? '#F0F2EE' : 'rgba(240,242,238,0.09)'}
+          style={{ fill: d.on ? 'var(--st-ink)' : 'color-mix(in srgb, var(--st-ink) 9%, transparent)' }}
         />
       ))}
     </svg>
@@ -33,6 +33,17 @@ export function DotDisplay({ text, cell, className }: { text: string; cell: numb
 }
 
 export const StageIcon = {
+  sun: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <circle cx="10" cy="10" r="3.5" />
+      <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" />
+    </svg>
+  ),
+  moon: (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 12.2A6.5 6.5 0 0 1 7.8 4a6.5 6.5 0 1 0 8.2 8.2Z" />
+    </svg>
+  ),
   shuffle: (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3 6h3.5c1.6 0 2.6.7 3.5 2l1.5 2.5c.9 1.3 1.9 2 3.5 2H17M3 14h3.5c1.6 0 2.6-.7 3.5-2M13.5 5H17M17 5l-2-2M17 5l-2 2M17 14.5l-2-2M17 14.5l-2 2" />
@@ -124,8 +135,8 @@ export function StageBtn({
         primary
           ? 'bg-[#047554] text-[#F0F2EE] enabled:hover:bg-[#056b4e]'
           : active
-            ? 'bg-[#F0F2EE] text-[#0B0B0B]'
-            : 'border border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
+            ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
+            : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
       style={{ fontFamily: STAGE_SANS }}
@@ -160,7 +171,7 @@ export function StageIconBtn({
       className={[
         'inline-flex h-11 w-11 items-center justify-center rounded-full border transition-colors',
         'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-        active ? 'border-[#F0F2EE]/40 bg-[#F0F2EE]/12 text-[#F0F2EE]' : 'border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
+        active ? 'border-[var(--st-ink)]/40 bg-[var(--st-ink)]/12 text-[var(--st-ink)]' : 'border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
     >
@@ -173,7 +184,7 @@ export function stagePillClass(active: boolean, dimmed = false): string {
   return [
     'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3.5 text-sm font-medium transition-colors',
     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-    active ? 'bg-[#F0F2EE] text-[#0B0B0B]' : 'border border-[#F0F2EE]/15 text-[#F0F2EE] hover:bg-[#F0F2EE]/8',
+    active ? 'bg-[var(--st-ink)] text-[var(--st-bg)]' : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8',
     dimmed ? 'opacity-40' : '',
   ].join(' ');
 }

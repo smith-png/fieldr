@@ -259,6 +259,13 @@ export class CubeScene {
     this.applyHintTransform();
   }
 
+  /** Darkens the guide band on the light background so it stays visible. */
+  setLight(light: boolean) {
+    const ink = light ? 0x111111 : 0xf0f2ee;
+    this.hintBandMat.color.set(ink);
+    this.hintEdgesMat.color.set(ink);
+  }
+
   setPalette(hexes: string[]) {
     this.mats.forEach((m, i) => {
       m.color.set(hexes[i]);

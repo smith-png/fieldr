@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CubeGame, type GameSnapshot } from '../lib/cube/game';
+import { useTheme } from '../lib/theme';
 import { fireConfetti } from '../lib/cube/confetti';
 import { formatTime } from '../lib/cube/dotmatrix';
 import {
@@ -83,6 +84,8 @@ export default function CubePage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const confettiRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<CubeGame | null>(null);
+  const { resolvedTheme, setPreference } = useTheme();
+  const dark = resolvedTheme === 'dark';
   const [error, setError] = useState<string | null>(null);
   const [exportState, setExportState] = useState<'idle' | 'working' | 'failed'>('idle');
 
@@ -129,6 +132,10 @@ export default function CubePage() {
       setGame(null);
     };
   }, []);
+
+  useEffect(() => {
+    game?.setLight(!dark);
+  }, [game, dark]);
 
   // After the first solve, quietly fetch the PDF library and fonts once per visit so Export report does not wait on the network.
   const warmedRef = useRef(false);
@@ -180,7 +187,7 @@ export default function CubePage() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] select-none overflow-hidden bg-[#0B0B0B] text-[#F0F2EE]"
+      className="fixed inset-0 z-[100] select-none overflow-hidden bg-[var(--st-bg)] text-[var(--st-ink)]"
       style={{
         fontFamily: STAGE_SANS,
         background: STAGE_BACKGROUND,
@@ -209,7 +216,7 @@ export default function CubePage() {
                 className={[
                   'min-h-11 min-w-11 rounded-full px-3 text-sm font-medium transition-colors',
                   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-                  active ? 'bg-[#F0F2EE] text-[#0B0B0B]' : 'border border-[#F0F2EE]/15 text-[#F0F2EE] enabled:hover:bg-[#F0F2EE]/8',
+                  active ? 'bg-[var(--st-ink)] text-[var(--st-bg)]' : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)]/8',
                   scrambling ? 'opacity-40' : '',
                 ].join(' ')}
                 style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
@@ -249,8 +256,7 @@ export default function CubePage() {
 
       {/* view controls */}
       <div
-        className="absolute left-4 flex flex-col gap-1.5"
-        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+        className="absolute left-4 bottom-[calc(8.5rem+env(safe-area-inset-bottom))] flex flex-col gap-1.5 sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))]"
       >
         <StageIconBtn
           label={snap.palette === 'classic' ? 'Switch to green colours' : 'Switch to classic colours'}
@@ -262,6 +268,7 @@ export default function CubePage() {
         <StageIconBtn label="Reset view" icon={StageIcon.view} onClick={() => game?.resetView()} />
         <StageIconBtn label="Zoom in" icon={StageIcon.plus} onClick={() => game?.zoomBy(1 / 1.18)} />
         <StageIconBtn label="Zoom out" icon={StageIcon.minus} onClick={() => game?.zoomBy(1.18)} />
+        <StageIconBtn label={dark ? 'Light mode' : 'Dark mode'} icon={dark ? StageIcon.sun : StageIcon.moon} onClick={() => setPreference(dark ? 'light' : 'dark')} />
       </div>
 
       {/* bottom readout */}
@@ -270,7 +277,7 @@ export default function CubePage() {
         style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
       >
         <Timer snap={snap} />
-        <div className="h-5 text-center text-sm text-[#F0F2EE]/70" style={{ fontFamily: STAGE_SANS }} aria-live="polite">
+        <div className="h-5 text-center text-sm text-[var(--st-ink)]/70" style={{ fontFamily: STAGE_SANS }} aria-live="polite">
           <AnimatePresence mode="wait" initial={false}>
             <motion.span
               key={
@@ -294,7 +301,7 @@ export default function CubePage() {
             </motion.span>
           </AnimatePresence>
         </div>
-        <div className="h-4 text-xs text-[#F0F2EE]/45" style={{ fontFamily: STAGE_SANS }}>
+        <div className="h-4 text-xs text-[var(--st-ink)]/45" style={{ fontFamily: STAGE_SANS }}>
           {snap.best != null ? `Best on ${snap.size}x${snap.size} this visit: ${formatTime(snap.best)}` : ''}
         </div>
       </div>

@@ -27,6 +27,10 @@ export function fireConfetti(canvas: HTMLCanvasElement): void {
   if (!ctx) return;
   ctx.scale(dpr, dpr);
 
+  // Near-white paper would vanish on the light background, so it turns amber there.
+  const light = document.documentElement.getAttribute('data-theme') === 'light';
+  const pick = (c: string) => (light && c === '#F0F2EE' ? '#C88B0F' : c);
+
   const pieces: Piece[] = [];
   const count = Math.round(Math.min(170, 90 + W / 10));
   for (let i = 0; i < count; i++) {
@@ -44,7 +48,7 @@ export function fireConfetti(canvas: HTMLCanvasElement): void {
       vr: (Math.random() - 0.5) * 0.3,
       flip: Math.random() * Math.PI * 2,
       vf: 0.12 + Math.random() * 0.18,
-      color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+      color: pick(PALETTE[Math.floor(Math.random() * PALETTE.length)]),
       life: 0,
     });
   }

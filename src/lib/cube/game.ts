@@ -118,6 +118,10 @@ export class CubeGame {
   get paletteHex(): string[] {
     return PALETTES[this.palette];
   }
+  setLight(light: boolean) {
+    this.scene.setLight(light);
+  }
+
   setPalette(id: PaletteId) {
     if (id === this.palette) return;
     this.palette = id;
