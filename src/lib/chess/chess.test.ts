@@ -23,6 +23,11 @@ import {
   renderBoardDiagramSvg,
   renderMaterialGraphSvg,
 } from './report';
+import {
+  CHESS_VIEW_STORAGE_KEY,
+  loadChessViewPreference,
+  saveChessViewPreference,
+} from './viewPreference';
 
 describe('chess game state and rules', () => {
   it('handles kingside and queenside castling and reports rook movement', () => {
@@ -538,9 +543,49 @@ describe('move-list notation and report material graph data', () => {
     expect(html).toContain('#0B0B0B');
     expect(html).toContain('Syne Report');
     expect(html).toContain('DM Sans Report');
+    expect(html).toContain('font-weight: 500');
+    expect(html).toContain('font-weight: 600');
+    expect(html).not.toContain('font-weight: 700');
+    expect(html).not.toContain('font-weight: 800');
     expect(html).not.toContain('Fieldr');
     expect(html.toLowerCase()).not.toContain('key moments');
   });
 });
+
+describe('local view preference storage', () => {
+  it('loads and saves chess-view preference safely without throwing', () => {
+    const map = new Map<string, string>();
+    const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+
+    expect(loadChessViewPreference(storage)).toBe('3d');
+
+    saveChessViewPreference('2d', storage);
+    expect(map.get(CHESS_VIEW_STORAGE_KEY)).toBe('2d');
+    expect(loadChessViewPreference(storage)).toBe('2d');
+
+    saveChessViewPreference('3d', storage);
+    expect(loadChessViewPreference(storage)).toBe('3d');
+
+    map.set(CHESS_VIEW_STORAGE_KEY, 'invalid-mode');
+    expect(loadChessViewPreference(storage)).toBe('3d');
+
+    const brokenStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
+    expect(loadChessViewPreference(brokenStorage)).toBe('3d');
+    expect(() => saveChessViewPreference('2d', brokenStorage)).not.toThrow();
+  });
+});
+
 
 

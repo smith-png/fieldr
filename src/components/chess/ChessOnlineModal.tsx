@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Cube,
   FileText,
   Robot,
   Shuffle,
+  SquaresFour,
   Sword,
   User,
   Users,
@@ -23,6 +25,7 @@ import type {
   PlayMode,
 } from '../../lib/chess/onlineLogic';
 import type { ColorPreference, Difficulty } from '../../lib/chess/types';
+import type { ChessViewMode } from '../../lib/chess/viewPreference';
 
 const DIFFICULTIES: readonly { id: Difficulty; label: string }[] = [
   { id: 'easy', label: 'Easy' },
@@ -45,6 +48,8 @@ interface ChessOnlineModalProps {
   onClose: () => void;
   onRequestExportReport: () => void;
   exportDisabled?: boolean;
+  viewMode: ChessViewMode;
+  onChangeViewMode: (next: ChessViewMode) => void;
   surfaceStyle: React.CSSProperties;
   reducedMotion: boolean;
 
@@ -87,6 +92,8 @@ export function ChessOnlineModal({
   onClose,
   onRequestExportReport,
   exportDisabled,
+  viewMode,
+  onChangeViewMode,
   surfaceStyle,
   reducedMotion,
   setupSide,
@@ -198,7 +205,7 @@ export function ChessOnlineModal({
         {/* Header */}
         <div className="flex items-center justify-between gap-2">
           <h2
-            className="text-xl font-extrabold text-[var(--st-ink)]"
+            className="text-xl font-medium tracking-[-0.02em] text-[var(--st-ink)]"
             style={{ fontFamily: STAGE_DISPLAY }}
           >
             {effectiveMode === 'online' ? 'Online chess' : 'Chess menu'}
@@ -232,7 +239,7 @@ export function ChessOnlineModal({
                   ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
                   : 'text-[var(--st-ink)]/70 hover:text-[var(--st-ink)]',
               ].join(' ')}
-              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
+              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
             >
               <Robot size={16} />
               <span>Computer</span>
@@ -247,13 +254,54 @@ export function ChessOnlineModal({
                   ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
                   : 'text-[var(--st-ink)]/70 hover:text-[var(--st-ink)]',
               ].join(' ')}
-              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
+              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
             >
               <Users size={16} />
               <span>Online</span>
             </button>
           </div>
         )}
+
+        {/* Board View Switch (local device preference only, never synced) */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--st-ink)]/65">Board view</span>
+          <div
+            className="grid grid-cols-2 gap-1 rounded-full border border-[var(--st-ink)]/15 p-0.5"
+            role="group"
+            aria-label="Board view"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === '3d'}
+              onClick={() => onChangeViewMode('3d')}
+              className={[
+                'inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors',
+                viewMode === '3d'
+                  ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
+                  : 'text-[var(--st-ink)]/70 hover:text-[var(--st-ink)]',
+              ].join(' ')}
+              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
+            >
+              <Cube size={14} />
+              <span>3D</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === '2d'}
+              onClick={() => onChangeViewMode('2d')}
+              className={[
+                'inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors',
+                viewMode === '2d'
+                  ? 'bg-[var(--st-ink)] text-[var(--st-bg)]'
+                  : 'text-[var(--st-ink)]/70 hover:text-[var(--st-ink)]',
+              ].join(' ')}
+              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
+            >
+              <SquaresFour size={14} />
+              <span>Top-down</span>
+            </button>
+          </div>
+        </div>
 
         {/* Computer Mode Body */}
         {effectiveMode === 'computer' && (
@@ -278,7 +326,7 @@ export function ChessOnlineModal({
                           ? 'border-[var(--st-ink)] bg-[var(--st-ink)] text-[var(--st-bg)]'
                           : 'border-[var(--st-ink)]/18 text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8',
                       ].join(' ')}
-                      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
+                      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                     >
                       {opt.id === 'random' && <Shuffle size={15} />}
                       <span>{opt.label}</span>
@@ -308,7 +356,7 @@ export function ChessOnlineModal({
                           ? 'border-[var(--st-ink)] bg-[var(--st-ink)] text-[var(--st-bg)]'
                           : 'border-[var(--st-ink)]/18 text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8',
                       ].join(' ')}
-                      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
+                      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                     >
                       {opt.label}
                     </button>
@@ -323,6 +371,7 @@ export function ChessOnlineModal({
                 disabled={exportDisabled}
                 onClick={onRequestExportReport}
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--st-ink)]/20 px-4 text-sm font-medium text-[var(--st-ink)] transition-colors hover:bg-[var(--st-ink)]/8 disabled:cursor-not-allowed disabled:opacity-40"
+                style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
               >
                 <FileText size={16} />
                 <span>Export report</span>
@@ -334,6 +383,7 @@ export function ChessOnlineModal({
                     type="button"
                     onClick={onClose}
                     className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/18 px-4 text-sm font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     Resume
                   </button>
@@ -342,6 +392,7 @@ export function ChessOnlineModal({
                   type="button"
                   onClick={onStartComputerGame}
                   className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-[var(--st-ink)] px-5 text-sm font-medium text-[var(--st-bg)] hover:opacity-90"
+                  style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                 >
                   Start game
                 </button>
@@ -362,6 +413,7 @@ export function ChessOnlineModal({
                   type="button"
                   onClick={() => onSelectMode('computer')}
                   className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/18 px-4 text-sm font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                  style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                 >
                   Play Computer instead
                 </button>
@@ -382,6 +434,7 @@ export function ChessOnlineModal({
                     type="button"
                     onClick={() => onSelectMode('computer')}
                     className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/18 px-4 text-sm font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     Play Computer
                   </button>
@@ -389,6 +442,7 @@ export function ChessOnlineModal({
                     type="button"
                     onClick={onRetryConnect}
                     className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-[var(--st-ink)] px-5 text-sm font-medium text-[var(--st-bg)] hover:opacity-90"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     Retry
                   </button>
@@ -433,6 +487,7 @@ export function ChessOnlineModal({
                     type="submit"
                     disabled={submittingName}
                     className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-[var(--st-ink)] px-5 text-sm font-medium text-[var(--st-bg)] hover:opacity-90 disabled:opacity-45"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     {submittingName ? 'Joining...' : 'Join lobby'}
                   </button>
@@ -454,10 +509,10 @@ export function ChessOnlineModal({
                 {incomingChallenge && (
                   <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--st-ink)]/30 bg-[var(--st-ink)]/6 p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[var(--st-ink)]">
+                      <span className="text-sm font-medium text-[var(--st-ink)]">
                         {incomingChallenge.fromUsername} challenged you
                       </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums text-[var(--st-ink)]">
+                      <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-[var(--st-ink)]">
                         <Clock size={13} />
                         {secondsRemaining(incomingChallenge.expiresAt, nowMs)}s
                       </span>
@@ -468,6 +523,7 @@ export function ChessOnlineModal({
                         type="button"
                         onClick={() => void onDeclineIncoming()}
                         className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--st-ink)]/22 px-4 text-xs font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                        style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                       >
                         <X size={14} />
                         <span>Decline</span>
@@ -476,6 +532,7 @@ export function ChessOnlineModal({
                         type="button"
                         onClick={() => void onAcceptIncoming()}
                         className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--st-ink)] px-4 text-xs font-medium text-[var(--st-bg)] hover:opacity-90"
+                        style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                       >
                         <Check size={14} />
                         <span>Accept</span>
@@ -490,7 +547,7 @@ export function ChessOnlineModal({
                       <span className="text-sm font-medium text-[var(--st-ink)]">
                         Waiting for {outgoingChallenge.toUsername}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums text-[var(--st-ink)]">
+                      <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-[var(--st-ink)]">
                         <Clock size={13} />
                         {secondsRemaining(outgoingChallenge.expiresAt, nowMs)}s
                       </span>
@@ -530,7 +587,7 @@ export function ChessOnlineModal({
                       >
                         <ArrowLeft size={16} />
                       </button>
-                      <span className="text-sm font-bold text-[var(--st-ink)]">
+                      <span className="text-sm font-medium text-[var(--st-ink)]">
                         Challenge {challengeTarget.username}
                       </span>
                     </div>
@@ -549,7 +606,7 @@ export function ChessOnlineModal({
                                 ? 'border-[var(--st-ink)] bg-[var(--st-ink)] text-[var(--st-bg)]'
                                 : 'border-[var(--st-ink)]/18 text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8',
                             ].join(' ')}
-                            style={{ fontFamily: STAGE_DISPLAY, fontWeight: 700 }}
+                            style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                           >
                             {opt.id === 'random' && <Shuffle size={13} />}
                             <span>{opt.label}</span>
@@ -562,6 +619,7 @@ export function ChessOnlineModal({
                         type="button"
                         onClick={() => setChallengeTarget(null)}
                         className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/18 px-4 text-xs font-medium text-[var(--st-ink)]"
+                        style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                       >
                         Back
                       </button>
@@ -570,6 +628,7 @@ export function ChessOnlineModal({
                         disabled={sendingChallenge}
                         onClick={() => void handleConfirmChallenge()}
                         className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--st-ink)] px-4 text-xs font-medium text-[var(--st-bg)] hover:opacity-90 disabled:opacity-45"
+                        style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                       >
                         <Sword size={14} />
                         <span>Send challenge</span>
@@ -614,6 +673,7 @@ export function ChessOnlineModal({
                                 setChallengeTarget(player);
                               }}
                               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--st-ink)]/22 px-3.5 text-xs font-medium text-[var(--st-ink)] transition-colors enabled:hover:border-[var(--st-ink)] enabled:hover:bg-[var(--st-ink)] enabled:hover:text-[var(--st-bg)] disabled:cursor-not-allowed disabled:opacity-35"
+                              style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                             >
                               <Sword size={14} />
                               <span>Challenge</span>
@@ -631,6 +691,7 @@ export function ChessOnlineModal({
                     disabled={exportDisabled}
                     onClick={onRequestExportReport}
                     className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--st-ink)]/20 px-3.5 text-xs font-medium text-[var(--st-ink)] transition-colors hover:bg-[var(--st-ink)]/8 disabled:cursor-not-allowed disabled:opacity-40"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     <FileText size={15} />
                     <span>Export report</span>
@@ -640,6 +701,7 @@ export function ChessOnlineModal({
                       type="button"
                       onClick={onClose}
                       className="inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/18 px-3.5 text-xs font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                     >
                       Resume
                     </button>

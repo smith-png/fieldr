@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import '@fontsource/syne/latin-400.css';
 import '@fontsource/syne/latin-500.css';
-import '@fontsource/syne/latin-700.css';
-import '@fontsource/syne/latin-800.css';
+import '@fontsource/syne/latin-600.css';
 import '@fontsource/dm-sans/latin-400.css';
 import '@fontsource/dm-sans/latin-500.css';
-import '@fontsource/dm-sans/latin-700.css';
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
@@ -18,12 +15,14 @@ import {
   Minus,
   Moon,
   Plus,
+  SquaresFour,
   Sun,
   Trophy,
   Users,
   X,
 } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ChessBoard2D } from '../components/chess/ChessBoard2D';
 import { ChessOnlineModal } from '../components/chess/ChessOnlineModal';
 import { ChessPieceSvg } from '../components/chess/ChessPieceSvg';
 import { STAGE_DISPLAY, STAGE_SANS } from '../components/stage/StageControls';
@@ -54,6 +53,7 @@ import {
 } from '../lib/chess/onlineLogic';
 import type {
   ChessMoveInput,
+  ChessMoveRecord,
   ChessSnapshot,
   ColorPreference,
   Difficulty,
@@ -62,6 +62,11 @@ import type {
   PromotionPiece,
   Square,
 } from '../lib/chess/types';
+import {
+  type ChessViewMode,
+  loadChessViewPreference,
+  saveChessViewPreference,
+} from '../lib/chess/viewPreference';
 import { useTheme } from '../lib/theme';
 
 const CHESS_STARTED_KEY = 'fieldr-chess-started-v1';
@@ -226,7 +231,7 @@ function ChessBtn({
         toneClass,
         disabled ? 'cursor-not-allowed opacity-35' : '',
       ].join(' ')}
-      style={{ fontFamily: STAGE_SANS }}
+      style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
     >
       {icon}
       <span className={alwaysShowLabel || !icon ? '' : 'hidden sm:inline'}>{label}</span>
@@ -308,7 +313,7 @@ function CapturedRow({
         )}
       </div>
       {advantage > 0 && (
-        <span className="ml-0.5 font-semibold tabular-nums text-[var(--st-ink)]">
+        <span className="ml-0.5 font-medium tabular-nums text-[var(--st-ink)]">
           +{advantage}
         </span>
       )}
@@ -368,6 +373,8 @@ export default function ChessPage() {
   });
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
+  const [viewMode, setViewMode] = useState<ChessViewMode>(() => loadChessViewPreference());
+  const [lastMoveRecord, setLastMoveRecord] = useState<ChessMoveRecord | null>(null);
   const [setupSide, setSetupSide] = useState<ColorPreference>(() => gameState.getSnapshot().colorPreference);
   const [setupDiff, setSetupDiff] = useState<Difficulty>(() => gameState.getSnapshot().difficulty);
 
@@ -443,6 +450,8 @@ export default function ChessPage() {
   const prevOutcomeStatusRef = useRef(snap.outcome.status);
   const darkRef = useRef(dark);
   darkRef.current = dark;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
 
   // Page title, noindex meta, and overscroll lock
   useEffect(() => {
@@ -587,6 +596,7 @@ export default function ChessPage() {
         const now = Date.now();
         setGameStartedAtMs(now);
         setGameEndedAtMs(null);
+        setLastMoveRecord(null);
         gameState.resetForOnlineMatch({ playerColor: match.playerColor });
         const next = gameState.getSnapshot();
         sceneRef.current?.setOrientation(next.playerColor, false);
@@ -691,6 +701,7 @@ export default function ChessPage() {
           if (res.ok) {
             setPendingDrawOfferBy(null);
             setDrawNotice(null);
+            setLastMoveRecord(res.record);
             sceneRef.current?.syncBoard(gameState.getSnapshot().pieces, res.record);
           } else if (res.reason === 'gap-ply') {
             void client.broadcastSyncRequest(gameState.getSnapshot().plyCount);
@@ -707,6 +718,7 @@ export default function ChessPage() {
             abandonedWinner: payload.abandonedWinner,
           });
           if (res.updated) {
+            setLastMoveRecord(null);
             sceneRef.current?.syncBoard(gameState.getSnapshot().pieces);
           }
           if (payload.pendingDrawOfferBy && !pendingDrawRef.current) {
@@ -803,6 +815,7 @@ export default function ChessPage() {
       if (!record) return false;
       clearSelection();
       setPendingPromotion(null);
+      setLastMoveRecord(record);
       const nextSnap = gameState.getSnapshot();
       sceneRef.current?.syncBoard(nextSnap.pieces, record);
 
@@ -891,6 +904,9 @@ export default function ChessPage() {
         lastMove: initial.lastMove,
         checkedKingSquare: initial.checkedKingSquare,
       });
+      if (viewModeRef.current === '2d') {
+        scene.setPaused(true);
+      }
     } catch (err) {
       console.error(err);
       setSceneError('This browser cannot run 3D graphics (WebGL). Try Chrome or Safari with hardware acceleration on.');
@@ -907,6 +923,11 @@ export default function ChessPage() {
       sceneRef.current = null;
     };
   }, [gameState]);
+
+  // Pause 3D render loop when Top-down (2D) view is active and resume on return
+  useEffect(() => {
+    sceneRef.current?.setPaused(viewMode === '2d');
+  }, [viewMode]);
 
   // Sync light/dark theme to 3D board
   useEffect(() => {
@@ -966,6 +987,7 @@ export default function ChessPage() {
           if (record) {
             markSessionStarted();
             setSessionStarted(true);
+            setLastMoveRecord(record);
             sceneRef.current?.syncBoard(gameState.getSnapshot().pieces, record);
           }
         };
@@ -1046,6 +1068,7 @@ export default function ChessPage() {
       }
       setGameStartedAtMs(readStoredStartedAt());
       setGameEndedAtMs(gameState.getSnapshot().outcome.status === 'playing' ? null : Date.now());
+      setLastMoveRecord(null);
       const next = gameState.getSnapshot();
       sceneRef.current?.setOrientation(next.playerColor, false);
       sceneRef.current?.syncBoard(next.pieces);
@@ -1061,6 +1084,7 @@ export default function ChessPage() {
     const now = Date.now();
     setGameStartedAtMs(now);
     setGameEndedAtMs(null);
+    setLastMoveRecord(null);
     writeStoredStartedAt(now);
     gameState.newGame({ colorPreference: side, difficulty: diff });
     markSessionStarted();
@@ -1078,9 +1102,15 @@ export default function ChessPage() {
     setPendingPromotion(null);
     const undone = gameState.undoPlayerTurn();
     if (undone > 0) {
+      setLastMoveRecord(null);
       sceneRef.current?.syncBoard(gameState.getSnapshot().pieces);
     }
   };
+
+  const handleChangeViewMode = useCallback((next: ChessViewMode) => {
+    setViewMode(next);
+    saveChessViewPreference(next);
+  }, []);
 
   const handleResign = () => {
     cancelAiTurn();
@@ -1248,7 +1278,7 @@ export default function ChessPage() {
     disconnectElapsed >= CHESS_DISCONNECT_CLAIM_MS;
 
   const statusText = (() => {
-    if (sceneError) return sceneError;
+    if (sceneError && viewMode === '3d') return sceneError;
     if (playMode === 'online' && !activeMatch) {
       return connectionState === 'error'
         ? connectionError ?? 'Connection failed.'
@@ -1291,12 +1321,46 @@ export default function ChessPage() {
         overscrollBehavior: 'none',
       }}
     >
-      {/* 3D WebGL board stage */}
+      {/* 3D WebGL board stage (crossfaded & paused when 2D view is active) */}
       <div
         ref={hostRef}
-        className="absolute inset-0 touch-none"
+        aria-hidden={viewMode === '2d'}
+        className={[
+          'absolute inset-0 touch-none transition-opacity',
+          reducedMotion ? 'duration-0' : 'duration-200',
+          viewMode === '3d'
+            ? 'opacity-100 pointer-events-auto'
+            : 'opacity-0 pointer-events-none',
+        ].join(' ')}
         style={{ touchAction: 'none' }}
       />
+
+      {/* Flat Top-down (2D) SVG board stage */}
+      <AnimatePresence>
+        {viewMode === '2d' && (
+          <motion.div
+            key="chess-board-2d"
+            initial={reducedMotion ? undefined : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reducedMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.18 }}
+            className="absolute inset-0 z-0"
+          >
+            <ChessBoard2D
+              pieces={snap.pieces}
+              orientation={snap.playerColor}
+              selectedSquare={selectedSquare}
+              legalTargets={legalTargets}
+              lastMove={snap.lastMove}
+              lastMoveRecord={lastMoveRecord}
+              checkedKingSquare={snap.checkedKingSquare}
+              reducedMotion={reducedMotion}
+              dark={dark}
+              onSquareTap={handleSquareTap}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <canvas
         ref={confettiRef}
@@ -1313,7 +1377,7 @@ export default function ChessPage() {
           {/* Left: Title + clean unboxed match metadata */}
           <div className="pointer-events-auto flex flex-wrap items-baseline gap-2">
             <h1
-              className="text-lg font-extrabold tracking-tight text-[var(--st-ink)] sm:text-xl"
+              className="text-lg font-semibold tracking-[-0.025em] text-[var(--st-ink)] sm:text-xl"
               style={{ fontFamily: STAGE_DISPLAY }}
             >
               Chess
@@ -1424,8 +1488,8 @@ export default function ChessPage() {
               transition={{ duration: reducedMotion ? 0 : 0.14 }}
               className={
                 snap.inCheck && !isGameOver
-                  ? 'inline-block font-semibold text-[#B91C1C]'
-                  : 'inline-block text-[var(--st-ink)]/80'
+                  ? 'inline-block font-medium text-[#B91C1C]'
+                  : 'inline-block font-normal text-[var(--st-ink)]/80'
               }
             >
               {statusText}
@@ -1524,7 +1588,7 @@ export default function ChessPage() {
               <button
                 type="button"
                 onClick={() => onlineClientRef.current?.connectLobby(activeMatch)}
-                className="font-semibold text-[var(--st-ink)] underline underline-offset-2"
+                className="font-medium text-[var(--st-ink)] underline underline-offset-2"
               >
                 Reconnect
               </button>
@@ -1563,25 +1627,35 @@ export default function ChessPage() {
         </div>
       )}
 
-      {/* Left view & theme controls (2x2 on short landscape phones) */}
+      {/* Left view, top-down toggle & theme controls */}
       <div
         className="absolute left-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col gap-1.5 [@media(max-height:480px)]:grid [@media(max-height:480px)]:grid-cols-2"
       >
         <ChessIconBtn
+          label="Top-down view"
+          icon={<SquaresFour size={18} weight={viewMode === '2d' ? 'fill' : 'regular'} />}
+          active={viewMode === '2d'}
+          reducedMotion={reducedMotion}
+          onClick={() => handleChangeViewMode(viewMode === '2d' ? '3d' : '2d')}
+        />
+        <ChessIconBtn
           label="Reset view"
           icon={<CrosshairSimple size={18} />}
+          disabled={viewMode === '2d'}
           reducedMotion={reducedMotion}
           onClick={() => sceneRef.current?.resetView()}
         />
         <ChessIconBtn
           label="Zoom in"
           icon={<Plus size={18} weight="bold" />}
+          disabled={viewMode === '2d'}
           reducedMotion={reducedMotion}
           onClick={() => sceneRef.current?.zoomBy(1 / 1.18)}
         />
         <ChessIconBtn
           label="Zoom out"
           icon={<Minus size={18} weight="bold" />}
+          disabled={viewMode === '2d'}
           reducedMotion={reducedMotion}
           onClick={() => sceneRef.current?.zoomBy(1.18)}
         />
@@ -1601,8 +1675,8 @@ export default function ChessPage() {
       >
         <div className="mb-1 flex items-center justify-between border-b border-[var(--st-ink)]/10 pb-1">
           <span
-            className="text-[11px] font-extrabold tracking-tight text-[var(--st-ink)]"
-            style={{ fontFamily: STAGE_DISPLAY }}
+            className="text-[11px] font-medium text-[var(--st-ink)]"
+            style={{ fontFamily: STAGE_SANS }}
           >
             Moves
           </span>
@@ -1629,8 +1703,8 @@ export default function ChessPage() {
                     <span
                       className={
                         wCheck
-                          ? 'py-0.5 font-semibold text-[#B91C1C]'
-                          : 'py-0.5 font-medium text-[var(--st-ink)]'
+                          ? 'py-0.5 font-medium text-[#B91C1C]'
+                          : 'py-0.5 font-normal text-[var(--st-ink)]'
                       }
                     >
                       {pair.white ?? ''}
@@ -1638,8 +1712,8 @@ export default function ChessPage() {
                     <span
                       className={
                         bCheck
-                          ? 'py-0.5 font-semibold text-[#B91C1C]'
-                          : 'py-0.5 font-medium text-[var(--st-ink)]/85'
+                          ? 'py-0.5 font-medium text-[#B91C1C]'
+                          : 'py-0.5 font-normal text-[var(--st-ink)]/85'
                       }
                     >
                       {pair.black ?? ''}
@@ -1652,12 +1726,14 @@ export default function ChessPage() {
         </div>
       </aside>
 
-      {/* Subtle desktop interaction hint centered along bottom */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-0 hidden text-center text-xs text-[var(--st-ink)]/45 lg:block"
-      >
-        Drag empty space to rotate · Pinch or scroll to zoom
-      </div>
+      {/* Subtle desktop interaction hint centered along bottom (3D only) */}
+      {viewMode === '3d' && (
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-0 hidden text-center text-xs text-[var(--st-ink)]/45 lg:block"
+        >
+          Drag empty space to rotate · Pinch or scroll to zoom
+        </div>
+      )}
 
       {/* Promotion Picker Modal */}
       <AnimatePresence>
@@ -1678,7 +1754,7 @@ export default function ChessPage() {
               style={surfaceStyle}
             >
               <h2
-                className="text-base font-extrabold text-[var(--st-ink)]"
+                className="text-base font-medium tracking-[-0.015em] text-[var(--st-ink)]"
                 style={{ fontFamily: STAGE_DISPLAY }}
               >
                 Promote pawn
@@ -1696,6 +1772,7 @@ export default function ChessPage() {
                       });
                     }}
                     className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--st-ink)]/18 px-3 py-2 text-sm font-medium text-[var(--st-ink)] transition-colors hover:border-[var(--st-ink)] hover:bg-[var(--st-ink)]/10"
+                    style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                   >
                     <ChessPieceSvg type={piece} color={snap.playerColor} size={24} />
                     <span>{label}</span>
@@ -1730,7 +1807,7 @@ export default function ChessPage() {
             style={surfaceStyle}
           >
             <p
-              className="text-base font-extrabold text-[var(--st-ink)]"
+              className="text-base font-medium tracking-[-0.015em] text-[var(--st-ink)]"
               style={{ fontFamily: STAGE_DISPLAY }}
             >
               {outcomeMsg}
@@ -1833,6 +1910,8 @@ export default function ChessPage() {
             onClose={() => setShowNewGameModal(false)}
             onRequestExportReport={() => setShowExportDialog(true)}
             exportDisabled={exportingReport}
+            viewMode={viewMode}
+            onChangeViewMode={handleChangeViewMode}
             surfaceStyle={surfaceStyle}
             reducedMotion={reducedMotion}
             setupSide={setupSide}
@@ -1888,7 +1967,7 @@ export default function ChessPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <h2
-                  className="text-lg font-extrabold text-[var(--st-ink)]"
+                  className="text-lg font-medium tracking-[-0.02em] text-[var(--st-ink)]"
                   style={{ fontFamily: STAGE_DISPLAY }}
                 >
                   Export report
@@ -1914,6 +1993,7 @@ export default function ChessPage() {
                   type="button"
                   onClick={() => setShowExportDialog(false)}
                   className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-[var(--st-ink)]/20 px-4 text-sm font-medium text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8"
+                  style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                 >
                   Cancel
                 </button>
@@ -1922,6 +2002,7 @@ export default function ChessPage() {
                   disabled={exportingReport}
                   onClick={() => void handleDownloadReportHtml()}
                   className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--st-ink)] px-5 text-sm font-medium text-[var(--st-bg)] hover:opacity-90 disabled:opacity-45"
+                  style={{ fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
                 >
                   <DownloadSimple size={16} weight="bold" />
                   <span>{exportingReport ? 'Preparing...' : 'Download HTML'}</span>

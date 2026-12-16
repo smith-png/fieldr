@@ -1,8 +1,8 @@
 import { Chess } from 'chess.js';
-import syne800Woff2 from '@fontsource/syne/files/syne-latin-800-normal.woff2?inline';
+import syne500Woff2 from '@fontsource/syne/files/syne-latin-500-normal.woff2?inline';
+import syne600Woff2 from '@fontsource/syne/files/syne-latin-600-normal.woff2?inline';
 import dmSans400Woff2 from '@fontsource/dm-sans/files/dm-sans-latin-400-normal.woff2?inline';
 import dmSans500Woff2 from '@fontsource/dm-sans/files/dm-sans-latin-500-normal.woff2?inline';
-import dmSans700Woff2 from '@fontsource/dm-sans/files/dm-sans-latin-700-normal.woff2?inline';
 import type {
   BoardPiece,
   CapturedSummary,
@@ -416,8 +416,8 @@ export function renderMaterialGraphSvg(series: MaterialPoint[]): string {
     ${checkDotsSvg}
     <line x1="${padL}" y1="${h - padB}" x2="${w - padR}" y2="${h - padB}" stroke="#C8CCC5" stroke-width="1"/>
     ${xTicksSvg.join('')}
-    <text x="${padL + 6}" y="${padT + 12}" font-size="9.5" font-weight="600" fill="#555855">White advantage</text>
-    <text x="${padL + 6}" y="${h - padB - 6}" font-size="9.5" font-weight="600" fill="#555855">Black advantage</text>
+    <text x="${padL + 6}" y="${padT + 12}" font-size="9.5" font-weight="500" fill="#555855">White advantage</text>
+    <text x="${padL + 6}" y="${h - padB - 6}" font-size="9.5" font-weight="500" fill="#555855">Black advantage</text>
     <text x="${w - padR}" y="${h - 4}" text-anchor="end" font-size="9.5" fill="#555855">Move number</text>
   </svg>`;
 }
@@ -466,8 +466,15 @@ export function buildChessReportHtml(data: ChessReportData): string {
 <style>
   @font-face {
     font-family: 'Syne Report';
-    src: url('${syne800Woff2}') format('woff2');
-    font-weight: 800;
+    src: url('${syne500Woff2}') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Syne Report';
+    src: url('${syne600Woff2}') format('woff2');
+    font-weight: 600;
     font-style: normal;
     font-display: swap;
   }
@@ -482,13 +489,6 @@ export function buildChessReportHtml(data: ChessReportData): string {
     font-family: 'DM Sans Report';
     src: url('${dmSans500Woff2}') format('woff2');
     font-weight: 500;
-    font-style: normal;
-    font-display: swap;
-  }
-  @font-face {
-    font-family: 'DM Sans Report';
-    src: url('${dmSans700Woff2}') format('woff2');
-    font-weight: 700;
     font-style: normal;
     font-display: swap;
   }
@@ -529,9 +529,9 @@ export function buildChessReportHtml(data: ChessReportData): string {
 
   h1, h2 {
     font-family: 'Syne Report', 'Syne', system-ui, sans-serif;
-    font-weight: 800;
+    font-weight: 600;
     margin: 0;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     color: #0B0B0B;
   }
 
@@ -542,6 +542,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
 
   h2 {
     font-size: 15px;
+    letter-spacing: -0.02em;
     margin-bottom: 10px;
   }
 
@@ -574,7 +575,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
 
   .stat-value {
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 500;
     color: #0B0B0B;
     font-variant-numeric: tabular-nums;
   }
@@ -615,7 +616,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
 
   .cap-title {
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
     color: #0B0B0B;
   }
 
@@ -641,7 +642,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
   .moves-table th {
     text-align: left;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
     color: #555855;
     padding: 6px 10px;
     border-bottom: 1px solid #0B0B0B;
@@ -652,7 +653,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
     padding: 5px 10px;
     border-bottom: 1px solid #ECEEE9;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 400;
   }
 
   .moves-table tr {
@@ -667,7 +668,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
 
   .check-move {
     color: #B91C1C;
-    font-weight: 700;
+    font-weight: 500;
   }
 
   .legend-note {
@@ -748,7 +749,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
           </div>
           <div class="cap-row">
             <div class="cap-title">Final material balance</div>
-            <div style="font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;">${escapeHtml(data.materialSummaryLabel)}</div>
+            <div style="font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;">${escapeHtml(data.materialSummaryLabel)}</div>
           </div>
         </div>
       </div>

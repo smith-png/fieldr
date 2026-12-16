@@ -5,6 +5,7 @@ import type { BoardPiece, ChessMoveRecord, LegalTarget, PieceColor, PieceSymbol,
 
 const IVORY_HEX = 0xf0f2ee;
 const CHARCOAL_HEX = 0x1a1a1a;
+const AMBER_HEX = 0xc88b0f;
 const CHECK_RED_HEX = 0xb91c1c;
 
 const HOME_POLAR = 0.74;
@@ -137,15 +138,15 @@ function makeLegalDotTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const c = size / 2;
-    // Crisp dark hairline outline + ivory dot so it stays visible on both #F0F2EE and #1A1A1A
+    // Crisp dark hairline outline + amber dot (#C88B0F) so it stays visible on both #F0F2EE and #1A1A1A
     ctx.beginPath();
     ctx.arc(c, c, 12.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(26, 26, 26, 0.42)';
+    ctx.fillStyle = 'rgba(26, 26, 26, 0.46)';
     ctx.fill();
 
     ctx.beginPath();
     ctx.arc(c, c, 10, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(240, 242, 238, 0.94)';
+    ctx.fillStyle = 'rgba(200, 139, 15, 0.94)';
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -165,13 +166,13 @@ function makeLegalCaptureTexture(): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.arc(c, c, 51, 0, Math.PI * 2);
     ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(26, 26, 26, 0.36)';
+    ctx.strokeStyle = 'rgba(26, 26, 26, 0.42)';
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(c, c, 51, 0, Math.PI * 2);
     ctx.lineWidth = 5.5;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.strokeStyle = 'rgba(200, 139, 15, 0.94)';
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
@@ -198,7 +199,7 @@ export class ChessBoardScene {
   private labelsGroup = new THREE.Group();
 
   private pieceGeos: PieceGeometrySet;
-  private whiteMat: THREE.MeshPhysicalMaterial;
+  private whiteMat: THREE.MeshStandardMaterial;
   private blackMat: THREE.MeshPhysicalMaterial;
   private lightSqMat: THREE.MeshStandardMaterial;
   private darkSqMat: THREE.MeshStandardMaterial;
@@ -270,6 +271,7 @@ export class ChessBoardScene {
   private renderBusy = false;
   private renderQueued = false;
   private lastAnimTick = 0;
+  private paused = false;
   private disposed = false;
 
   private reducedMotion = false;
@@ -300,7 +302,7 @@ export class ChessBoardScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -313,20 +315,20 @@ export class ChessBoardScene {
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 
-    // Studio environment reflections (monochrome neutral reflections)
+    // Studio environment reflections (reduced ~39% for matte studio finish)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
     this.envTex = pmrem.fromScene(room, 0.04).texture;
     room.dispose();
     pmrem.dispose();
     this.scene.environment = this.envTex;
-    this.scene.environmentIntensity = 0.56;
+    this.scene.environmentIntensity = 0.34;
 
-    // Balanced monochrome 3-point + hemisphere studio rig
-    const hemi = new THREE.HemisphereLight(0xf8f9f7, 0x222222, 0.72);
+    // Balanced monochrome 3-point + hemisphere studio rig (lowered ~1/3 to avoid white blowout & glare)
+    const hemi = new THREE.HemisphereLight(0xf8f9f7, 0x222222, 0.50);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
     keyLight.position.set(5.5, 11.5, 7.5);
     if (!this.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -342,49 +344,45 @@ export class ChessBoardScene {
     }
     this.scene.add(keyLight);
 
-    // Crisp neutral rim light so #111111 black pieces separate clearly from dark ground and #1A1A1A squares
-    const rimLight = new THREE.DirectionalLight(0xf0f2ee, 0.92);
+    // Faint neutral rim light so opaque #111111 black pieces separate softly from dark ground
+    const rimLight = new THREE.DirectionalLight(0xf0f2ee, 0.58);
     rimLight.position.set(-7.5, 6.2, -7.0);
     this.scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe4e7e2, 0.36);
+    const fillLight = new THREE.DirectionalLight(0xe4e7e2, 0.24);
     fillLight.position.set(6.5, 4.0, -6.5);
     this.scene.add(fillLight);
 
-    // Piece materials: matte ivory with satin sheen; near-black with faint rim sheen
-    this.whiteMat = new THREE.MeshPhysicalMaterial({
-      color: IVORY_HEX,
-      roughness: 0.44,
-      metalness: 0.03,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.46,
-    });
-    this.blackMat = new THREE.MeshPhysicalMaterial({
-      color: 0x111111,
-      roughness: 0.30,
-      metalness: 0.14,
-      sheen: 0.72,
-      sheenRoughness: 0.38,
-      sheenColor: new THREE.Color(0xe6e8e4),
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.38,
-    });
-
-    // Board materials: ivory #F0F2EE & charcoal #1A1A1A, slim black bevelled frame, crisp hairline
-    this.lightSqMat = new THREE.MeshStandardMaterial({
+    // Piece materials: matte ivory (no clearcoat) & opaque near-black #111111 with faint rim sheen only
+    this.whiteMat = new THREE.MeshStandardMaterial({
       color: IVORY_HEX,
       roughness: 0.64,
       metalness: 0.02,
     });
+    this.blackMat = new THREE.MeshPhysicalMaterial({
+      color: 0x111111,
+      roughness: 0.62,
+      metalness: 0.03,
+      sheen: 0.20,
+      sheenRoughness: 0.72,
+      sheenColor: new THREE.Color(0xbac0b8),
+    });
+
+    // Board materials: matte ivory #F0F2EE & charcoal #1A1A1A, slim matte black bevelled frame
+    this.lightSqMat = new THREE.MeshStandardMaterial({
+      color: IVORY_HEX,
+      roughness: 0.74,
+      metalness: 0.0,
+    });
     this.darkSqMat = new THREE.MeshStandardMaterial({
       color: CHARCOAL_HEX,
-      roughness: 0.56,
-      metalness: 0.05,
+      roughness: 0.68,
+      metalness: 0.02,
     });
     this.frameMat = new THREE.MeshStandardMaterial({
       color: 0x0f0f0f,
-      roughness: 0.48,
-      metalness: 0.14,
+      roughness: 0.66,
+      metalness: 0.04,
     });
     this.hairlineMat = new THREE.LineBasicMaterial({
       color: 0x565955,
@@ -410,20 +408,20 @@ export class ChessBoardScene {
     this.pieceShadowGeo = new THREE.PlaneGeometry(0.76, 0.76);
     this.pieceShadowGeo.rotateX(-Math.PI / 2);
 
-    // Highlights: monochrome white rings & dots; #B91C1C tint ONLY for King in check
+    // Highlights: amber (#C88B0F) movement rings & dots with dark contrast halos; #B91C1C tint ONLY for King in check
     this.lastMoveOuterMat = new THREE.MeshBasicMaterial({
       color: 0x1a1a1a,
       transparent: true,
-      opacity: 0.30,
+      opacity: 0.22,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     this.lastMoveInnerMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: AMBER_HEX,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.56,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -432,14 +430,14 @@ export class ChessBoardScene {
     this.selectedRingOuterMat = new THREE.MeshBasicMaterial({
       color: 0x111111,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.40,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
     this.selectedRingInnerMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: AMBER_HEX,
       transparent: true,
       opacity: 0.94,
       depthWrite: false,
@@ -746,7 +744,7 @@ export class ChessBoardScene {
     this.tweens = remainingTweens;
     this.animatingPieces.clear();
 
-    if (!move || this.reducedMotion) {
+    if (!move || this.reducedMotion || this.paused) {
       this.rebuildAllPieces(pieces);
       this.requestRender();
       return;
@@ -1270,8 +1268,30 @@ export class ChessBoardScene {
     this.requestRender();
   }
 
+  setPaused(paused: boolean) {
+    if (this.disposed || this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      cancelAnimationFrame(this.rafId);
+      window.clearTimeout(this.timeoutId);
+      this.renderScheduled = false;
+      this.renderBusy = false;
+      this.renderQueued = false;
+      this.lastAnimTick = 0;
+      for (const tw of this.tweens) {
+        tw.step(1);
+        tw.done?.();
+      }
+      this.tweens = [];
+      this.animatingPieces.clear();
+    } else {
+      this.handleResize();
+      this.requestRender();
+    }
+  }
+
   private requestRender() {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     if (this.renderBusy) {
       this.renderQueued = true;
       return;
@@ -1283,7 +1303,7 @@ export class ChessBoardScene {
 
   private drawFrame = (now: number) => {
     this.renderScheduled = false;
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     this.renderBusy = true;
 
     const dt = this.lastAnimTick > 0 ? Math.min(0.05, (now - this.lastAnimTick) / 1000) : 1 / 60;
