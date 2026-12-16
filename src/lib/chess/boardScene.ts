@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createPieceGeometrySet, geometriesForPiece, type PieceGeometrySet } from './pieces';
+import { createPieceGeometrySet, piecePartsForType, type PieceGeometrySet } from './pieces';
 import type { BoardPiece, ChessMoveRecord, LegalTarget, PieceColor, PieceSymbol, Square } from './types';
 
 const IVORY_HEX = 0xf0f2ee;
 const CHARCOAL_HEX = 0x1a1a1a;
 const AMBER_HEX = 0xc88b0f;
+const AMBER_DARK_HEX = 0x8a5e08;
 const CHECK_RED_HEX = 0xb91c1c;
 
 const HOME_POLAR = 0.74;
@@ -130,55 +131,51 @@ function makePieceShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeLegalDotTexture(): THREE.CanvasTexture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const c = size / 2;
-    // Crisp dark hairline outline + amber dot (#C88B0F) so it stays visible on both #F0F2EE and #1A1A1A
-    ctx.beginPath();
-    ctx.arc(c, c, 12.5, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(26, 26, 26, 0.46)';
-    ctx.fill();
+/**
+ * Merges an inner hairline border ring and an outer hairline border ring
+ * into a single shared XZ-plane BufferGeometry around [rIn, rOut].
+ */
+export function makeDoubleOutlineRingGeometry(
+  rIn: number,
+  rOut: number,
+  hairlineWidth: number,
+  segments = 64,
+): THREE.BufferGeometry {
+  const innerRing = new THREE.RingGeometry(Math.max(0.001, rIn - hairlineWidth), rIn + 0.001, segments);
+  const outerRing = new THREE.RingGeometry(rOut - 0.001, rOut + hairlineWidth, segments);
+  innerRing.rotateX(-Math.PI / 2);
+  outerRing.rotateX(-Math.PI / 2);
 
-    ctx.beginPath();
-    ctx.arc(c, c, 10, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(200, 139, 15, 0.94)';
-    ctx.fill();
+  const posA = innerRing.attributes.position.array as Float32Array;
+  const posB = outerRing.attributes.position.array as Float32Array;
+  const normA = innerRing.attributes.normal.array as Float32Array;
+  const normB = outerRing.attributes.normal.array as Float32Array;
+  const idxA = innerRing.index!.array;
+  const idxB = outerRing.index!.array;
+
+  const vertCountA = posA.length / 3;
+  const pos = new Float32Array(posA.length + posB.length);
+  pos.set(posA, 0);
+  pos.set(posB, posA.length);
+
+  const norm = new Float32Array(normA.length + normB.length);
+  norm.set(normA, 0);
+  norm.set(normB, normA.length);
+
+  const idx = new Uint16Array(idxA.length + idxB.length);
+  idx.set(idxA, 0);
+  for (let i = 0; i < idxB.length; i++) {
+    idx[idxA.length + i] = idxB[i] + vertCountA;
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
-function makeLegalCaptureTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const c = size / 2;
-    ctx.beginPath();
-    ctx.arc(c, c, 51, 0, Math.PI * 2);
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(26, 26, 26, 0.42)';
-    ctx.stroke();
+  innerRing.dispose();
+  outerRing.dispose();
 
-    ctx.beginPath();
-    ctx.arc(c, c, 51, 0, Math.PI * 2);
-    ctx.lineWidth = 5.5;
-    ctx.strokeStyle = 'rgba(200, 139, 15, 0.94)';
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  return merged;
 }
 
 export class ChessBoardScene {
@@ -201,6 +198,10 @@ export class ChessBoardScene {
   private pieceGeos: PieceGeometrySet;
   private whiteMat: THREE.MeshStandardMaterial;
   private blackMat: THREE.MeshPhysicalMaterial;
+  private whiteEdgeMat: THREE.LineBasicMaterial;
+  private blackEdgeMat: THREE.LineBasicMaterial;
+  private whiteHullMat: THREE.MeshBasicMaterial;
+  private blackHullMat: THREE.MeshBasicMaterial;
   private lightSqMat: THREE.MeshStandardMaterial;
   private darkSqMat: THREE.MeshStandardMaterial;
   private frameMat: THREE.MeshStandardMaterial;
@@ -209,12 +210,10 @@ export class ChessBoardScene {
   private pieceShadowMat: THREE.MeshBasicMaterial;
   private pieceShadowGeo: THREE.BufferGeometry;
 
-  private selectedRingOuterMat: THREE.MeshBasicMaterial;
-  private selectedRingInnerMat: THREE.MeshBasicMaterial;
+  private amberMat: THREE.MeshBasicMaterial;
+  private amberOutlineMat: THREE.MeshBasicMaterial;
   private lastMoveOuterMat: THREE.MeshBasicMaterial;
   private lastMoveInnerMat: THREE.MeshBasicMaterial;
-  private legalDotMat: THREE.MeshBasicMaterial;
-  private legalCaptureMat: THREE.MeshBasicMaterial;
   private checkMat: THREE.MeshBasicMaterial;
 
   private disposableGeos: THREE.BufferGeometry[] = [];
@@ -232,8 +231,16 @@ export class ChessBoardScene {
   private lastMoveToOuterMesh: THREE.Mesh;
   private lastMoveToInnerMesh: THREE.Mesh;
   private checkMesh: THREE.Mesh;
-  private legalMeshes: THREE.Mesh[] = [];
-  private legalQuadGeo: THREE.BufferGeometry;
+  private legalDotGeo: THREE.BufferGeometry;
+  private legalDotOutlineGeo: THREE.BufferGeometry;
+  private legalCaptureGeo: THREE.BufferGeometry;
+  private legalCaptureOutlineGeo: THREE.BufferGeometry;
+  private legalIndicatorPool: Array<{
+    dot: THREE.Mesh;
+    dotOutline: THREE.Mesh;
+    cap: THREE.Mesh;
+    capOutline: THREE.Mesh;
+  }> = [];
 
   private raycaster = new THREE.Raycaster();
   private ndc = new THREE.Vector2();
@@ -296,21 +303,21 @@ export class ChessBoardScene {
     this.isSoftwareGl = detectSoftwareGl();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: true,
       alpha: true,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.canvas = this.renderer.domElement;
     this.canvas.style.cssText =
-      'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;';
+      'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none;filter:none;';
     container.appendChild(this.canvas);
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -368,6 +375,44 @@ export class ChessBoardScene {
       sheenColor: new THREE.Color(0xbac0b8),
     });
 
+    // Contrasting piece hairlines & thin inverted silhouette hulls (unlit, never blow out under lights)
+    this.whiteEdgeMat = new THREE.LineBasicMaterial({
+      color: 0x111111,
+      transparent: true,
+      opacity: 0.70,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.blackEdgeMat = new THREE.LineBasicMaterial({
+      color: IVORY_HEX,
+      transparent: true,
+      opacity: 0.60,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.whiteHullMat = new THREE.MeshBasicMaterial({
+      color: 0x111111,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.70,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+      toneMapped: false,
+    });
+    this.blackHullMat = new THREE.MeshBasicMaterial({
+      color: IVORY_HEX,
+      side: THREE.BackSide,
+      transparent: true,
+      opacity: 0.60,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+      toneMapped: false,
+    });
+
     // Board materials: matte ivory #F0F2EE & charcoal #1A1A1A, slim matte black bevelled frame
     this.lightSqMat = new THREE.MeshStandardMaterial({
       color: IVORY_HEX,
@@ -408,12 +453,33 @@ export class ChessBoardScene {
     this.pieceShadowGeo = new THREE.PlaneGeometry(0.76, 0.76);
     this.pieceShadowGeo.rotateX(-Math.PI / 2);
 
-    // Highlights: amber (#C88B0F) movement rings & dots with dark contrast halos; #B91C1C tint ONLY for King in check
+    // Crisp geometry-based highlights: exact #C88B0F amber with #8A5E08 hairline borders, unlit & opaque
+    this.amberMat = new THREE.MeshBasicMaterial({
+      color: AMBER_HEX,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.amberOutlineMat = new THREE.MeshBasicMaterial({
+      color: AMBER_DARK_HEX,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
     this.lastMoveOuterMat = new THREE.MeshBasicMaterial({
-      color: 0x1a1a1a,
+      color: AMBER_DARK_HEX,
       transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
+      opacity: 0.68,
+      depthWrite: true,
+      toneMapped: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -421,80 +487,43 @@ export class ChessBoardScene {
     this.lastMoveInnerMat = new THREE.MeshBasicMaterial({
       color: AMBER_HEX,
       transparent: true,
-      opacity: 0.56,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.selectedRingOuterMat = new THREE.MeshBasicMaterial({
-      color: 0x111111,
-      transparent: true,
-      opacity: 0.40,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.selectedRingInnerMat = new THREE.MeshBasicMaterial({
-      color: AMBER_HEX,
-      transparent: true,
-      opacity: 0.94,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
-    });
-
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const dotTex = makeLegalDotTexture();
-    dotTex.anisotropy = maxAniso;
-    const capTex = makeLegalCaptureTexture();
-    capTex.anisotropy = maxAniso;
-
-    this.legalDotMat = new THREE.MeshBasicMaterial({
-      map: dotTex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.legalCaptureMat = new THREE.MeshBasicMaterial({
-      map: capTex,
-      transparent: true,
-      depthWrite: false,
+      opacity: 0.68,
+      depthWrite: true,
+      toneMapped: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
     this.checkMat = new THREE.MeshBasicMaterial({
       color: CHECK_RED_HEX,
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      toneMapped: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
 
-    this.disposableTexs.push(boardShadowTex, pieceShadowTex, dotTex, capTex);
+    this.disposableTexs.push(boardShadowTex, pieceShadowTex);
     this.disposableGeos.push(this.pieceShadowGeo);
     this.disposableMats.push(
       this.whiteMat,
       this.blackMat,
+      this.whiteEdgeMat,
+      this.blackEdgeMat,
+      this.whiteHullMat,
+      this.blackHullMat,
       this.lightSqMat,
       this.darkSqMat,
       this.frameMat,
       this.hairlineMat,
       this.boardShadowMat,
       this.pieceShadowMat,
+      this.amberMat,
+      this.amberOutlineMat,
       this.lastMoveOuterMat,
       this.lastMoveInnerMat,
-      this.selectedRingOuterMat,
-      this.selectedRingInnerMat,
-      this.legalDotMat,
-      this.legalCaptureMat,
       this.checkMat,
     );
 
@@ -505,51 +534,69 @@ export class ChessBoardScene {
 
     this.buildBoardFrameAndSquares();
 
-    // Shared highlight geometries (thin rings, small legal target quads, full-square check tint)
-    const lastOuterGeo = new THREE.RingGeometry(0.39, 0.46, 36);
-    lastOuterGeo.rotateX(-Math.PI / 2);
-    const lastInnerGeo = new THREE.RingGeometry(0.405, 0.445, 36);
+    // Shared real-geometry highlight shapes (>= 48 segments for crisp curves at all zoom levels)
+    const lastOutlineGeo = makeDoubleOutlineRingGeometry(0.405, 0.445, 0.010, 64);
+    const lastInnerGeo = new THREE.RingGeometry(0.405, 0.445, 64);
     lastInnerGeo.rotateX(-Math.PI / 2);
 
-    const selOuterGeo = new THREE.RingGeometry(0.382, 0.466, 36);
-    selOuterGeo.rotateX(-Math.PI / 2);
-    const selInnerGeo = new THREE.RingGeometry(0.398, 0.45, 36);
+    const selOutlineGeo = makeDoubleOutlineRingGeometry(0.398, 0.450, 0.011, 64);
+    const selInnerGeo = new THREE.RingGeometry(0.398, 0.450, 64);
     selInnerGeo.rotateX(-Math.PI / 2);
+
+    this.legalDotGeo = new THREE.CircleGeometry(0.145, 56);
+    this.legalDotGeo.rotateX(-Math.PI / 2);
+    this.legalDotOutlineGeo = new THREE.RingGeometry(0.143, 0.156, 56);
+    this.legalDotOutlineGeo.rotateX(-Math.PI / 2);
+
+    this.legalCaptureGeo = new THREE.RingGeometry(0.360, 0.406, 64);
+    this.legalCaptureGeo.rotateX(-Math.PI / 2);
+    this.legalCaptureOutlineGeo = makeDoubleOutlineRingGeometry(0.360, 0.406, 0.011, 64);
 
     const checkGeo = new THREE.PlaneGeometry(0.992, 0.992);
     checkGeo.rotateX(-Math.PI / 2);
 
-    this.legalQuadGeo = new THREE.PlaneGeometry(0.96, 0.96);
-    this.legalQuadGeo.rotateX(-Math.PI / 2);
+    this.disposableGeos.push(
+      lastOutlineGeo,
+      lastInnerGeo,
+      selOutlineGeo,
+      selInnerGeo,
+      this.legalDotGeo,
+      this.legalDotOutlineGeo,
+      this.legalCaptureGeo,
+      this.legalCaptureOutlineGeo,
+      checkGeo,
+    );
 
-    this.disposableGeos.push(lastOuterGeo, lastInnerGeo, selOuterGeo, selInnerGeo, checkGeo, this.legalQuadGeo);
-
-    this.lastMoveFromOuterMesh = new THREE.Mesh(lastOuterGeo, this.lastMoveOuterMat);
-    this.lastMoveFromOuterMesh.position.y = 0.004;
+    this.lastMoveFromOuterMesh = new THREE.Mesh(lastOutlineGeo, this.lastMoveOuterMat);
+    this.lastMoveFromOuterMesh.position.y = 0.0026;
+    this.lastMoveFromOuterMesh.renderOrder = 2;
     this.lastMoveFromOuterMesh.visible = false;
 
     this.lastMoveFromInnerMesh = new THREE.Mesh(lastInnerGeo, this.lastMoveInnerMat);
-    this.lastMoveFromInnerMesh.position.y = 0.005;
+    this.lastMoveFromInnerMesh.position.y = 0.0028;
+    this.lastMoveFromInnerMesh.renderOrder = 2;
     this.lastMoveFromInnerMesh.visible = false;
 
-    this.lastMoveToOuterMesh = new THREE.Mesh(lastOuterGeo, this.lastMoveOuterMat);
-    this.lastMoveToOuterMesh.position.y = 0.004;
+    this.lastMoveToOuterMesh = new THREE.Mesh(lastOutlineGeo, this.lastMoveOuterMat);
+    this.lastMoveToOuterMesh.position.y = 0.0026;
+    this.lastMoveToOuterMesh.renderOrder = 2;
     this.lastMoveToOuterMesh.visible = false;
 
     this.lastMoveToInnerMesh = new THREE.Mesh(lastInnerGeo, this.lastMoveInnerMat);
-    this.lastMoveToInnerMesh.position.y = 0.005;
+    this.lastMoveToInnerMesh.position.y = 0.0028;
+    this.lastMoveToInnerMesh.renderOrder = 2;
     this.lastMoveToInnerMesh.visible = false;
 
-    this.selectedRingOuterMesh = new THREE.Mesh(selOuterGeo, this.selectedRingOuterMat);
-    this.selectedRingOuterMesh.position.y = 0.006;
+    this.selectedRingOuterMesh = new THREE.Mesh(selOutlineGeo, this.amberOutlineMat);
+    this.selectedRingOuterMesh.position.y = 0.0036;
     this.selectedRingOuterMesh.visible = false;
 
-    this.selectedRingInnerMesh = new THREE.Mesh(selInnerGeo, this.selectedRingInnerMat);
-    this.selectedRingInnerMesh.position.y = 0.007;
+    this.selectedRingInnerMesh = new THREE.Mesh(selInnerGeo, this.amberMat);
+    this.selectedRingInnerMesh.position.y = 0.0038;
     this.selectedRingInnerMesh.visible = false;
 
     this.checkMesh = new THREE.Mesh(checkGeo, this.checkMat);
-    this.checkMesh.position.y = 0.003;
+    this.checkMesh.position.y = 0.0020;
     this.checkMesh.visible = false;
 
     this.highlightsGroup.add(
@@ -700,15 +747,47 @@ export class ChessBoardScene {
   private createPieceGroup(type: PieceSymbol, color: PieceColor, square: Square): PieceMeshEntry {
     const group = new THREE.Group();
     const bodyGroup = new THREE.Group();
-    const geos = geometriesForPiece(this.pieceGeos, type);
+    const parts = piecePartsForType(this.pieceGeos, type);
     const mat = color === 'w' ? this.whiteMat : this.blackMat;
+    const edgeMat = color === 'w' ? this.whiteEdgeMat : this.blackEdgeMat;
+    const hullMat = color === 'w' ? this.whiteHullMat : this.blackHullMat;
 
-    for (const geo of geos) {
-      const mesh = new THREE.Mesh(geo, mat);
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part.meshGeo, mat);
       mesh.castShadow = !this.isSoftwareGl;
       mesh.receiveShadow = !this.isSoftwareGl;
       mesh.userData.square = square;
       bodyGroup.add(mesh);
+
+      if (part.hullScale !== null) {
+        const s = part.hullScale;
+        const hull = new THREE.Mesh(part.meshGeo, hullMat);
+        hull.castShadow = false;
+        hull.receiveShadow = false;
+        hull.userData.isOutlineHull = true;
+        hull.scale.setScalar(s);
+        hull.position.set(
+          part.center.x * (1 - s),
+          part.center.y * (1 - s),
+          part.center.z * (1 - s),
+        );
+        hull.raycast = () => {};
+        bodyGroup.add(hull);
+      }
+
+      if (part.edgeGeo.attributes.position && part.edgeGeo.attributes.position.count > 0) {
+        const edges = new THREE.LineSegments(part.edgeGeo, edgeMat);
+        const es = 1.0015;
+        edges.scale.setScalar(es);
+        edges.position.set(
+          part.center.x * (1 - es),
+          part.center.y * (1 - es),
+          part.center.z * (1 - es),
+        );
+        edges.userData.isEdgeLine = true;
+        edges.raycast = () => {};
+        bodyGroup.add(edges);
+      }
     }
 
     // Knights face forward toward opponent (-Z for White, +Z for Black)
@@ -717,7 +796,7 @@ export class ChessBoardScene {
     }
 
     const shadowMesh = new THREE.Mesh(this.pieceShadowGeo, this.pieceShadowMat);
-    shadowMesh.position.y = 0.002;
+    shadowMesh.position.y = 0.0023;
     shadowMesh.renderOrder = 1;
 
     group.add(shadowMesh, bodyGroup);
@@ -883,26 +962,37 @@ export class ChessBoardScene {
     fadeMat.opacity = 1;
     fadeMat.depthWrite = false;
 
+    const baseLineOpacity = entry.color === 'w' ? 0.70 : 0.60;
+    const fadeEdgeMat = (entry.color === 'w' ? this.whiteEdgeMat : this.blackEdgeMat).clone();
+    const fadeHullMat = (entry.color === 'w' ? this.whiteHullMat : this.blackHullMat).clone();
+
     const fadeShadowMat = this.pieceShadowMat.clone();
     fadeShadowMat.opacity = 0.42;
 
     entry.bodyGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.material = fadeMat;
+        obj.material = obj.userData.isOutlineHull ? fadeHullMat : fadeMat;
         obj.castShadow = false;
+      } else if (obj instanceof THREE.LineSegments) {
+        obj.material = fadeEdgeMat;
       }
     });
     entry.shadowMesh.material = fadeShadowMat;
 
     this.addTween('piece', 180, (k) => {
       const e = easeOutCubic(k);
-      fadeMat.opacity = Math.max(0, 1 - e);
-      fadeShadowMat.opacity = 0.42 * Math.max(0, 1 - e);
+      const rem = Math.max(0, 1 - e);
+      fadeMat.opacity = rem;
+      fadeEdgeMat.opacity = baseLineOpacity * rem;
+      fadeHullMat.opacity = baseLineOpacity * rem;
+      fadeShadowMat.opacity = 0.42 * rem;
       entry.bodyGroup.scale.setScalar(1 - e * 0.14);
       entry.bodyGroup.position.y = e * 0.12;
     }, () => {
       this.effectsGroup.remove(entry.group);
       fadeMat.dispose();
+      fadeEdgeMat.dispose();
+      fadeHullMat.dispose();
       fadeShadowMat.dispose();
     });
   }
@@ -926,10 +1016,10 @@ export class ChessBoardScene {
     if (lastMove) {
       const f = squareToCoords(lastMove.from);
       const t = squareToCoords(lastMove.to);
-      this.lastMoveFromOuterMesh.position.set(f.x, 0.004, f.z);
-      this.lastMoveFromInnerMesh.position.set(f.x, 0.005, f.z);
-      this.lastMoveToOuterMesh.position.set(t.x, 0.004, t.z);
-      this.lastMoveToInnerMesh.position.set(t.x, 0.005, t.z);
+      this.lastMoveFromOuterMesh.position.set(f.x, 0.0026, f.z);
+      this.lastMoveFromInnerMesh.position.set(f.x, 0.0028, f.z);
+      this.lastMoveToOuterMesh.position.set(t.x, 0.0026, t.z);
+      this.lastMoveToInnerMesh.position.set(t.x, 0.0028, t.z);
       this.lastMoveFromOuterMesh.visible = true;
       this.lastMoveFromInnerMesh.visible = true;
       this.lastMoveToOuterMesh.visible = true;
@@ -943,8 +1033,8 @@ export class ChessBoardScene {
 
     if (selectedSquare) {
       const s = squareToCoords(selectedSquare);
-      this.selectedRingOuterMesh.position.set(s.x, 0.006, s.z);
-      this.selectedRingInnerMesh.position.set(s.x, 0.007, s.z);
+      this.selectedRingOuterMesh.position.set(s.x, 0.0036, s.z);
+      this.selectedRingInnerMesh.position.set(s.x, 0.0038, s.z);
       this.selectedRingOuterMesh.visible = true;
       this.selectedRingInnerMesh.visible = true;
     } else {
@@ -954,26 +1044,52 @@ export class ChessBoardScene {
 
     if (checkedKingSquare) {
       const c = squareToCoords(checkedKingSquare);
-      this.checkMesh.position.set(c.x, 0.003, c.z);
+      this.checkMesh.position.set(c.x, 0.0020, c.z);
       this.checkMesh.visible = true;
     } else {
       this.checkMesh.visible = false;
     }
 
-    for (const m of this.legalMeshes) {
-      this.highlightsGroup.remove(m);
+    // Ensure indicator pool is large enough and hide unused slots (zero per-move allocations)
+    while (this.legalIndicatorPool.length < legalTargets.length) {
+      const dotOutline = new THREE.Mesh(this.legalDotOutlineGeo, this.amberOutlineMat);
+      dotOutline.visible = false;
+      const dot = new THREE.Mesh(this.legalDotGeo, this.amberMat);
+      dot.visible = false;
+      const capOutline = new THREE.Mesh(this.legalCaptureOutlineGeo, this.amberOutlineMat);
+      capOutline.visible = false;
+      const cap = new THREE.Mesh(this.legalCaptureGeo, this.amberMat);
+      cap.visible = false;
+      this.highlightsGroup.add(dotOutline, dot, capOutline, cap);
+      this.legalIndicatorPool.push({ dot, dotOutline, cap, capOutline });
     }
-    this.legalMeshes = [];
 
-    for (const target of legalTargets) {
+    for (let i = 0; i < this.legalIndicatorPool.length; i++) {
+      const slot = this.legalIndicatorPool[i];
+      if (i >= legalTargets.length) {
+        slot.dot.visible = false;
+        slot.dotOutline.visible = false;
+        slot.cap.visible = false;
+        slot.capOutline.visible = false;
+        continue;
+      }
+      const target = legalTargets[i];
       const pos = squareToCoords(target.to);
-      const mesh = new THREE.Mesh(
-        this.legalQuadGeo,
-        target.isCapture ? this.legalCaptureMat : this.legalDotMat,
-      );
-      mesh.position.set(pos.x, 0.008, pos.z);
-      this.highlightsGroup.add(mesh);
-      this.legalMeshes.push(mesh);
+      if (target.isCapture) {
+        slot.dot.visible = false;
+        slot.dotOutline.visible = false;
+        slot.capOutline.position.set(pos.x, 0.0032, pos.z);
+        slot.cap.position.set(pos.x, 0.0034, pos.z);
+        slot.capOutline.visible = true;
+        slot.cap.visible = true;
+      } else {
+        slot.cap.visible = false;
+        slot.capOutline.visible = false;
+        slot.dotOutline.position.set(pos.x, 0.0032, pos.z);
+        slot.dot.position.set(pos.x, 0.0034, pos.z);
+        slot.dotOutline.visible = true;
+        slot.dot.visible = true;
+      }
     }
 
     this.requestRender();
@@ -1421,6 +1537,7 @@ export class ChessBoardScene {
     }
     this.tweens = [];
     this.animatingPieces.clear();
+    this.legalIndicatorPool = [];
 
     this.pieceGeos.dispose();
     for (const g of this.disposableGeos) g.dispose();

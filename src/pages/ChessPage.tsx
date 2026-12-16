@@ -374,6 +374,7 @@ export default function ChessPage() {
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
   const [viewMode, setViewMode] = useState<ChessViewMode>(() => loadChessViewPreference());
+  const [canvasSettled, setCanvasSettled] = useState(() => viewMode === '3d');
   const [lastMoveRecord, setLastMoveRecord] = useState<ChessMoveRecord | null>(null);
   const [setupSide, setSetupSide] = useState<ColorPreference>(() => gameState.getSnapshot().colorPreference);
   const [setupDiff, setSetupDiff] = useState<Difficulty>(() => gameState.getSnapshot().difficulty);
@@ -470,6 +471,20 @@ export default function ChessPage() {
       root.style.overscrollBehavior = prevOverscroll;
     };
   }, []);
+
+  // Clear transition/opacity/filter on the 3D canvas wrapper once settled in 3D view
+  useEffect(() => {
+    if (viewMode !== '3d') {
+      setCanvasSettled(false);
+      return;
+    }
+    if (reducedMotion) {
+      setCanvasSettled(true);
+      return;
+    }
+    const t = window.setTimeout(() => setCanvasSettled(true), 220);
+    return () => window.clearTimeout(t);
+  }, [viewMode, reducedMotion]);
 
   // Freeze end timestamp when game ends; clear when playing again (e.g. Undo)
   useEffect(() => {
@@ -1325,14 +1340,28 @@ export default function ChessPage() {
       <div
         ref={hostRef}
         aria-hidden={viewMode === '2d'}
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget && viewMode === '3d') {
+            setCanvasSettled(true);
+          }
+        }}
         className={[
-          'absolute inset-0 touch-none transition-opacity',
-          reducedMotion ? 'duration-0' : 'duration-200',
-          viewMode === '3d'
+          'absolute inset-0 touch-none',
+          viewMode === '3d' && canvasSettled
             ? 'opacity-100 pointer-events-auto'
-            : 'opacity-0 pointer-events-none',
+            : [
+                'transition-opacity',
+                reducedMotion ? 'duration-0' : 'duration-200',
+                viewMode === '3d'
+                  ? 'opacity-100 pointer-events-auto'
+                  : 'opacity-0 pointer-events-none',
+              ].join(' '),
         ].join(' ')}
-        style={{ touchAction: 'none' }}
+        style={
+          viewMode === '3d' && canvasSettled
+            ? { touchAction: 'none', filter: 'none', transition: 'none', opacity: 1 }
+            : { touchAction: 'none', filter: 'none' }
+        }
       />
 
       {/* Flat Top-down (2D) SVG board stage */}

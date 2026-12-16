@@ -1,3 +1,9 @@
+import {
+  CHESS_PIECE_SPRITES,
+  getPiecePalette,
+  getPieceStrokeWidths,
+  PIECE_TYPES,
+} from '../../lib/chess/pieceSprites';
 import type { PieceColor, PieceSymbol } from '../../lib/chess/types';
 
 interface ChessPieceSvgProps {
@@ -8,13 +14,13 @@ interface ChessPieceSvgProps {
 }
 
 /**
- * Crisp Staunton-style inline SVG piece silhouettes in matte ivory (#F0F2EE) and near-black (#111111).
- * Avoids Unicode chess characters that may render as emoji on mobile devices.
+ * Crisp Staunton-style inline SVG piece silhouettes matching the 2D board symbols
+ * with double outlines (contrasting inner edge + same-colour outer halo) and fine detail lines.
  */
 export function ChessPieceSvg({ type, color, size = 22, className }: ChessPieceSvgProps) {
-  const fill = color === 'w' ? '#F0F2EE' : '#141414';
-  const stroke = color === 'w' ? '#1A1A1A' : '#D4D6D2';
-  const detail = color === 'w' ? '#3A3A3A' : '#8E918B';
+  const def = CHESS_PIECE_SPRITES[type];
+  const pal = getPiecePalette(color);
+  const stroke = getPieceStrokeWidths(size);
 
   return (
     <svg
@@ -25,70 +31,86 @@ export function ChessPieceSvg({ type, color, size = 22, className }: ChessPieceS
       aria-hidden="true"
       fill="none"
     >
-      {type === 'p' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="18" cy="11.5" r="4.5" fill={fill} />
-          <path d="M13.5 17.5h9l-1.5 5.5h-6l-1.5-5.5Z" fill={fill} />
-          <path d="M10.5 29.5c0-3 2.5-5 7.5-5s7.5 2 7.5 5H10.5Z" fill={fill} />
-          <path d="M9 30.5h18" />
+      <g strokeLinecap="round" strokeLinejoin="round">
+        <g
+          fill="none"
+          stroke={pal.halo}
+          strokeWidth={stroke.haloWidth}
+          vectorEffect="non-scaling-stroke"
+        >
+          {def.silhouettePaths.map((d, idx) => (
+            <path key={idx} d={d} />
+          ))}
         </g>
-      )}
-      {type === 'r' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path
-            d="M10 8h3v3h3V8h4v3h3V8h3v6l-2 2v10l2 3.5H10L12 26V16l-2-2V8Z"
-            fill={fill}
-          />
-          <path d="M12.5 16h11M12 25.5h12" stroke={detail} strokeWidth="1.2" />
-          <path d="M9 30.5h18" />
+        <g
+          fill="none"
+          stroke={pal.outline}
+          strokeWidth={stroke.outlineWidth}
+          vectorEffect="non-scaling-stroke"
+        >
+          {def.silhouettePaths.map((d, idx) => (
+            <path key={idx} d={d} />
+          ))}
         </g>
-      )}
-      {type === 'n' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path
-            d="M11 29.5h14l-1.2-3.5c.7-5.5-1.3-11.5-5-15l-.8-3.5-3 2.2c-3.5 1-6 4-6.8 6.8l3.8 1.5c1.5-1.2 3.2-1.4 4.4-.8-.6 3.5-3.4 5.2-5.4 8.8l.4 3.5Z"
-            fill={fill}
-          />
-          <circle cx="14" cy="13.5" r="0.9" fill={stroke} stroke="none" />
-          <path d="M9 30.5h18" />
+        <g fill={pal.fill} stroke="none">
+          {def.silhouettePaths.map((d, idx) => (
+            <path key={idx} d={d} />
+          ))}
         </g>
-      )}
-      {type === 'b' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="18" cy="7" r="1.8" fill={fill} />
-          <path
-            d="M18 9c-3.8 2.8-5.5 6.5-4.3 10.2.5 1.5 1.3 2.8 1.3 4.3h6c0-1.5.8-2.8 1.3-4.3C23.5 15.5 21.8 11.8 18 9Z"
-            fill={fill}
-          />
-          <path d="M15.5 15.5l5 3.5" stroke={detail} strokeWidth="1.4" />
-          <path d="M11 29.5c.8-2.6 3-4.5 7-4.5s6.2 1.9 7 4.5H11Z" fill={fill} />
-          <path d="M9 30.5h18" />
+        <g
+          fill="none"
+          stroke={pal.detail}
+          strokeWidth={stroke.detailWidth}
+          vectorEffect="non-scaling-stroke"
+        >
+          {def.detailPaths.map((d, idx) => (
+            <path key={idx} d={d} />
+          ))}
+          {def.accentDots?.map((dot, idx) => (
+            <circle
+              key={idx}
+              cx={dot.cx}
+              cy={dot.cy}
+              r={dot.r}
+              fill={pal.detail}
+              stroke="none"
+            />
+          ))}
         </g>
-      )}
-      {type === 'q' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="7.5" cy="11" r="1.5" fill={fill} />
-          <circle cx="12.5" cy="8.5" r="1.5" fill={fill} />
-          <circle cx="18" cy="7.5" r="1.5" fill={fill} />
-          <circle cx="23.5" cy="8.5" r="1.5" fill={fill} />
-          <circle cx="28.5" cy="11" r="1.5" fill={fill} />
-          <path
-            d="M8.5 12.5 12.5 22l-1 4.5h13l-1-4.5 4-9.5-5 5.5-4.5-8.5-4.5 8.5-5-5.5Z"
-            fill={fill}
-          />
-          <path d="M10.5 29.5h15" />
-        </g>
-      )}
-      {type === 'k' && (
-        <g stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M18 5v6M15.2 7.8h5.6" />
-          <path
-            d="M12.5 26.5c-2.8-2.8-4.5-6.2-3.5-9.5 1-3.2 4.5-4.2 7-1.5l2 2.2 2-2.2c2.5-2.7 6-1.7 7 1.5 1 3.3-.7 6.7-3.5 9.5h-11Z"
-            fill={fill}
-          />
-          <path d="M11 29.5h14" />
-        </g>
-      )}
+      </g>
     </svg>
+  );
+}
+
+/**
+ * Hidden specimen matrix rendering all 24 piece-on-square combinations
+ * (6 piece types x 2 piece colours x ivory/charcoal squares) for legibility tests.
+ */
+export function ChessPieceSpecimenMatrix({ size = 56 }: { size?: number }) {
+  const rows: ReadonlyArray<{ color: PieceColor; squareBg: string; label: string }> = [
+    { color: 'w', squareBg: '#F0F2EE', label: 'white-on-ivory' },
+    { color: 'w', squareBg: '#1A1A1A', label: 'white-on-charcoal' },
+    { color: 'b', squareBg: '#F0F2EE', label: 'black-on-ivory' },
+    { color: 'b', squareBg: '#1A1A1A', label: 'black-on-charcoal' },
+  ];
+
+  return (
+    <div
+      data-testid="chess-piece-specimen-matrix"
+      className="grid grid-cols-6 gap-2 bg-[#262825] p-3"
+    >
+      {rows.flatMap((r) =>
+        PIECE_TYPES.map((type) => (
+          <div
+            key={`${r.label}-${type}`}
+            data-combo={`${r.color}-${type}-on-${r.label.endsWith('ivory') ? 'ivory' : 'charcoal'}`}
+            style={{ backgroundColor: r.squareBg, width: size, height: size }}
+            className="flex items-center justify-center rounded-sm border border-[#3A3C38]"
+          >
+            <ChessPieceSvg type={type} color={r.color} size={Math.round(size * 0.82)} />
+          </div>
+        )),
+      )}
+    </div>
   );
 }

@@ -1,7 +1,14 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
+import { ChessPieceSpecimenMatrix } from '../../components/chess/ChessPieceSvg';
 import { chooseBestMove, perft0x88 } from './aiSearch';
-import { isLightSquare, squareToCoords } from './boardScene';
+import {
+  isLightSquare,
+  makeDoubleOutlineRingGeometry,
+  squareToCoords,
+} from './boardScene';
 import { ChessGameState, formatOutcomeMessage, resolvePlayerColor } from './gameState';
 import { CHESS_ONLINE_ENABLED } from './onlineConfig';
 import {
@@ -15,7 +22,13 @@ import {
   saveOnlineSession,
   validateUsername,
 } from './onlineLogic';
-import { createPieceGeometrySet, geometriesForPiece } from './pieces';
+import { createPieceGeometrySet, geometriesForPiece, piecePartsForType } from './pieces';
+import {
+  CHESS_PIECE_SPRITES,
+  PIECE_TYPES,
+  renderAllPieceCombinationsMatrixSvg,
+  renderPieceSvgInnerHtml,
+} from './pieceSprites';
 import {
   buildChessReportData,
   buildChessReportHtml,
@@ -238,16 +251,61 @@ describe('3D board coordinates and piece geometry', () => {
     expect(squareToCoords('h8')).toEqual({ file: 7, rank: 7, x: 3.5, z: -3.5 });
   });
 
-  it('builds and disposes procedural geometries for all six piece types', () => {
+  it('builds and disposes procedural geometries and cached EdgesGeometry for all six piece types', () => {
     const set = createPieceGeometrySet();
     for (const type of ['p', 'r', 'n', 'b', 'q', 'k'] as const) {
       const geos = geometriesForPiece(set, type);
+      const parts = piecePartsForType(set, type);
       expect(geos.length).toBeGreaterThanOrEqual(2);
-      for (const g of geos) {
-        expect(g.attributes.position.count).toBeGreaterThan(10);
+      expect(parts.length).toBe(geos.length);
+
+      let totalEdgeVertices = 0;
+      for (const pt of parts) {
+        expect(pt.meshGeo.attributes.position.count).toBeGreaterThan(10);
+        expect(pt.meshGeo.boundingBox).not.toBeNull();
+        totalEdgeVertices += pt.edgeGeo.attributes.position?.count ?? 0;
       }
+      expect(totalEdgeVertices).toBeGreaterThan(20);
     }
     set.dispose();
+
+    const outlineGeo = makeDoubleOutlineRingGeometry(0.398, 0.45, 0.011, 64);
+    expect(outlineGeo.attributes.position.count).toBe((64 + 1) * 4);
+    expect(outlineGeo.index?.count).toBe(64 * 12);
+    outlineGeo.dispose();
+  });
+});
+
+describe('2D piece symbols and same-colour square legibility', () => {
+  it('defines double outlines, contrasting details, and a solid king cross across all 24 piece-on-square combinations', () => {
+    for (const type of PIECE_TYPES) {
+      const def = CHESS_PIECE_SPRITES[type];
+      expect(def.silhouettePaths.length).toBeGreaterThanOrEqual(1);
+      expect(def.detailPaths.length).toBeGreaterThanOrEqual(4);
+    }
+    expect(CHESS_PIECE_SPRITES.n.accentDots?.length).toBe(1);
+    expect(CHESS_PIECE_SPRITES.k.silhouettePaths.length).toBe(2); // cross polygon + crown/body
+
+    const matrixSvg = renderAllPieceCombinationsMatrixSvg();
+    for (const color of ['w', 'b'] as const) {
+      for (const type of PIECE_TYPES) {
+        expect(matrixSvg).toContain(`data-combo="${color}-${type}-on-ivory"`);
+        expect(matrixSvg).toContain(`data-combo="${color}-${type}-on-charcoal"`);
+      }
+    }
+    expect(matrixSvg).toContain('non-scaling-stroke');
+    expect(matrixSvg).toContain('#F0F2EE');
+    expect(matrixSvg).toContain('#111111');
+
+    const reactSpecimenHtml = renderToStaticMarkup(createElement(ChessPieceSpecimenMatrix));
+    expect(reactSpecimenHtml).toContain('data-testid="chess-piece-specimen-matrix"');
+    expect(reactSpecimenHtml).toContain('data-combo="w-k-on-ivory"');
+    expect(reactSpecimenHtml).toContain('data-combo="b-k-on-charcoal"');
+
+    // Scale-aware compact icon strokes still include both halo and contrasting outline
+    const miniWhiteKing = renderPieceSvgInnerHtml('k', 'w', 18);
+    expect(miniWhiteKing).toContain('stroke="#F0F2EE"');
+    expect(miniWhiteKing).toContain('stroke="#111111"');
   });
 });
 
