@@ -117,7 +117,7 @@ const StatusPage = lazyWithRetry(() =>
   import('./pages/public/StatusPage').then((m) => ({ default: m.StatusPage }))
 )
 const CubePage = lazyWithRetry(() => import('./pages/CubePage'))
-const ArcadePage = lazyWithRetry(() => import('./pages/ArcadePage'))
+const Game1024Page = lazyWithRetry(() => import('./pages/Game1024Page'))
 
 function SiteLayout() {
   return (
@@ -414,26 +414,10 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
               <Route
-                path="/toss"
+                path="/1024"
                 element={
                   <Suspense fallback={null}>
-                    <ArcadePage mode="toss" />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/nets"
-                element={
-                  <Suspense fallback={null}>
-                    <ArcadePage mode="nets" />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/rally"
-                element={
-                  <Suspense fallback={null}>
-                    <ArcadePage mode="rally" />
+                    <Game1024Page />
                   </Suspense>
                 }
               />

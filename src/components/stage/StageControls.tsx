@@ -88,24 +88,6 @@ export const StageIcon = {
       <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" />
     </svg>
   ),
-  coin: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="10" cy="10" r="6.5" />
-      <path d="M8.5 7.5h3.5M8.5 10h2.6M8.5 7.5v5.2" />
-    </svg>
-  ),
-  bat: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m14.2 3.8 2 2-6.8 6.8-2.8.8.8-2.8 6.8-6.8Z" />
-      <path d="m6.6 13.4-2.8 2.8" />
-    </svg>
-  ),
-  ball: (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="10" cy="10" r="6.5" />
-      <path d="M4.8 6.4c2.8 1.2 4.6 3.5 5.2 6.8M15.2 6.4c-2.8 1.2-4.6 3.5-5.2 6.8M5.2 14c2.4-1.8 7.2-1.8 9.6 0" />
-    </svg>
-  ),
 };
 
 export function StageBtn({
