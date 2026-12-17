@@ -26,11 +26,14 @@ import {
 import { ChessGameState, formatOutcomeMessage, resolvePlayerColor } from './gameState';
 import {
   analyzeCastlingForKing,
+  buildHints,
+  CHESS_HINTS_MODE_STORAGE_KEY,
   CHESS_HINTS_OPEN_STORAGE_KEY,
-  computeChessHints,
   formatSpecialMoveAnnouncement,
+  loadHintsModePreference,
   loadHintsOpenPreference,
   resolveCastleByRookTap,
+  saveHintsModePreference,
   saveHintsOpenPreference,
 } from './hints';
 import { CHESS_ONLINE_ENABLED } from './onlineConfig';
@@ -939,67 +942,230 @@ describe('rules-only collapsible hint box and castling reason diagnostics', () =
     });
   });
 
-  it('produces contextual rule hints, hides on game over, and persists toggle safely in localStorage', () => {
-    // Check hint
-    const checkHint = computeChessHints({
+  it('detects check source, en passant pawn+target, halfmove/repetition warnings, and pinned piece with 0 moves', () => {
+    // 1. Check source + 3 ways out
+    const checkHints = buildHints({
       fen: '4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1',
       playerColor: 'w',
       selectedSquare: null,
       legalTargets: [],
-      pendingPromotion: null,
-      inCheck: true,
-      isPlayerTurn: true,
-      history: [],
+      lastMoveRecord: null,
       outcome: { status: 'playing' },
+      playMode: 'online',
     });
-    expect(checkHint?.lines[0]).toBe(
-      'Your king is in check. Move it, block, or capture the attacker.',
-    );
+    expect(checkHints.length).toBeGreaterThanOrEqual(1);
+    expect(checkHints[0].id).toBe('rule-check');
+    expect(checkHints[0].severity).toBe('alert');
+    expect(checkHints[0].kind).toBe('rule');
+    expect(checkHints[0].text).toContain('rook on e8');
+    expect(checkHints[0].text.toLowerCase()).toContain('move');
+    expect(checkHints[0].text.toLowerCase()).toContain('block');
+    expect(checkHints[0].text.toLowerCase()).toContain('capture');
 
-    // King selected with unavailable castle explains why
-    const kingHint = computeChessHints({
+    // 2. King selected in check also explains castling unavailability
+    const kingCheckHints = buildHints({
       fen: '4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1',
       playerColor: 'w',
       selectedSquare: 'e1',
       legalTargets: [],
-      pendingPromotion: null,
-      inCheck: true,
-      isPlayerTurn: true,
-      history: [],
+      lastMoveRecord: null,
       outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules',
     });
-    expect(kingHint?.lines.some((l) => l.includes('king is in check'))).toBe(true);
+    expect(kingCheckHints.some((h) => h.id === 'rule-castle-reason' && h.text.includes('king is in check'))).toBe(true);
 
-    // Promotion hint
-    const promoHint = computeChessHints({
-      fen: '4k3/P7/8/8/8/8/8/4K3 w - - 0 1',
+    // 3. Pinned piece with 0 legal moves
+    const pinnedGame = new ChessGameState({
+      fen: '4r2k/8/8/8/8/8/4N3/4K3 w - - 0 1',
       playerColor: 'w',
-      selectedSquare: 'a7',
-      legalTargets: [],
-      pendingPromotion: { from: 'a7', to: 'a8' },
-      inCheck: false,
-      isPlayerTurn: true,
-      history: [],
-      outcome: { status: 'playing' },
     });
-    expect(promoHint?.title).toBe('Pawn promotion');
+    const pinnedHints = buildHints({
+      fen: pinnedGame.getSnapshot().fen,
+      playerColor: 'w',
+      selectedSquare: 'e2',
+      legalTargets: pinnedGame.getLegalTargets('e2'),
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules',
+    });
+    expect(pinnedHints[0].text).toContain('0 legal moves');
+    expect(pinnedHints[0].text).toContain('pinned');
 
-    // Hidden when game over
+    // 4. En passant names the pawn and target square
+    const epGame = new ChessGameState({ playerColor: 'w' });
+    epGame.makeMove({ from: 'e2', to: 'e4' });
+    epGame.makeMove({ from: 'a7', to: 'a6' });
+    epGame.makeMove({ from: 'e4', to: 'e5' });
+    epGame.makeMove({ from: 'd7', to: 'd5' });
+    const epHints = buildHints({
+      fen: epGame.getSnapshot().fen,
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: epGame.getSnapshot().history[3],
+      outcome: { status: 'playing' },
+      playMode: 'online',
+    });
+    const epHint = epHints.find((h) => h.id === 'rule-en-passant');
+    expect(epHint).toBeDefined();
+    expect(epHint?.text).toContain('e5');
+    expect(epHint?.text).toContain('d6');
+
+    // 5. Halfmove clock >= 40 warning + repetition twice warning
+    const fiftyHints = buildHints({
+      fen: '4k3/8/8/8/8/8/8/R3K3 w - - 44 60',
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'online',
+      repetitionCount: 2,
+    });
+    expect(fiftyHints.some((h) => h.id === 'rule-fifty-move-warn' && h.severity === 'warn' && h.text.includes('28 moves'))).toBe(true);
+    expect(fiftyHints.some((h) => h.id === 'rule-repetition-warn' && h.severity === 'warn')).toBe(true);
+
+    // 6. Online clock under 60 seconds
+    const clockHints = buildHints({
+      fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1',
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'online',
+      clock: { whiteMs: 42_000, blackMs: 300_000 },
+    });
+    expect(clockHints.some((h) => h.id === 'rule-clock-low' && h.severity === 'warn' && h.text.includes('60 seconds'))).toBe(true);
+
+    // 7. Castling currently legal when nothing is selected
+    const castleReady = buildHints({
+      fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'online',
+    });
+    expect(castleReady.some((h) => h.id === 'rule-castle-legal' && h.text.includes('You can castle kingside or queenside'))).toBe(true);
+
+    // 8. Hidden when game is over
     expect(
-      computeChessHints({
+      buildHints({
         fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1',
         playerColor: 'w',
         selectedSquare: null,
         legalTargets: [],
-        pendingPromotion: null,
-        inCheck: false,
-        isPlayerTurn: false,
-        history: [],
+        lastMoveRecord: null,
         outcome: { status: 'stalemate' },
+        playMode: 'computer',
       }),
-    ).toBeNull();
+    ).toEqual([]);
+  });
 
-    // Persistence with default collapsed + error tolerance
+  it('detects undefended & lower-value attacked pieces, attacked legal destinations, and blocks awareness hints in online mode', () => {
+    // White knight on f3 attacked by Black pawn on g4 (lower-value attacker); White bishop on c4 undefended & attacked by Black knight on a5? No, let's test f3 knight attacked by g4 pawn + undefended rook on a1 attacked by bishop on d4.
+    const fen = '4k3/8/8/8/3b2p1/5N2/6P1/R3K3 w - - 0 1';
+    const game = new ChessGameState({ fen, playerColor: 'w' });
+
+    const computerHints = buildHints({
+      fen,
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: {
+        from: 'c5',
+        to: 'd4',
+        san: 'Bd4',
+        color: 'b',
+        piece: 'b',
+        flags: 'n',
+      },
+      outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules_and_awareness',
+    });
+    expect(computerHints.length).toBeLessThanOrEqual(3);
+    expect(computerHints.some((h) => h.kind === 'awareness' && h.severity === 'alert' && h.text.includes("Black's bishop now attacks your rook on a1"))).toBe(true);
+    expect(computerHints.some((h) => h.kind === 'awareness' && h.severity === 'alert' && h.text.includes('knight on f3 is attacked by a pawn'))).toBe(true);
+
+    // Selected knight legal squares attacked by Black + move giving check
+    const knightGame = new ChessGameState({
+      fen: '4k3/8/6r1/8/8/5N2/8/4K3 w - - 0 1',
+      playerColor: 'w',
+    });
+    const knightSelectHints = buildHints({
+      fen: knightGame.getSnapshot().fen,
+      playerColor: 'w',
+      selectedSquare: 'f3',
+      legalTargets: knightGame.getLegalTargets('f3'),
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules_and_awareness',
+    });
+    expect(knightSelectHints.length).toBeLessThanOrEqual(3);
+    expect(knightSelectHints.some((h) => h.kind === 'awareness' && h.severity === 'warn' && h.text.includes('attacked by Black'))).toBe(true);
+
+    // Capture material balance line
+    const capHints = buildHints({
+      fen: '4k3/8/8/8/8/8/8/4K2Q w - - 0 1',
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: {
+        from: 'd1',
+        to: 'h1',
+        san: 'Qxh1',
+        color: 'w',
+        piece: 'q',
+        captured: 'r',
+        flags: 'c',
+      },
+      outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules_and_awareness',
+    });
+    expect(capHints.some((h) => h.id === 'awareness-capture-material' && h.text.includes('9 points'))).toBe(true);
+
+    // Online mode NEVER returns awareness hints even if hintsMode is passed as 'rules_and_awareness'
+    const onlineHints = buildHints({
+      fen,
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: {
+        from: 'c5',
+        to: 'd4',
+        san: 'Bd4',
+        color: 'b',
+        piece: 'b',
+        flags: 'n',
+      },
+      outcome: { status: 'playing' },
+      playMode: 'online',
+      hintsMode: 'rules_and_awareness',
+    });
+    expect(onlineHints.every((h) => h.kind === 'rule')).toBe(true);
+
+    // Computer 'rules' mode also omits awareness hints
+    const rulesOnlyHints = buildHints({
+      fen,
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      lastMoveRecord: null,
+      outcome: { status: 'playing' },
+      playMode: 'computer',
+      hintsMode: 'rules',
+    });
+    expect(rulesOnlyHints.every((h) => h.kind === 'rule')).toBe(true);
+    expect(game.getSnapshot().pieces.length).toBeGreaterThan(0);
+
+    // Persistence with default collapsed + default rules_and_awareness + error tolerance
     const map = new Map<string, string>();
     const storage: Pick<Storage, 'getItem' | 'setItem'> = {
       getItem: (k) => map.get(k) ?? null,
@@ -1012,6 +1178,11 @@ describe('rules-only collapsible hint box and castling reason diagnostics', () =
     expect(map.get(CHESS_HINTS_OPEN_STORAGE_KEY)).toBe('1');
     expect(loadHintsOpenPreference(storage)).toBe(true);
 
+    expect(loadHintsModePreference(storage)).toBe('rules_and_awareness');
+    saveHintsModePreference('rules', storage);
+    expect(map.get(CHESS_HINTS_MODE_STORAGE_KEY)).toBe('rules');
+    expect(loadHintsModePreference(storage)).toBe('rules');
+
     const broken: Pick<Storage, 'getItem' | 'setItem'> = {
       getItem: () => {
         throw new Error('blocked');
@@ -1021,7 +1192,9 @@ describe('rules-only collapsible hint box and castling reason diagnostics', () =
       },
     };
     expect(loadHintsOpenPreference(broken)).toBe(false);
+    expect(loadHintsModePreference(broken)).toBe('rules_and_awareness');
     expect(() => saveHintsOpenPreference(true, broken)).not.toThrow();
+    expect(() => saveHintsModePreference('rules', broken)).not.toThrow();
   });
 });
 

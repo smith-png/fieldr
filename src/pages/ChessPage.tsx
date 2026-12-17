@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '@fontsource/syne/latin-500.css';
 import '@fontsource/syne/latin-600.css';
 import '@fontsource/dm-sans/latin-400.css';
@@ -46,11 +46,15 @@ import {
   formatOutcomeMessage,
 } from '../lib/chess/gameState';
 import {
-  computeChessHints,
+  buildHints,
   formatSpecialMoveAnnouncement,
+  loadHintsModePreference,
   loadHintsOpenPreference,
   resolveCastleByRookTap,
+  saveHintsModePreference,
   saveHintsOpenPreference,
+  type ChessHintItem,
+  type HintsMode,
 } from '../lib/chess/hints';
 import {
   ChessOnlineClient,
@@ -498,6 +502,9 @@ export default function ChessPage() {
   const [rematchDeclined, setRematchDeclined] = useState(false);
   const [specialMoveNotice, setSpecialMoveNotice] = useState<string | null>(null);
   const [hintsOpen, setHintsOpen] = useState<boolean>(() => loadHintsOpenPreference());
+  const [hintsMode, setHintsMode] = useState<HintsMode>(() => loadHintsModePreference());
+  const [hasUnreadHintAlert, setHasUnreadHintAlert] = useState(false);
+  const seenHintAlertSigRef = useRef('');
   const [onlineClock, setOnlineClock] = useState<ChessClockState>(() => {
     if (initialOnlineActive && initialTabSession?.activeGame) {
       return {
@@ -1708,21 +1715,80 @@ export default function ChessPage() {
   });
   const playerClockMs = snap.playerColor === 'w' ? liveClock.whiteMs : liveClock.blackMs;
   const opponentClockMs = computerColor === 'w' ? liveClock.whiteMs : liveClock.blackMs;
+  const hintClockSecond = Math.floor(clockNowMs / 1000);
+  const effectiveHintsMode: HintsMode = playMode === 'online' ? 'rules' : hintsMode;
   const hintsAvailable =
     !isGameOver && !(playMode === 'online' && !activeMatch);
-  const hintContent = hintsAvailable
-    ? computeChessHints({
-        fen: snap.fen,
-        playerColor: snap.playerColor,
-        selectedSquare,
-        legalTargets,
-        pendingPromotion,
-        inCheck: snap.inCheck,
-        isPlayerTurn: snap.isPlayerTurn,
-        history: snap.history,
-        outcome: snap.outcome,
-      })
-    : null;
+
+  const hintClockSnapshot = useMemo(() => {
+    if (!hintsAvailable || playMode !== 'online') return null;
+    return computeLiveClockDisplay({
+      clock: onlineClock,
+      activeTurn: snap.turn,
+      plyCount: snap.plyCount,
+      outcomeStatus: snap.outcome.status,
+      nowMs: hintClockSecond * 1000,
+    });
+  }, [
+    hintsAvailable,
+    playMode,
+    onlineClock,
+    snap.turn,
+    snap.plyCount,
+    snap.outcome.status,
+    hintClockSecond,
+  ]);
+
+  const activeHints = useMemo<ChessHintItem[]>(() => {
+    if (!hintsAvailable) return [];
+    return buildHints({
+      fen: snap.fen,
+      playerColor: snap.playerColor,
+      selectedSquare,
+      legalTargets,
+      lastMoveRecord: snap.history.length > 0 ? snap.history[snap.history.length - 1] : null,
+      outcome: snap.outcome,
+      playMode,
+      clock: hintClockSnapshot,
+      pendingPromotion,
+      history: snap.history,
+      hintsMode: effectiveHintsMode,
+    });
+  }, [
+    hintsAvailable,
+    snap.fen,
+    snap.playerColor,
+    selectedSquare,
+    legalTargets,
+    snap.history,
+    snap.outcome,
+    playMode,
+    hintClockSnapshot,
+    pendingPromotion,
+    effectiveHintsMode,
+  ]);
+
+  const alertSignature = activeHints
+    .filter((h) => h.severity === 'alert')
+    .map((h) => `${h.id}:${h.text}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!hintsAvailable || !alertSignature) {
+      seenHintAlertSigRef.current = '';
+      setHasUnreadHintAlert(false);
+      return;
+    }
+    if (hintsOpen) {
+      seenHintAlertSigRef.current = alertSignature;
+      setHasUnreadHintAlert(false);
+      return;
+    }
+    if (alertSignature !== seenHintAlertSigRef.current) {
+      seenHintAlertSigRef.current = alertSignature;
+      setHasUnreadHintAlert(true);
+    }
+  }, [hintsAvailable, hintsOpen, alertSignature]);
 
   const toggleHintsOpen = () => {
     setHintsOpen((prev) => {
@@ -1730,6 +1796,11 @@ export default function ChessPage() {
       saveHintsOpenPreference(next);
       return next;
     });
+  };
+
+  const handleSelectHintsMode = (mode: HintsMode) => {
+    setHintsMode(mode);
+    saveHintsModePreference(mode);
   };
 
   const openMenu = () => {
@@ -2148,25 +2219,26 @@ export default function ChessPage() {
         />
       </div>
 
-      {/* Bottom-right: Collapsible rules-only Hints box + Compact scrollable move list */}
+      {/* Bottom-right: Collapsible Hints box + Compact scrollable move list */}
       <div className="pointer-events-none absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col items-end gap-2">
-        {hintsAvailable && hintContent && (
+        {hintsAvailable && (
           <div className="pointer-events-auto flex flex-col items-end gap-1.5">
             <AnimatePresence initial={false}>
               {hintsOpen && (
                 <motion.section
                   key="chess-hints-panel"
-                  aria-label="Chess rules hints"
+                  aria-label="Chess hints"
+                  aria-live="polite"
                   initial={reducedMotion ? undefined : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={reducedMotion ? undefined : { opacity: 0, y: 6 }}
                   transition={{ duration: reducedMotion ? 0 : 0.16 }}
-                  className="w-[min(17.75rem,calc(100vw-5.75rem))] max-h-44 overflow-y-auto rounded-2xl px-3.5 py-2.5 text-xs sm:w-72"
+                  className="w-[min(18.5rem,calc(100vw-5.75rem))] max-h-52 overflow-y-auto rounded-2xl px-3.5 py-2.5 text-xs sm:w-76"
                   style={surfaceStyle}
                 >
-                  <div className="mb-1 flex items-center justify-between gap-2 border-b border-[var(--st-ink)]/10 pb-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-[var(--st-ink)]/10 pb-1">
                     <span className="font-medium text-[var(--st-ink)]">
-                      {hintContent.title}
+                      {playMode === 'online' ? 'Rules hints' : 'Hints'}
                     </span>
                     <button
                       type="button"
@@ -2177,11 +2249,86 @@ export default function ChessPage() {
                       <X size={13} />
                     </button>
                   </div>
-                  <ul className="flex flex-col gap-1 text-[11.5px] leading-snug text-[var(--st-ink)]/82">
-                    {hintContent.lines.map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
+
+                  {playMode === 'computer' && (
+                    <div
+                      role="group"
+                      aria-label="Hint mode"
+                      className="mb-2 grid grid-cols-2 gap-1 rounded-lg border border-[var(--st-ink)]/12 p-0.5 text-[10.5px]"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={hintsMode === 'rules'}
+                        onClick={() => handleSelectHintsMode('rules')}
+                        className={
+                          hintsMode === 'rules'
+                            ? 'rounded-md bg-[var(--st-ink)] px-2 py-1 font-medium text-[var(--st-bg)] transition-colors'
+                            : 'rounded-md px-2 py-1 font-medium text-[var(--st-ink)]/70 hover:text-[var(--st-ink)] transition-colors'
+                        }
+                      >
+                        Rules only
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={hintsMode === 'rules_and_awareness'}
+                        onClick={() => handleSelectHintsMode('rules_and_awareness')}
+                        className={
+                          hintsMode === 'rules_and_awareness'
+                            ? 'rounded-md bg-[var(--st-ink)] px-2 py-1 font-medium text-[var(--st-bg)] transition-colors'
+                            : 'rounded-md px-2 py-1 font-medium text-[var(--st-ink)]/70 hover:text-[var(--st-ink)] transition-colors'
+                        }
+                      >
+                        Rules and awareness
+                      </button>
+                    </div>
+                  )}
+
+                  {activeHints.length === 0 ? (
+                    <p className="text-[11.5px] leading-snug text-[var(--st-ink)]/65">
+                      Tap a piece to see its rules and legal move count.
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-1.5 text-[11.5px] leading-snug">
+                      {activeHints.map((hint) => {
+                        const badgeLabel =
+                          hint.severity === 'alert'
+                            ? hint.id === 'rule-check'
+                              ? 'Check'
+                              : 'Alert'
+                            : hint.severity === 'warn'
+                              ? 'Warning'
+                              : 'Note';
+                        const badgeCls =
+                          hint.severity === 'alert'
+                            ? 'border-[#B91C1C]/45 text-[#B91C1C]'
+                            : hint.severity === 'warn'
+                              ? 'border-[#C88B0F]/45 text-[#C88B0F]'
+                              : 'border-[var(--st-ink)]/20 text-[var(--st-ink)]/70';
+                        const textCls =
+                          hint.severity === 'alert'
+                            ? 'text-[#B91C1C]'
+                            : hint.severity === 'warn'
+                              ? 'text-[#C88B0F]'
+                              : 'text-[var(--st-ink)]/85';
+                        return (
+                          <motion.li
+                            key={`${hint.id}:${hint.text}`}
+                            initial={reducedMotion ? false : { opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ duration: reducedMotion ? 0 : 0.18 }}
+                            className="flex items-start gap-1.5"
+                          >
+                            <span
+                              className={`mt-0.5 shrink-0 rounded border px-1 py-px text-[9.5px] font-medium uppercase tracking-wide ${badgeCls}`}
+                            >
+                              {badgeLabel}
+                            </span>
+                            <span className={textCls}>{hint.text}</span>
+                          </motion.li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </motion.section>
               )}
             </AnimatePresence>
@@ -2190,13 +2337,19 @@ export default function ChessPage() {
               type="button"
               onClick={toggleHintsOpen}
               aria-expanded={hintsOpen}
-              aria-label="Hints"
+              aria-label={!hintsOpen && hasUnreadHintAlert ? 'Hints (new alert)' : 'Hints'}
               whileTap={reducedMotion ? undefined : { scale: 0.95 }}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--st-ink)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-ink)]"
+              className="relative inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--st-ink)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-ink)]"
               style={{ ...surfaceStyle, fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
             >
               <Lightbulb size={14} weight={hintsOpen ? 'fill' : 'regular'} />
               <span>Hints</span>
+              {!hintsOpen && hasUnreadHintAlert && (
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[#B91C1C]"
+                />
+              )}
             </motion.button>
           </div>
         )}

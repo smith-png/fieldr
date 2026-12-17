@@ -10,6 +10,37 @@ import type {
 } from './types';
 
 export const CHESS_HINTS_OPEN_STORAGE_KEY = 'fieldr-chess-hints-open-v1';
+export const CHESS_HINTS_MODE_STORAGE_KEY = 'fieldr-chess-hints-mode-v1';
+
+export type HintKind = 'rule' | 'awareness';
+export type HintSeverity = 'info' | 'warn' | 'alert';
+export type HintsMode = 'rules' | 'rules_and_awareness';
+
+export interface ChessHintItem {
+  id: string;
+  kind: HintKind;
+  severity: HintSeverity;
+  text: string;
+}
+
+export interface BuildHintsInput {
+  fen: string;
+  playerColor: PieceColor;
+  selectedSquare: Square | null;
+  legalTargets: readonly LegalTarget[];
+  lastMoveRecord: ChessMoveRecord | null;
+  outcome: GameOutcome;
+  playMode: 'computer' | 'online';
+  clock?: {
+    whiteMs: number;
+    blackMs: number;
+  } | null;
+  pendingPromotion?: { from: Square; to: Square } | null;
+  history?: readonly ChessMoveRecord[];
+  pgn?: string;
+  repetitionCount?: number;
+  hintsMode?: HintsMode;
+}
 
 export type CastleUnavailableReason =
   | 'king has moved'
@@ -29,35 +60,32 @@ export interface CastleAnalysis {
   queenside: CastleSideStatus;
 }
 
-export interface ChessHintContent {
-  title: string;
-  lines: string[];
-}
+const PIECE_NAMES_LOWER: Record<PieceSymbol, string> = {
+  p: 'pawn',
+  n: 'knight',
+  b: 'bishop',
+  r: 'rook',
+  q: 'queen',
+  k: 'king',
+};
 
-const PIECE_NAMES: Record<PieceSymbol, string> = {
-  p: 'Pawn',
-  n: 'Knight',
-  b: 'Bishop',
-  r: 'Rook',
-  q: 'Queen',
-  k: 'King',
+const PIECE_VALUES: Record<PieceSymbol, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 100,
 };
 
 const PIECE_MOVEMENT_RULES: Record<PieceSymbol, string> = {
-  p: 'Pawns move forward 1 square (or 2 from their starting rank) and capture 1 square diagonally forward.',
-  n: 'Knights move in an L-shape (2 squares by 1) and can jump over other pieces.',
+  p: 'Pawns move forward 1 square (or 2 from start) and capture 1 square diagonally forward.',
+  n: 'Knights move in an L-shape (2 squares by 1) and can jump over pieces.',
   b: 'Bishops slide diagonally any number of unobstructed squares.',
   r: 'Rooks slide horizontally or vertically any number of unobstructed squares.',
-  q: 'Queens slide any number of unobstructed squares horizontally, vertically, or diagonally.',
-  k: 'Kings move 1 square in any direction onto a safe, unattacked square.',
+  q: 'Queens slide horizontally, vertically, or diagonally any number of unobstructed squares.',
+  k: 'Kings move 1 square in any direction onto an unattacked square.',
 };
-
-const SPECIAL_MOVES_LEGEND: string[] = [
-  'Castling: Move your king 2 squares toward an unmoved rook (or tap that rook) when the path is clear and unattacked.',
-  'En passant: When an opponent pawn jumps 2 squares next to yours, you can capture behind it on the very next turn.',
-  'Promotion: A pawn reaching the far rank must become a Queen, Rook, Bishop, or Knight.',
-  'Draws: Stalemate, threefold repetition, 50 moves without pawn moves or captures, or insufficient checkmating material.',
-];
 
 export function loadHintsOpenPreference(
   storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined'
@@ -81,6 +109,34 @@ export function saveHintsOpenPreference(
   if (!storage) return;
   try {
     storage.setItem(CHESS_HINTS_OPEN_STORAGE_KEY, open ? '1' : '0');
+  } catch {
+    /* storage is optional */
+  }
+}
+
+export function loadHintsModePreference(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null,
+): HintsMode {
+  if (!storage) return 'rules_and_awareness';
+  try {
+    const raw = storage.getItem(CHESS_HINTS_MODE_STORAGE_KEY);
+    return raw === 'rules' ? 'rules' : 'rules_and_awareness';
+  } catch {
+    return 'rules_and_awareness';
+  }
+}
+
+export function saveHintsModePreference(
+  mode: HintsMode,
+  storage: Pick<Storage, 'setItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(CHESS_HINTS_MODE_STORAGE_KEY, mode);
   } catch {
     /* storage is optional */
   }
@@ -236,122 +292,575 @@ export function analyzeCastlingForKing(
   };
 }
 
+function findKingSquare(chess: Chess, color: PieceColor): Square | null {
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (cell && cell.type === 'k' && cell.color === color) {
+        return cell.square;
+      }
+    }
+  }
+  return null;
+}
+
+function fenPositionKey(fen: string): string {
+  return fen.split(' ').slice(0, 4).join(' ');
+}
+
+function computeRepetitionCount(
+  fen: string,
+  halfMoveClock: number,
+  explicitCount: number | undefined,
+  history: readonly ChessMoveRecord[] | undefined,
+  pgn: string | undefined,
+): number {
+  if (typeof explicitCount === 'number' && Number.isFinite(explicitCount)) {
+    return explicitCount;
+  }
+  if (halfMoveClock < 4) {
+    return 1;
+  }
+  const targetKey = fenPositionKey(fen);
+  const counts = new Map<string, number>();
+
+  if (pgn) {
+    try {
+      const loaded = new Chess();
+      loaded.loadPgn(pgn);
+      const verboseMoves = loaded.history({ verbose: true });
+      const replay = new Chess();
+      counts.set(fenPositionKey(replay.fen()), 1);
+      for (const mv of verboseMoves) {
+        replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        const key = fenPositionKey(replay.fen());
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return counts.get(targetKey) ?? 1;
+    } catch {
+      /* fall through to history replay */
+    }
+  }
+
+  if (history && history.length >= 4) {
+    try {
+      const replay = new Chess();
+      counts.set(fenPositionKey(replay.fen()), 1);
+      for (const mv of history) {
+        replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+        const key = fenPositionKey(replay.fen());
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return counts.get(targetKey) ?? 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  return 1;
+}
+
+function diagnoseZeroMoveReason(
+  chess: Chess,
+  fen: string,
+  square: Square,
+  pieceType: PieceSymbol,
+  playerColor: PieceColor,
+): string {
+  const oppColor: PieceColor = playerColor === 'w' ? 'b' : 'w';
+  const kingSq = findKingSquare(chess, playerColor);
+
+  if (pieceType === 'k') {
+    return 'all adjacent squares are occupied or attacked';
+  }
+
+  if (kingSq && !chess.isAttacked(kingSq, oppColor)) {
+    try {
+      const scratch = new Chess(fen);
+      scratch.remove(square);
+      if (scratch.isAttacked(kingSq, oppColor)) {
+        const pinners = scratch.attackers(kingSq, oppColor);
+        const pinnerSq = pinners[0];
+        const pinner = pinnerSq ? scratch.get(pinnerSq) : null;
+        if (pinner && pinnerSq) {
+          return `pinned to your king by ${oppColor === 'w' ? 'White' : 'Black'}'s ${PIECE_NAMES_LOWER[pinner.type]} on ${pinnerSq}`;
+        }
+        return 'pinned to your king';
+      }
+    } catch {
+      /* fall through to blocked check */
+    }
+  }
+
+  if (chess.inCheck()) {
+    return 'your king is in check and this piece cannot resolve it';
+  }
+
+  if (pieceType === 'p') {
+    const dir = playerColor === 'w' ? 1 : -1;
+    const rankNum = Number(square[1]) + dir;
+    if (rankNum >= 1 && rankNum <= 8) {
+      const frontSq = `${square[0]}${rankNum}` as Square;
+      if (chess.get(frontSq)) {
+        return `blocked by the piece on ${frontSq}`;
+      }
+    }
+    return 'blocked';
+  }
+
+  return 'blocked by your own pieces';
+}
+
+function formatSquareList(squares: readonly Square[], oppLabel: string, verbSingular: string, verbPlural: string): string {
+  if (squares.length === 1) {
+    return `${squares[0]} ${verbSingular} ${oppLabel}.`;
+  }
+  if (squares.length === 2) {
+    return `${squares[0]} and ${squares[1]} ${verbPlural} ${oppLabel}.`;
+  }
+  const rest = squares.length - 2;
+  return `${squares[0]}, ${squares[1]}, and ${rest} other ${rest === 1 ? 'square' : 'squares'} ${verbPlural} ${oppLabel}.`;
+}
+
+function formatCheckTargetList(squares: readonly Square[]): string {
+  if (squares.length === 1) {
+    return `Moving to ${squares[0]} gives check.`;
+  }
+  if (squares.length === 2) {
+    return `Moving to ${squares[0]} or ${squares[1]} gives check.`;
+  }
+  const rest = squares.length - 2;
+  return `Moving to ${squares[0]}, ${squares[1]}, or ${rest} other ${rest === 1 ? 'square' : 'squares'} gives check.`;
+}
+
+function computeMaterialAdvantageForPlayer(chess: Chess, playerColor: PieceColor): number {
+  let diff = 0;
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell || cell.type === 'k') continue;
+      const val = PIECE_VALUES[cell.type];
+      diff += cell.color === playerColor ? val : -val;
+    }
+  }
+  return diff;
+}
+
 /**
- * Generates rules-only hints from the current board state (never calls the search engine or suggests best moves).
+ * Generates an ordered list of at most 3 deterministic, search-free hints
+ * covering rules (all modes) and optional situational awareness (computer mode only).
  */
-export function computeChessHints(params: {
-  fen: string;
-  playerColor: PieceColor;
-  selectedSquare: Square | null;
-  legalTargets: readonly LegalTarget[];
-  pendingPromotion: { from: Square; to: Square } | null;
-  inCheck: boolean;
-  isPlayerTurn: boolean;
-  history: readonly ChessMoveRecord[];
-  outcome: GameOutcome;
-}): ChessHintContent | null {
+export function buildHints(input: BuildHintsInput): ChessHintItem[] {
   const {
     fen,
     playerColor,
     selectedSquare,
     legalTargets,
-    pendingPromotion,
-    inCheck,
-    isPlayerTurn,
-    history,
+    lastMoveRecord,
     outcome,
-  } = params;
+    playMode,
+    clock,
+    pendingPromotion,
+    history,
+    pgn,
+    repetitionCount,
+    hintsMode,
+  } = input;
 
   if (outcome.status !== 'playing') {
-    return null;
+    return [];
   }
 
-  if (pendingPromotion) {
-    return {
-      title: 'Pawn promotion',
-      lines: [
-        'Your pawn reached the back rank. Choose a Queen, Rook, Bishop, or Knight to replace it.',
-      ],
-    };
-  }
-
-  let chess: Chess | null;
+  let chess: Chess;
   try {
     chess = new Chess(fen);
   } catch {
-    chess = null;
+    return [];
   }
 
-  const checkLine = 'Your king is in check. Move it, block, or capture the attacker.';
-  const enPassantAvailable = chess
-    ? chess.moves({ verbose: true }).some((m) => m.flags.includes('e'))
-    : false;
+  const oppColor: PieceColor = playerColor === 'w' ? 'b' : 'w';
+  const oppLabel = oppColor === 'w' ? 'White' : 'Black';
+  const isPlayersTurnInPos = chess.turn() === playerColor;
+  const allowAwareness =
+    playMode === 'computer' && (hintsMode ?? 'rules_and_awareness') === 'rules_and_awareness';
 
-  if (selectedSquare && chess) {
-    const piece = chess.get(selectedSquare);
-    if (piece) {
-      const lines: string[] = [PIECE_MOVEMENT_RULES[piece.type]];
+  const ruleHints: ChessHintItem[] = [];
+  const checkRuleHints: ChessHintItem[] = [];
+  const promoRuleHints: ChessHintItem[] = [];
+  const selectionRuleHints: ChessHintItem[] = [];
+  const middleRuleHints: ChessHintItem[] = [];
+  const tailRuleHints: ChessHintItem[] = [];
 
-      if (piece.type === 'k') {
-        const castling = analyzeCastlingForKing(fen, piece.color, history);
-        const kStatus = castling.kingside;
-        const qStatus = castling.queenside;
-
-        if (kStatus.legal && qStatus.legal) {
-          lines.push('Castling (O-O or O-O-O) is legal: tap the highlighted ring or the rook.');
-        } else if (kStatus.legal && !qStatus.legal) {
-          lines.push(
-            `Kingside castling (O-O) is legal. Queenside unavailable: ${qStatus.reason}.`,
-          );
-        } else if (!kStatus.legal && qStatus.legal) {
-          lines.push(
-            `Queenside castling (O-O-O) is legal. Kingside unavailable: ${kStatus.reason}.`,
-          );
-        } else if (kStatus.reason === qStatus.reason) {
-          lines.push(`Castling unavailable: ${kStatus.reason}.`);
-        } else {
-          lines.push(
-            `Castling unavailable — kingside: ${kStatus.reason}; queenside: ${qStatus.reason}.`,
-          );
-        }
-      } else {
-        if (inCheck && isPlayerTurn && piece.color === playerColor) {
-          lines.push(checkLine);
-        }
-        if (piece.type === 'p' && legalTargets.some((t) => t.isEnPassant)) {
-          lines.push(
-            'En passant is available here: tap the highlighted diagonal square behind the pawn to capture.',
-          );
-        }
+  // 1. Your king is in check (which piece gives check + three ways out: move, block, capture)
+  const kingSq = findKingSquare(chess, playerColor);
+  const inCheckForPlayer = isPlayersTurnInPos && chess.inCheck();
+  if (inCheckForPlayer && kingSq) {
+    const checkerSquares = chess.attackers(kingSq, oppColor);
+    let checkerDesc = `${oppLabel}'s piece`;
+    if (checkerSquares.length === 1) {
+      const sq = checkerSquares[0];
+      const p = chess.get(sq);
+      if (p) {
+        checkerDesc = `${oppLabel}'s ${PIECE_NAMES_LOWER[p.type]} on ${sq}`;
       }
+    } else if (checkerSquares.length >= 2) {
+      const parts = checkerSquares.slice(0, 2).map((sq) => {
+        const p = chess.get(sq);
+        return p ? `${PIECE_NAMES_LOWER[p.type]} on ${sq}` : sq;
+      });
+      checkerDesc = `${oppLabel}'s ${parts.join(' and ')}`;
+    }
+    const hint: ChessHintItem = {
+      id: 'rule-check',
+      kind: 'rule',
+      severity: 'alert',
+      text: `Your king is in check from ${checkerDesc}. Move the king, block, or capture the attacker.`,
+    };
+    ruleHints.push(hint);
+    checkRuleHints.push(hint);
+  }
 
-      return {
-        title: `${PIECE_NAMES[piece.type]} on ${selectedSquare}`,
-        lines,
+  // 2. Pending promotion
+  if (pendingPromotion) {
+    const hint: ChessHintItem = {
+      id: 'rule-promotion',
+      kind: 'rule',
+      severity: 'info',
+      text: 'Choose a Queen, Rook, Bishop, or Knight to complete pawn promotion.',
+    };
+    ruleHints.push(hint);
+    promoRuleHints.push(hint);
+  }
+
+  // 3. King selected and castling not legal
+  const selectedPiece = selectedSquare ? chess.get(selectedSquare) : null;
+  if (selectedSquare && selectedPiece && selectedPiece.type === 'k' && selectedPiece.color === playerColor) {
+    const castling = analyzeCastlingForKing(fen, playerColor, history);
+    const kStatus = castling.kingside;
+    const qStatus = castling.queenside;
+
+    if (!kStatus.legal || !qStatus.legal) {
+      let text: string;
+      if (!kStatus.legal && !qStatus.legal) {
+        text =
+          kStatus.reason === qStatus.reason
+            ? `Castling not legal: ${kStatus.reason}.`
+            : `Castling not legal — kingside: ${kStatus.reason}; queenside: ${qStatus.reason}.`;
+      } else if (!kStatus.legal) {
+        text = `Kingside castling not legal: ${kStatus.reason}.`;
+      } else {
+        text = `Queenside castling not legal: ${qStatus.reason}.`;
+      }
+      const hint: ChessHintItem = {
+        id: 'rule-castle-reason',
+        kind: 'rule',
+        severity: 'info',
+        text,
       };
+      ruleHints.push(hint);
+      selectionRuleHints.push(hint);
     }
   }
 
-  // Nothing selected
-  const activeNotices: string[] = [];
-  if (inCheck && isPlayerTurn) {
-    activeNotices.push(checkLine);
-  }
-  if (enPassantAvailable) {
-    activeNotices.push(
-      'En passant available: capture the opponent pawn that just moved two squares by moving diagonally behind it.',
-    );
+  // 4. Castling is currently legal (shown when nothing is selected)
+  if (selectedSquare === null && isPlayersTurnInPos) {
+    const castling = analyzeCastlingForKing(fen, playerColor, history);
+    if (castling.kingside.legal || castling.queenside.legal) {
+      const text =
+        castling.kingside.legal && castling.queenside.legal
+          ? 'You can castle kingside or queenside.'
+          : castling.kingside.legal
+            ? 'You can castle kingside.'
+            : 'You can castle queenside.';
+      const hint: ChessHintItem = {
+        id: 'rule-castle-legal',
+        kind: 'rule',
+        severity: 'info',
+        text,
+      };
+      ruleHints.push(hint);
+      tailRuleHints.push(hint);
+    }
   }
 
-  if (activeNotices.length > 0) {
-    return {
-      title: inCheck && isPlayerTurn ? 'Check rules' : 'Special move available',
-      lines: [...activeNotices, ...SPECIAL_MOVES_LEGEND.slice(0, 2)],
+  // 5. En passant available (name the pawn and target square)
+  if (isPlayersTurnInPos) {
+    const epMoves = chess.moves({ verbose: true }).filter((m) => m.flags.includes('e'));
+    if (epMoves.length > 0) {
+      const targetSq = epMoves[0].to;
+      const fromSquares = epMoves.map((m) => m.from);
+      const pawnDesc =
+        fromSquares.length === 1
+          ? `pawn on ${fromSquares[0]}`
+          : `pawns on ${fromSquares.join(' and ')}`;
+      const hint: ChessHintItem = {
+        id: 'rule-en-passant',
+        kind: 'rule',
+        severity: 'info',
+        text: `En passant available: ${pawnDesc} can capture to ${targetSq}.`,
+      };
+      ruleHints.push(hint);
+      middleRuleHints.push(hint);
+    }
+  }
+
+  // 6. Piece selected (movement rule + number of legal moves, or why 0 moves: blocked/pinned)
+  if (selectedSquare && selectedPiece) {
+    const rule = PIECE_MOVEMENT_RULES[selectedPiece.type];
+    let text: string;
+    if (selectedPiece.color === playerColor && isPlayersTurnInPos) {
+      const count = legalTargets.length;
+      if (count === 0) {
+        const why = diagnoseZeroMoveReason(
+          chess,
+          fen,
+          selectedSquare,
+          selectedPiece.type,
+          playerColor,
+        );
+        text = `${rule} 0 legal moves: ${why}.`;
+      } else {
+        text = `${rule} ${count} ${count === 1 ? 'legal move' : 'legal moves'}.`;
+      }
+    } else {
+      text = rule;
+    }
+    const hint: ChessHintItem = {
+      id: `rule-piece-${selectedSquare}`,
+      kind: 'rule',
+      severity: 'info',
+      text,
     };
+    ruleHints.push(hint);
+    selectionRuleHints.push(hint);
   }
 
-  return {
-    title: 'Special move rules',
-    lines: SPECIAL_MOVES_LEGEND,
-  };
+  // 7. Draw rule warnings: repetition twice; halfmove clock >= 40
+  const halfMoveClock = Number.parseInt(fen.split(' ')[4] ?? '0', 10) || 0;
+  const repCount = computeRepetitionCount(fen, halfMoveClock, repetitionCount, history, pgn);
+  if (repCount === 2) {
+    const hint: ChessHintItem = {
+      id: 'rule-repetition-warn',
+      kind: 'rule',
+      severity: 'warn',
+      text: 'This position has occurred twice. One more repetition allows a threefold repetition draw.',
+    };
+    ruleHints.push(hint);
+    middleRuleHints.push(hint);
+  }
+
+  if (halfMoveClock >= 40) {
+    const movesLeft = Math.max(0, Math.ceil((100 - halfMoveClock) / 2));
+    const hint: ChessHintItem = {
+      id: 'rule-fifty-move-warn',
+      kind: 'rule',
+      severity: 'warn',
+      text: `Draw by the 50-move rule in ${movesLeft} ${movesLeft === 1 ? 'move' : 'moves'}.`,
+    };
+    ruleHints.push(hint);
+    middleRuleHints.push(hint);
+  }
+
+  // 8. Online: own clock under 60 seconds
+  if (playMode === 'online' && clock) {
+    const ownMs = playerColor === 'w' ? clock.whiteMs : clock.blackMs;
+    if (ownMs > 0 && ownMs < 60_000) {
+      const secs = Math.max(1, Math.ceil(ownMs / 1000));
+      const hint: ChessHintItem = {
+        id: 'rule-clock-low',
+        kind: 'rule',
+        severity: ownMs < 20_000 ? 'alert' : 'warn',
+        text: `Your clock is under 60 seconds (${secs}s left).`,
+      };
+      ruleHints.push(hint);
+      middleRuleHints.push(hint);
+    }
+  }
+
+  if (!allowAwareness) {
+    return ruleHints.slice(0, 3);
+  }
+
+  // ---- Awareness hints (computer mode only, never online) ----
+  const threatAwarenessHints: ChessHintItem[] = [];
+  const selectionAwarenessHints: ChessHintItem[] = [];
+  const materialAwarenessHints: ChessHintItem[] = [];
+  const alertedSquares = new Set<Square>();
+
+  // A. What opponent's last move now attacks
+  if (lastMoveRecord && lastMoveRecord.color === oppColor) {
+    const movedSquares: Square[] = [lastMoveRecord.to];
+    if (lastMoveRecord.castleRook) {
+      movedSquares.push(lastMoveRecord.castleRook.to);
+    }
+    const movedPiece = chess.get(lastMoveRecord.to);
+    if (movedPiece) {
+      let bestVictim: { sq: Square; type: PieceSymbol; value: number } | null = null;
+      for (const row of chess.board()) {
+        for (const cell of row) {
+          if (!cell || cell.color !== playerColor || cell.type === 'k') continue;
+          const attackers = chess.attackers(cell.square, oppColor);
+          if (attackers.some((aSq) => movedSquares.includes(aSq))) {
+            const val = PIECE_VALUES[cell.type];
+            if (!bestVictim || val > bestVictim.value) {
+              bestVictim = { sq: cell.square, type: cell.type, value: val };
+            }
+          }
+        }
+      }
+      if (bestVictim) {
+        alertedSquares.add(bestVictim.sq);
+        threatAwarenessHints.push({
+          id: `awareness-last-attack-${bestVictim.sq}`,
+          kind: 'awareness',
+          severity: 'alert',
+          text: `${oppLabel}'s ${PIECE_NAMES_LOWER[movedPiece.type]} now attacks your ${PIECE_NAMES_LOWER[bestVictim.type]} on ${bestVictim.sq}.`,
+        });
+      }
+    }
+  }
+
+  // B. Your pieces attacked & undefended, or attacked by a lower-value piece
+  const endangered: Array<{
+    sq: Square;
+    pieceType: PieceSymbol;
+    attackerType: PieceSymbol;
+    lowerValueAttack: boolean;
+    value: number;
+  }> = [];
+
+  for (const row of chess.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== playerColor || cell.type === 'k') continue;
+      if (alertedSquares.has(cell.square)) continue;
+
+      const attackers = chess.attackers(cell.square, oppColor);
+      if (attackers.length === 0) continue;
+
+      let lowestAttacker: { type: PieceSymbol; value: number } | null = null;
+      for (const aSq of attackers) {
+        const aPiece = chess.get(aSq);
+        if (!aPiece) continue;
+        const aVal = PIECE_VALUES[aPiece.type];
+        if (!lowestAttacker || aVal < lowestAttacker.value) {
+          lowestAttacker = { type: aPiece.type, value: aVal };
+        }
+      }
+      if (!lowestAttacker) continue;
+
+      const defenders = chess.attackers(cell.square, playerColor);
+      const lowerValueAttack = lowestAttacker.value < PIECE_VALUES[cell.type];
+      const undefended = defenders.length === 0;
+
+      if (undefended || lowerValueAttack) {
+        endangered.push({
+          sq: cell.square,
+          pieceType: cell.type,
+          attackerType: lowestAttacker.type,
+          lowerValueAttack,
+          value: PIECE_VALUES[cell.type],
+        });
+      }
+    }
+  }
+
+  endangered.sort((a, b) => {
+    if (a.value !== b.value) return b.value - a.value;
+    return a.sq.localeCompare(b.sq);
+  });
+
+  if (endangered.length > 0) {
+    const top = endangered[0];
+    const text = top.lowerValueAttack
+      ? `Your ${PIECE_NAMES_LOWER[top.pieceType]} on ${top.sq} is attacked by a ${PIECE_NAMES_LOWER[top.attackerType]}.`
+      : `Your ${PIECE_NAMES_LOWER[top.pieceType]} on ${top.sq} is attacked by a ${PIECE_NAMES_LOWER[top.attackerType]} and undefended.`;
+    threatAwarenessHints.push({
+      id: `awareness-attacked-${top.sq}`,
+      kind: 'awareness',
+      severity: 'alert',
+      text,
+    });
+  }
+
+  // C. Piece selected: legal squares attacked by opponent, and moves giving check
+  if (
+    selectedSquare &&
+    selectedPiece &&
+    selectedPiece.color === playerColor &&
+    legalTargets.length > 0
+  ) {
+    const attackedDest: Square[] = [];
+    const checkDest: Square[] = [];
+
+    for (const target of legalTargets) {
+      if (chess.isAttacked(target.to, oppColor)) {
+        attackedDest.push(target.to);
+      }
+      if (isPlayersTurnInPos) {
+        try {
+          chess.move({
+            from: selectedSquare,
+            to: target.to,
+            promotion: target.isPromotion ? 'q' : undefined,
+          });
+          if (chess.inCheck()) {
+            checkDest.push(target.to);
+          }
+          chess.undo();
+        } catch {
+          /* ignore invalid target */
+        }
+      }
+    }
+
+    if (attackedDest.length > 0) {
+      selectionAwarenessHints.push({
+        id: `awareness-dest-attacked-${selectedSquare}`,
+        kind: 'awareness',
+        severity: 'warn',
+        text: formatSquareList(attackedDest, oppLabel, 'is attacked by', 'are attacked by'),
+      });
+    }
+
+    if (checkDest.length > 0) {
+      selectionAwarenessHints.push({
+        id: `awareness-dest-check-${selectedSquare}`,
+        kind: 'awareness',
+        severity: 'info',
+        text: formatCheckTargetList(checkDest),
+      });
+    }
+  }
+
+  // D. Material balance change after a capture
+  if (lastMoveRecord?.captured) {
+    const diff = computeMaterialAdvantageForPlayer(chess, playerColor);
+    let text: string;
+    if (diff === 0) {
+      text = 'Material is now level after the capture.';
+    } else if (diff > 0) {
+      text = `You are ahead by ${diff} ${diff === 1 ? 'point' : 'points'} of material after the capture.`;
+    } else {
+      const absDiff = Math.abs(diff);
+      text = `${oppLabel} is ahead by ${absDiff} ${absDiff === 1 ? 'point' : 'points'} of material after the capture.`;
+    }
+    materialAwarenessHints.push({
+      id: 'awareness-capture-material',
+      kind: 'awareness',
+      severity: 'info',
+      text,
+    });
+  }
+
+  // Combine in priority order and cap at 3
+  const combined: ChessHintItem[] = [
+    ...checkRuleHints,
+    ...promoRuleHints,
+    ...selectionRuleHints,
+    ...threatAwarenessHints,
+    ...selectionAwarenessHints,
+    ...middleRuleHints,
+    ...tailRuleHints,
+    ...materialAwarenessHints,
+  ];
+
+  return combined.slice(0, 3);
 }
