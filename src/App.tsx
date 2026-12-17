@@ -119,6 +119,7 @@ const StatusPage = lazyWithRetry(() =>
 const CubePage = lazyWithRetry(() => import('./pages/CubePage'))
 const Game1024Page = lazyWithRetry(() => import('./pages/Game1024Page'))
 const ChessPage = lazyWithRetry(() => import('./pages/ChessPage'))
+const CoilPage = lazyWithRetry(() => import('./pages/CoilPage'))
 
 function SiteLayout() {
   return (
@@ -435,6 +436,14 @@ export default function App() {
                 element={
                   <Suspense fallback={null}>
                     <ChessPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/coil"
+                element={
+                  <Suspense fallback={null}>
+                    <CoilPage />
                   </Suspense>
                 }
               />
