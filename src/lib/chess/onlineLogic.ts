@@ -1,3 +1,4 @@
+import { CHESS_CLOCK_INITIAL_MS, clampClockMs } from './clock';
 import type { ColorPreference, PieceColor, PromotionPiece, Square } from './types';
 
 export const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
@@ -26,6 +27,11 @@ export interface PersistedOnlineGame {
   resignedBy: PieceColor | null;
   drawAgreed: boolean;
   abandonedWinner: PieceColor | null;
+  timedOutBy: PieceColor | null;
+  timeoutDraw: boolean;
+  whiteMs: number;
+  blackMs: number;
+  lastMoveAt: number | null;
 }
 
 export interface PersistedOnlineSession {
@@ -76,6 +82,9 @@ export interface MoveBroadcastPayload {
   promotion?: PromotionPiece;
   pgn: string;
   fen: string;
+  whiteMs?: number;
+  blackMs?: number;
+  lastMoveAt?: number | null;
 }
 
 export interface SyncRequestPayload {
@@ -93,10 +102,24 @@ export interface StateSyncPayload {
   resignedBy: PieceColor | null;
   drawAgreed: boolean;
   abandonedWinner: PieceColor | null;
+  timedOutBy?: PieceColor | null;
+  timeoutDraw?: boolean;
+  whiteMs?: number;
+  blackMs?: number;
+  lastMoveAt?: number | null;
   pendingDrawOfferBy: PieceColor | null;
   rematchOfferBy: PieceColor | null;
   rematchGameId: string | null;
   rematchWhiteSessionId: string | null;
+}
+
+export interface TimeoutBroadcastPayload {
+  gameId: string;
+  senderSessionId: string;
+  timedOutColor: PieceColor;
+  whiteMs?: number;
+  blackMs?: number;
+  at?: number;
 }
 
 export function generateRandomId(): string {
@@ -288,6 +311,20 @@ export function loadOnlineSession(
           drawAgreed: Boolean(g.drawAgreed),
           abandonedWinner:
             g.abandonedWinner === 'w' || g.abandonedWinner === 'b' ? g.abandonedWinner : null,
+          timedOutBy: g.timedOutBy === 'w' || g.timedOutBy === 'b' ? g.timedOutBy : null,
+          timeoutDraw: Boolean(g.timeoutDraw),
+          whiteMs:
+            typeof g.whiteMs === 'number' && Number.isFinite(g.whiteMs)
+              ? clampClockMs(g.whiteMs)
+              : CHESS_CLOCK_INITIAL_MS,
+          blackMs:
+            typeof g.blackMs === 'number' && Number.isFinite(g.blackMs)
+              ? clampClockMs(g.blackMs)
+              : CHESS_CLOCK_INITIAL_MS,
+          lastMoveAt:
+            typeof g.lastMoveAt === 'number' && Number.isFinite(g.lastMoveAt)
+              ? g.lastMoveAt
+              : null,
         };
       }
     }
@@ -353,6 +390,20 @@ export function parseMoveBroadcast(raw: unknown): MoveBroadcastPayload | null {
     promotion,
     pgn: typeof r.pgn === 'string' ? r.pgn : '',
     fen: typeof r.fen === 'string' ? r.fen : '',
+    whiteMs:
+      typeof r.whiteMs === 'number' && Number.isFinite(r.whiteMs)
+        ? clampClockMs(r.whiteMs)
+        : undefined,
+    blackMs:
+      typeof r.blackMs === 'number' && Number.isFinite(r.blackMs)
+        ? clampClockMs(r.blackMs)
+        : undefined,
+    lastMoveAt:
+      r.lastMoveAt === null
+        ? null
+        : typeof r.lastMoveAt === 'number' && Number.isFinite(r.lastMoveAt)
+          ? r.lastMoveAt
+          : undefined,
   };
 }
 
@@ -382,6 +433,22 @@ export function parseStateSyncBroadcast(raw: unknown): StateSyncPayload | null {
     resignedBy: toColorOrNull(r.resignedBy),
     drawAgreed: Boolean(r.drawAgreed),
     abandonedWinner: toColorOrNull(r.abandonedWinner),
+    timedOutBy: toColorOrNull(r.timedOutBy),
+    timeoutDraw: Boolean(r.timeoutDraw),
+    whiteMs:
+      typeof r.whiteMs === 'number' && Number.isFinite(r.whiteMs)
+        ? clampClockMs(r.whiteMs)
+        : undefined,
+    blackMs:
+      typeof r.blackMs === 'number' && Number.isFinite(r.blackMs)
+        ? clampClockMs(r.blackMs)
+        : undefined,
+    lastMoveAt:
+      r.lastMoveAt === null
+        ? null
+        : typeof r.lastMoveAt === 'number' && Number.isFinite(r.lastMoveAt)
+          ? r.lastMoveAt
+          : undefined,
     pendingDrawOfferBy: toColorOrNull(r.pendingDrawOfferBy),
     rematchOfferBy: toColorOrNull(r.rematchOfferBy),
     rematchGameId: typeof r.rematchGameId === 'string' && r.rematchGameId ? r.rematchGameId : null,
@@ -389,6 +456,34 @@ export function parseStateSyncBroadcast(raw: unknown): StateSyncPayload | null {
       typeof r.rematchWhiteSessionId === 'string' && r.rematchWhiteSessionId
         ? r.rematchWhiteSessionId
         : null,
+  };
+}
+
+export function parseTimeoutBroadcast(raw: unknown): TimeoutBroadcastPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.gameId !== 'string' ||
+    !r.gameId ||
+    typeof r.senderSessionId !== 'string' ||
+    !r.senderSessionId ||
+    (r.timedOutColor !== 'w' && r.timedOutColor !== 'b')
+  ) {
+    return null;
+  }
+  return {
+    gameId: r.gameId,
+    senderSessionId: r.senderSessionId,
+    timedOutColor: r.timedOutColor,
+    whiteMs:
+      typeof r.whiteMs === 'number' && Number.isFinite(r.whiteMs)
+        ? clampClockMs(r.whiteMs)
+        : undefined,
+    blackMs:
+      typeof r.blackMs === 'number' && Number.isFinite(r.blackMs)
+        ? clampClockMs(r.blackMs)
+        : undefined,
+    at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : undefined,
   };
 }
 

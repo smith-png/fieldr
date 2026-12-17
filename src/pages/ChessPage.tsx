@@ -11,6 +11,7 @@ import {
   DownloadSimple,
   Flag,
   Handshake,
+  Lightbulb,
   List,
   Minus,
   Moon,
@@ -27,12 +28,30 @@ import { ChessOnlineModal } from '../components/chess/ChessOnlineModal';
 import { ChessPieceSvg } from '../components/chess/ChessPieceSvg';
 import { STAGE_DISPLAY, STAGE_SANS } from '../components/stage/StageControls';
 import { ChessBoardScene } from '../lib/chess/boardScene';
+import {
+  CHESS_CLOCK_LOW_MS,
+  type ChessClockState,
+  advanceClockOnMove,
+  computeLiveClockDisplay,
+  createInitialClockState,
+  formatClockMs,
+  freezeClockAt,
+  reconcileRemoteClock,
+  verifyRemoteTimeout,
+} from '../lib/chess/clock';
 import { ComputerOpponent } from '../lib/chess/computerOpponent';
 import {
   CHESS_STORAGE_KEY,
   ChessGameState,
   formatOutcomeMessage,
 } from '../lib/chess/gameState';
+import {
+  computeChessHints,
+  formatSpecialMoveAnnouncement,
+  loadHintsOpenPreference,
+  resolveCastleByRookTap,
+  saveHintsOpenPreference,
+} from '../lib/chess/hints';
 import {
   ChessOnlineClient,
   type ConnectionState,
@@ -51,6 +70,7 @@ import {
   loadOnlineSession,
   saveOnlineSession,
 } from '../lib/chess/onlineLogic';
+import { formatMoveNotation } from '../lib/chess/report';
 import type {
   ChessMoveInput,
   ChessMoveRecord,
@@ -321,6 +341,54 @@ function CapturedRow({
   );
 }
 
+function PlayerClockBadge({
+  name,
+  color,
+  ms,
+  active,
+  compact,
+}: {
+  name: string;
+  color: PieceColor;
+  ms: number;
+  active: boolean;
+  compact?: boolean;
+}) {
+  const isLow = ms < CHESS_CLOCK_LOW_MS;
+  return (
+    <div
+      className={[
+        'inline-flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1 transition-colors',
+        compact ? 'text-xs' : 'min-w-[10.5rem] text-xs',
+        active
+          ? 'border-[var(--st-ink)] bg-[var(--st-ink)]/10'
+          : 'border-[var(--st-ink)]/15 bg-[var(--st-ink)]/[0.03] opacity-80',
+      ].join(' ')}
+    >
+      <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[var(--st-ink)]">
+        <span
+          className={[
+            'h-2.5 w-2.5 shrink-0 rounded-full border',
+            color === 'w'
+              ? 'border-[#111111]/45 bg-[#F0F2EE]'
+              : 'border-[#F0F2EE]/45 bg-[#111111]',
+          ].join(' ')}
+          aria-hidden="true"
+        />
+        <span className="max-w-[7.25rem] truncate">{name}</span>
+      </span>
+      <span
+        className={[
+          'shrink-0 font-medium tabular-nums tracking-tight',
+          isLow ? 'text-[#B91C1C]' : 'text-[var(--st-ink)]',
+        ].join(' ')}
+      >
+        {formatClockMs(ms)}
+      </span>
+    </div>
+  );
+}
+
 export default function ChessPage() {
   const hostRef = useRef<HTMLDivElement>(null);
   const confettiRef = useRef<HTMLCanvasElement>(null);
@@ -350,6 +418,8 @@ export default function ChessPage() {
         resignedBy: g.resignedBy,
         drawAgreed: g.drawAgreed,
         abandonedWinner: g.abandonedWinner,
+        timedOutBy: g.timedOutBy,
+        timeoutDraw: g.timeoutDraw,
       });
     }
     return ChessGameState.restoreFromStorage();
@@ -426,11 +496,25 @@ export default function ChessPage() {
     nextWhiteSessionId: string;
   } | null>(null);
   const [rematchDeclined, setRematchDeclined] = useState(false);
+  const [specialMoveNotice, setSpecialMoveNotice] = useState<string | null>(null);
+  const [hintsOpen, setHintsOpen] = useState<boolean>(() => loadHintsOpenPreference());
+  const [onlineClock, setOnlineClock] = useState<ChessClockState>(() => {
+    if (initialOnlineActive && initialTabSession?.activeGame) {
+      return {
+        whiteMs: initialTabSession.activeGame.whiteMs,
+        blackMs: initialTabSession.activeGame.blackMs,
+        lastMoveAt: initialTabSession.activeGame.lastMoveAt,
+      };
+    }
+    return createInitialClockState();
+  });
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
 
   const sceneRef = useRef<ChessBoardScene | null>(null);
   const opponentRef = useRef<ComputerOpponent | null>(null);
   const onlineClientRef = useRef<ChessOnlineClient | null>(null);
   const aiTimerRef = useRef<number | null>(null);
+  const specialNoticeTimerRef = useRef<number | null>(null);
   const aiInFlightRef = useRef(false);
   const selectedRef = useRef<Square | null>(null);
   selectedRef.current = selectedSquare;
@@ -448,6 +532,9 @@ export default function ChessPage() {
   pendingDrawRef.current = pendingDrawOfferBy;
   const rematchSentRef = useRef(rematchOfferSent);
   rematchSentRef.current = rematchOfferSent;
+  const onlineClockRef = useRef<ChessClockState>(onlineClock);
+  onlineClockRef.current = onlineClock;
+  const timeoutSentKeyRef = useRef<string | null>(null);
   const prevOutcomeStatusRef = useRef(snap.outcome.status);
   const darkRef = useRef(dark);
   darkRef.current = dark;
@@ -518,6 +605,14 @@ export default function ChessPage() {
         resignedBy: snap.outcome.status === 'resigned' ? snap.outcome.loser : null,
         drawAgreed: snap.outcome.status === 'draw' && snap.outcome.reason === 'agreement',
         abandonedWinner: snap.outcome.status === 'abandoned' ? snap.outcome.winner : null,
+        timedOutBy: snap.outcome.status === 'timeout' ? snap.outcome.loser : null,
+        timeoutDraw:
+          snap.outcome.status === 'draw' &&
+          snap.outcome.reason === 'insufficient' &&
+          (onlineClock.whiteMs <= 0 || onlineClock.blackMs <= 0),
+        whiteMs: onlineClock.whiteMs,
+        blackMs: onlineClock.blackMs,
+        lastMoveAt: onlineClock.lastMoveAt,
       };
     }
     saveOnlineSession({
@@ -538,6 +633,7 @@ export default function ChessPage() {
     snap.fen,
     snap.plyCount,
     snap.outcome,
+    onlineClock,
   ]);
 
   // Prevent browser scroll / pull-to-refresh while touching the 3D board stage
@@ -574,6 +670,74 @@ export default function ChessPage() {
     return () => window.clearInterval(id);
   }, [playMode, activeMatch, opponentDisconnectedAt, snap.outcome.status]);
 
+  // Refresh online 10:00 display clock from timestamps (never counting ticks)
+  useEffect(() => {
+    if (
+      playMode !== 'online' ||
+      !activeMatch ||
+      snap.outcome.status !== 'playing' ||
+      snap.plyCount < 1 ||
+      onlineClock.lastMoveAt === null
+    ) {
+      return;
+    }
+    setClockNowMs(Date.now());
+    const id = window.setInterval(() => setClockNowMs(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, [playMode, activeMatch, snap.outcome.status, snap.plyCount, onlineClock.lastMoveAt]);
+
+  // Send timeout when the local player's own clock hits 0 in online mode
+  useEffect(() => {
+    if (
+      playMode !== 'online' ||
+      !activeMatch ||
+      snap.outcome.status !== 'playing' ||
+      snap.plyCount < 1 ||
+      onlineClock.lastMoveAt === null ||
+      snap.turn !== snap.playerColor
+    ) {
+      return;
+    }
+    const display = computeLiveClockDisplay({
+      clock: onlineClock,
+      activeTurn: snap.turn,
+      plyCount: snap.plyCount,
+      outcomeStatus: snap.outcome.status,
+      nowMs: clockNowMs,
+    });
+    const myRemaining = snap.playerColor === 'w' ? display.whiteMs : display.blackMs;
+    if (myRemaining > 0) return;
+
+    const sentKey = `${activeMatch.gameId}:${snap.playerColor}`;
+    if (timeoutSentKeyRef.current === sentKey) return;
+    timeoutSentKeyRef.current = sentKey;
+
+    const frozen: ChessClockState = {
+      whiteMs: display.whiteMs,
+      blackMs: display.blackMs,
+      lastMoveAt: null,
+    };
+    onlineClockRef.current = frozen;
+    setOnlineClock(frozen);
+    gameState.applyTimeout(snap.playerColor);
+    void onlineClientRef.current?.broadcastTimeout({
+      timedOutColor: snap.playerColor,
+      whiteMs: frozen.whiteMs,
+      blackMs: frozen.blackMs,
+      at: clockNowMs,
+    });
+  }, [
+    playMode,
+    activeMatch,
+    snap.outcome.status,
+    snap.plyCount,
+    snap.turn,
+    snap.playerColor,
+    onlineClock,
+    clockNowMs,
+    gameState,
+  ]);
+
   // Monochrome confetti on player win by checkmate (respects reduced motion)
   useEffect(() => {
     const prev = prevOutcomeStatusRef.current;
@@ -590,6 +754,27 @@ export default function ChessPage() {
     }
   }, [snap.outcome, snap.playerColor]);
 
+  const clearSpecialNotice = useCallback(() => {
+    if (specialNoticeTimerRef.current !== null) {
+      window.clearTimeout(specialNoticeTimerRef.current);
+      specialNoticeTimerRef.current = null;
+    }
+    setSpecialMoveNotice(null);
+  }, []);
+
+  const announceMoveIfSpecial = useCallback((record: ChessMoveRecord) => {
+    const text = formatSpecialMoveAnnouncement(record);
+    if (!text) return;
+    if (specialNoticeTimerRef.current !== null) {
+      window.clearTimeout(specialNoticeTimerRef.current);
+    }
+    setSpecialMoveNotice(text);
+    specialNoticeTimerRef.current = window.setTimeout(() => {
+      specialNoticeTimerRef.current = null;
+      setSpecialMoveNotice(null);
+    }, 2400);
+  }, []);
+
   const clearSelection = useCallback(() => {
     setSelectedSquare(null);
     setLegalTargets([]);
@@ -598,6 +783,7 @@ export default function ChessPage() {
   const enterOnlineMatch = useCallback(
     (match: OnlineMatchDescriptor, resetBoard: boolean) => {
       clearSelection();
+      clearSpecialNotice();
       setPendingPromotion(null);
       setPendingDrawOfferBy(null);
       setDrawNotice(null);
@@ -609,6 +795,11 @@ export default function ChessPage() {
 
       if (resetBoard) {
         const now = Date.now();
+        const freshClock = createInitialClockState();
+        onlineClockRef.current = freshClock;
+        timeoutSentKeyRef.current = null;
+        setOnlineClock(freshClock);
+        setClockNowMs(now);
         setGameStartedAtMs(now);
         setGameEndedAtMs(null);
         setLastMoveRecord(null);
@@ -618,12 +809,13 @@ export default function ChessPage() {
         sceneRef.current?.syncBoard(next.pieces);
       }
     },
-    [clearSelection, gameState],
+    [clearSelection, clearSpecialNotice, gameState],
   );
 
   const buildSyncPayload = useCallback(() => {
     const current = gameState.getSnapshot();
     const sent = rematchSentRef.current;
+    const clk = onlineClockRef.current;
     return {
       pgn: gameState.getPgn(),
       fen: current.fen,
@@ -631,6 +823,14 @@ export default function ChessPage() {
       resignedBy: current.outcome.status === 'resigned' ? current.outcome.loser : null,
       drawAgreed: current.outcome.status === 'draw' && current.outcome.reason === 'agreement',
       abandonedWinner: current.outcome.status === 'abandoned' ? current.outcome.winner : null,
+      timedOutBy: current.outcome.status === 'timeout' ? current.outcome.loser : null,
+      timeoutDraw:
+        current.outcome.status === 'draw' &&
+        current.outcome.reason === 'insufficient' &&
+        (clk.whiteMs <= 0 || clk.blackMs <= 0),
+      whiteMs: clk.whiteMs,
+      blackMs: clk.blackMs,
+      lastMoveAt: clk.lastMoveAt,
       pendingDrawOfferBy: pendingDrawRef.current,
       rematchOfferBy: sent ? current.playerColor : null,
       rematchGameId: sent ? sent.nextGameId : null,
@@ -707,6 +907,7 @@ export default function ChessPage() {
           }
         },
         onRemoteMove: (payload) => {
+          const prevSnap = gameState.getSnapshot();
           const res = gameState.applyRemoteMove({
             from: payload.from,
             to: payload.to,
@@ -714,10 +915,34 @@ export default function ChessPage() {
             moveNumber: payload.moveNumber,
           });
           if (res.ok) {
+            const nowMs = Date.now();
+            const nextSnap = gameState.getSnapshot();
+            const fallbackClock = advanceClockOnMove({
+              prevClock: onlineClockRef.current,
+              moverColor: prevSnap.turn,
+              prevPlyCount: prevSnap.plyCount,
+              outcomeAfterMove: nextSnap.outcome,
+              nowMs,
+            });
+            const reconciledClock = reconcileRemoteClock({
+              localClock: fallbackClock,
+              remoteWhiteMs: payload.whiteMs,
+              remoteBlackMs: payload.blackMs,
+              remoteLastMoveAt: payload.lastMoveAt,
+              localPlyCount: prevSnap.plyCount,
+              remotePlyCount: nextSnap.plyCount,
+              outcomeStatus: nextSnap.outcome.status,
+              nowMs,
+            });
+            onlineClockRef.current = reconciledClock;
+            setOnlineClock(reconciledClock);
+            setClockNowMs(nowMs);
+
             setPendingDrawOfferBy(null);
             setDrawNotice(null);
             setLastMoveRecord(res.record);
-            sceneRef.current?.syncBoard(gameState.getSnapshot().pieces, res.record);
+            announceMoveIfSpecial(res.record);
+            sceneRef.current?.syncBoard(nextSnap.pieces, res.record);
           } else if (res.reason === 'gap-ply') {
             void client.broadcastSyncRequest(gameState.getSnapshot().plyCount);
           }
@@ -726,15 +951,35 @@ export default function ChessPage() {
           void client.broadcastStateSync(buildSyncPayload());
         },
         onStateSync: (payload) => {
-          const localPlyBefore = gameState.getSnapshot().plyCount;
+          const prevSnap = gameState.getSnapshot();
+          const localPlyBefore = prevSnap.plyCount;
           const res = gameState.reconcileFromRemotePgn(payload.pgn, {
             resignedBy: payload.resignedBy,
             drawAgreed: payload.drawAgreed,
             abandonedWinner: payload.abandonedWinner,
+            timedOutBy: payload.timedOutBy,
+            timeoutDraw: payload.timeoutDraw,
           });
+          const nextSnap = gameState.getSnapshot();
+          if (res.valid) {
+            const nowMs = Date.now();
+            const reconciledClock = reconcileRemoteClock({
+              localClock: onlineClockRef.current,
+              remoteWhiteMs: payload.whiteMs,
+              remoteBlackMs: payload.blackMs,
+              remoteLastMoveAt: payload.lastMoveAt,
+              localPlyCount: localPlyBefore,
+              remotePlyCount: nextSnap.plyCount,
+              outcomeStatus: nextSnap.outcome.status,
+              nowMs,
+            });
+            onlineClockRef.current = reconciledClock;
+            setOnlineClock(reconciledClock);
+            setClockNowMs(nowMs);
+          }
           if (res.updated) {
             setLastMoveRecord(null);
-            sceneRef.current?.syncBoard(gameState.getSnapshot().pieces);
+            sceneRef.current?.syncBoard(nextSnap.pieces);
           }
           if (payload.pendingDrawOfferBy && !pendingDrawRef.current) {
             setPendingDrawOfferBy(payload.pendingDrawOfferBy);
@@ -743,7 +988,7 @@ export default function ChessPage() {
             payload.rematchOfferBy &&
             payload.rematchGameId &&
             payload.rematchWhiteSessionId &&
-            payload.rematchOfferBy !== gameState.getSnapshot().playerColor
+            payload.rematchOfferBy !== nextSnap.playerColor
           ) {
             setIncomingRematch({
               nextGameId: payload.rematchGameId,
@@ -755,8 +1000,19 @@ export default function ChessPage() {
           }
         },
         onRemoteResign: (color) => {
+          const cur = gameState.getSnapshot();
+          const nowMs = Date.now();
           setPendingDrawOfferBy(null);
-          gameState.resign(color);
+          if (gameState.resign(color)) {
+            const frozen = freezeClockAt({
+              clock: onlineClockRef.current,
+              activeTurn: cur.turn,
+              plyCount: cur.plyCount,
+              nowMs,
+            });
+            onlineClockRef.current = frozen;
+            setOnlineClock(frozen);
+          }
         },
         onRemoteDrawOffer: (color) => {
           if (gameState.getSnapshot().outcome.status === 'playing') {
@@ -765,15 +1021,66 @@ export default function ChessPage() {
           }
         },
         onRemoteDrawResponse: (accepted) => {
+          const cur = gameState.getSnapshot();
+          const nowMs = Date.now();
           setPendingDrawOfferBy(null);
           if (accepted) {
-            gameState.acceptDraw();
+            if (gameState.acceptDraw()) {
+              const frozen = freezeClockAt({
+                clock: onlineClockRef.current,
+                activeTurn: cur.turn,
+                plyCount: cur.plyCount,
+                nowMs,
+              });
+              onlineClockRef.current = frozen;
+              setOnlineClock(frozen);
+            }
           } else {
             setDrawNotice('Draw offer declined.');
           }
         },
         onRemoteClaimWin: (winner) => {
-          gameState.claimAbandonment(winner);
+          const cur = gameState.getSnapshot();
+          const nowMs = Date.now();
+          if (gameState.claimAbandonment(winner)) {
+            const frozen = freezeClockAt({
+              clock: onlineClockRef.current,
+              activeTurn: cur.turn,
+              plyCount: cur.plyCount,
+              nowMs,
+            });
+            onlineClockRef.current = frozen;
+            setOnlineClock(frozen);
+          }
+        },
+        onRemoteTimeout: (payload) => {
+          const cur = gameState.getSnapshot();
+          if (cur.outcome.status !== 'playing') return;
+          const nowMs = Date.now();
+          const verified = verifyRemoteTimeout({
+            clock: onlineClockRef.current,
+            timedOutColor: payload.timedOutColor,
+            activeTurn: cur.turn,
+            plyCount: cur.plyCount,
+            nowMs,
+          });
+          if (!verified) return;
+          const live = computeLiveClockDisplay({
+            clock: onlineClockRef.current,
+            activeTurn: cur.turn,
+            plyCount: cur.plyCount,
+            outcomeStatus: 'playing',
+            nowMs,
+          });
+          const frozen: ChessClockState = {
+            whiteMs: payload.timedOutColor === 'w' ? 0 : live.whiteMs,
+            blackMs: payload.timedOutColor === 'b' ? 0 : live.blackMs,
+            lastMoveAt: null,
+          };
+          onlineClockRef.current = frozen;
+          setOnlineClock(frozen);
+          setClockNowMs(nowMs);
+          gameState.applyTimeout(payload.timedOutColor);
         },
         onRemoteRematchOffer: ({ nextGameId, nextWhiteSessionId }) => {
           const mine = rematchSentRef.current;
@@ -826,15 +1133,29 @@ export default function ChessPage() {
 
   const executePlayerMove = useCallback(
     (input: ChessMoveInput) => {
+      const prevSnap = gameState.getSnapshot();
       const record = gameState.makeMove(input);
       if (!record) return false;
       clearSelection();
       setPendingPromotion(null);
       setLastMoveRecord(record);
+      announceMoveIfSpecial(record);
       const nextSnap = gameState.getSnapshot();
       sceneRef.current?.syncBoard(nextSnap.pieces, record);
 
       if (playModeRef.current === 'online') {
+        const nowMs = Date.now();
+        const nextClock = advanceClockOnMove({
+          prevClock: onlineClockRef.current,
+          moverColor: prevSnap.turn,
+          prevPlyCount: prevSnap.plyCount,
+          outcomeAfterMove: nextSnap.outcome,
+          nowMs,
+        });
+        onlineClockRef.current = nextClock;
+        setOnlineClock(nextClock);
+        setClockNowMs(nowMs);
+
         if (pendingDrawRef.current && pendingDrawRef.current !== nextSnap.playerColor) {
           setPendingDrawOfferBy(null);
         }
@@ -844,6 +1165,9 @@ export default function ChessPage() {
           input,
           pgn: gameState.getPgn(),
           fen: nextSnap.fen,
+          whiteMs: nextClock.whiteMs,
+          blackMs: nextClock.blackMs,
+          lastMoveAt: nextClock.lastMoveAt,
         });
       } else {
         markSessionStarted();
@@ -851,7 +1175,7 @@ export default function ChessPage() {
       }
       return true;
     },
-    [clearSelection, gameState],
+    [announceMoveIfSpecial, clearSelection, gameState],
   );
 
   const handleSquareTap = useCallback(
@@ -872,6 +1196,18 @@ export default function ChessPage() {
       }
 
       if (currentSelected) {
+        const castleMove = resolveCastleByRookTap({
+          selectedSquare: currentSelected,
+          tappedSquare: square,
+          playerColor: current.playerColor,
+          pieces: current.pieces,
+          getLegalTargets: (sq) => gameState.getLegalTargets(sq),
+        });
+        if (castleMove) {
+          executePlayerMove(castleMove);
+          return;
+        }
+
         const isLegal = legalRef.current.some((t) => t.to === square);
         if (isLegal) {
           if (gameState.isPromotionMove(currentSelected, square)) {
@@ -931,6 +1267,10 @@ export default function ChessPage() {
       if (aiTimerRef.current !== null) {
         window.clearTimeout(aiTimerRef.current);
         aiTimerRef.current = null;
+      }
+      if (specialNoticeTimerRef.current !== null) {
+        window.clearTimeout(specialNoticeTimerRef.current);
+        specialNoticeTimerRef.current = null;
       }
       opponent.dispose();
       opponentRef.current = null;
@@ -1003,6 +1343,7 @@ export default function ChessPage() {
             markSessionStarted();
             setSessionStarted(true);
             setLastMoveRecord(record);
+            announceMoveIfSpecial(record);
             sceneRef.current?.syncBoard(gameState.getSnapshot().pieces, record);
           }
         };
@@ -1027,6 +1368,7 @@ export default function ChessPage() {
     snap.outcome.status,
     gameState,
     reducedMotion,
+    announceMoveIfSpecial,
   ]);
 
   const cancelAiTurn = useCallback(() => {
@@ -1046,6 +1388,7 @@ export default function ChessPage() {
     if (nextMode === 'online') {
       cancelAiTurn();
       clearSelection();
+      clearSpecialNotice();
       setPendingPromotion(null);
       setPlayMode('online');
       setChallengeFeedback(null);
@@ -1053,6 +1396,7 @@ export default function ChessPage() {
       onlineClientRef.current?.connectLobby(activeMatch);
     } else {
       onlineClientRef.current?.disconnectAll();
+      clearSpecialNotice();
       setActiveMatch(null);
       setOpponentConnected(false);
       setOpponentDisconnectedAt(null);
@@ -1094,6 +1438,7 @@ export default function ChessPage() {
   const handleStartNewComputerGame = (side: ColorPreference, diff: Difficulty) => {
     cancelAiTurn();
     clearSelection();
+    clearSpecialNotice();
     setPendingPromotion(null);
     setPlayMode('computer');
     const now = Date.now();
@@ -1114,6 +1459,7 @@ export default function ChessPage() {
     if (playMode !== 'computer') return;
     cancelAiTurn();
     clearSelection();
+    clearSpecialNotice();
     setPendingPromotion(null);
     const undone = gameState.undoPlayerTurn();
     if (undone > 0) {
@@ -1123,6 +1469,7 @@ export default function ChessPage() {
   };
 
   const handleChangeViewMode = useCallback((next: ChessViewMode) => {
+    setLastMoveRecord(null);
     setViewMode(next);
     saveChessViewPreference(next);
   }, []);
@@ -1130,9 +1477,19 @@ export default function ChessPage() {
   const handleResign = () => {
     cancelAiTurn();
     clearSelection();
+    clearSpecialNotice();
     setPendingPromotion(null);
-    const resigned = gameState.resign(snap.playerColor);
+    const cur = gameState.getSnapshot();
+    const resigned = gameState.resign(cur.playerColor);
     if (resigned && playMode === 'online') {
+      const frozen = freezeClockAt({
+        clock: onlineClockRef.current,
+        activeTurn: cur.turn,
+        plyCount: cur.plyCount,
+        nowMs: Date.now(),
+      });
+      onlineClockRef.current = frozen;
+      setOnlineClock(frozen);
       setPendingDrawOfferBy(null);
       void onlineClientRef.current?.broadcastResign();
     }
@@ -1147,16 +1504,35 @@ export default function ChessPage() {
 
   const handleRespondDraw = (accepted: boolean) => {
     if (playMode !== 'online') return;
+    const cur = gameState.getSnapshot();
     setPendingDrawOfferBy(null);
     if (accepted) {
-      gameState.acceptDraw();
+      if (gameState.acceptDraw()) {
+        const frozen = freezeClockAt({
+          clock: onlineClockRef.current,
+          activeTurn: cur.turn,
+          plyCount: cur.plyCount,
+          nowMs: Date.now(),
+        });
+        onlineClockRef.current = frozen;
+        setOnlineClock(frozen);
+      }
     }
     void onlineClientRef.current?.broadcastDrawResponse(accepted);
   };
 
   const handleClaimWin = () => {
     if (playMode !== 'online' || snap.outcome.status !== 'playing') return;
-    if (gameState.claimAbandonment(snap.playerColor)) {
+    const cur = gameState.getSnapshot();
+    if (gameState.claimAbandonment(cur.playerColor)) {
+      const frozen = freezeClockAt({
+        clock: onlineClockRef.current,
+        activeTurn: cur.turn,
+        plyCount: cur.plyCount,
+        nowMs: Date.now(),
+      });
+      onlineClockRef.current = frozen;
+      setOnlineClock(frozen);
       void onlineClientRef.current?.broadcastClaimWin();
     }
   };
@@ -1195,6 +1571,7 @@ export default function ChessPage() {
 
   const handleReturnToLobby = () => {
     clearSelection();
+    clearSpecialNotice();
     setPendingPromotion(null);
     setPendingDrawOfferBy(null);
     setDrawNotice(null);
@@ -1300,6 +1677,9 @@ export default function ChessPage() {
         : 'Online lobby';
     }
     if (isGameOver) return outcomeMsg;
+    if (specialMoveNotice) {
+      return snap.inCheck ? `${specialMoveNotice} · Check.` : specialMoveNotice;
+    }
     if (playMode === 'computer' && computerThinking) return 'Computer is thinking';
     if (snap.inCheck) {
       return snap.isPlayerTurn
@@ -1317,6 +1697,40 @@ export default function ChessPage() {
 
   const difficultyLabel = DIFFICULTY_LABELS[snap.difficulty] ?? 'Medium';
   const opponentRowLabel = playMode === 'online' ? opponentName : 'CPU';
+  const selfOnlineLabel = claimedUsername ?? 'You';
+  const showOnlineClocks = playMode === 'online' && Boolean(activeMatch);
+  const liveClock = computeLiveClockDisplay({
+    clock: onlineClock,
+    activeTurn: snap.turn,
+    plyCount: snap.plyCount,
+    outcomeStatus: snap.outcome.status,
+    nowMs: clockNowMs,
+  });
+  const playerClockMs = snap.playerColor === 'w' ? liveClock.whiteMs : liveClock.blackMs;
+  const opponentClockMs = computerColor === 'w' ? liveClock.whiteMs : liveClock.blackMs;
+  const hintsAvailable =
+    !isGameOver && !(playMode === 'online' && !activeMatch);
+  const hintContent = hintsAvailable
+    ? computeChessHints({
+        fen: snap.fen,
+        playerColor: snap.playerColor,
+        selectedSquare,
+        legalTargets,
+        pendingPromotion,
+        inCheck: snap.inCheck,
+        isPlayerTurn: snap.isPlayerTurn,
+        history: snap.history,
+        outcome: snap.outcome,
+      })
+    : null;
+
+  const toggleHintsOpen = () => {
+    setHintsOpen((prev) => {
+      const next = !prev;
+      saveHintsOpenPreference(next);
+      return next;
+    });
+  };
 
   const openMenu = () => {
     setSetupSide(snap.colorPreference);
@@ -1505,11 +1919,13 @@ export default function ChessPage() {
                   ? 'err'
                   : isGameOver
                     ? `over-${snap.outcome.status}`
-                    : computerThinking
-                      ? 'thinking'
-                      : snap.inCheck
-                        ? 'check'
-                        : snap.turn
+                    : specialMoveNotice
+                      ? `special-${specialMoveNotice}`
+                      : computerThinking
+                        ? 'thinking'
+                        : snap.inCheck
+                          ? 'check'
+                          : snap.turn
               }
               initial={reducedMotion ? undefined : { opacity: 0, y: 3 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1525,6 +1941,26 @@ export default function ChessPage() {
             </motion.span>
           </AnimatePresence>
         </div>
+
+        {/* Mobile online clocks strip (< md) */}
+        {showOnlineClocks && (
+          <div className="flex flex-wrap items-center justify-center gap-2 md:hidden">
+            <PlayerClockBadge
+              compact
+              name={opponentName}
+              color={computerColor}
+              ms={opponentClockMs}
+              active={liveClock.runningColor === computerColor}
+            />
+            <PlayerClockBadge
+              compact
+              name={selfOnlineLabel}
+              color={snap.playerColor}
+              ms={playerClockMs}
+              active={liveClock.runningColor === snap.playerColor}
+            />
+          </div>
+        )}
 
         {/* Mobile compact captured pieces row (below status on < md) */}
         {(playerCaptured.length > 0 || computerCaptured.length > 0) && (
@@ -1547,8 +1983,16 @@ export default function ChessPage() {
         )}
       </header>
 
-      {/* Captured pieces beside the board (tablet portrait & desktop >= md) */}
-      <div className="pointer-events-none absolute left-4 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-2 md:flex">
+      {/* Clocks + Captured pieces beside the board (tablet portrait & desktop >= md) */}
+      <div className="pointer-events-none absolute left-4 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-2.5 md:flex">
+        {showOnlineClocks && (
+          <PlayerClockBadge
+            name={opponentName}
+            color={computerColor}
+            ms={opponentClockMs}
+            active={liveClock.runningColor === computerColor}
+          />
+        )}
         <CapturedRow
           label={opponentRowLabel}
           pieces={computerCaptured}
@@ -1561,6 +2005,14 @@ export default function ChessPage() {
           colorOfCaptured={computerColor}
           advantage={advForPlayer}
         />
+        {showOnlineClocks && (
+          <PlayerClockBadge
+            name={selfOnlineLabel}
+            color={snap.playerColor}
+            ms={playerClockMs}
+            active={liveClock.runningColor === snap.playerColor}
+          />
+        )}
       </div>
 
       {/* Online Mid-Game Alerts */}
@@ -1696,64 +2148,119 @@ export default function ChessPage() {
         />
       </div>
 
-      {/* Compact scrollable move list (standard notation, e.g. e4, Nf3) */}
-      <aside
-        aria-label="Move list"
-        className="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex max-h-[6.5rem] w-[min(12.25rem,calc(100vw-6.5rem))] flex-col overflow-hidden rounded-xl px-3 py-2 sm:max-h-[9.5rem] sm:w-52"
-        style={surfaceStyle}
-      >
-        <div className="mb-1 flex items-center justify-between border-b border-[var(--st-ink)]/10 pb-1">
-          <span
-            className="text-[11px] font-medium text-[var(--st-ink)]"
-            style={{ fontFamily: STAGE_SANS }}
-          >
-            Moves
-          </span>
-          <span className="text-[11px] tabular-nums text-[var(--st-ink)]/50">
-            {snap.movePairs.length}
-          </span>
-        </div>
-        <div
-          ref={moveListScrollRef}
-          className="thin-scrollbar flex-1 overflow-y-auto pr-1"
-        >
-          {snap.movePairs.length === 0 ? (
-            <p className="py-1.5 text-center text-[11px] text-[var(--st-ink)]/45">
-              No moves yet
-            </p>
-          ) : (
-            <div className="grid grid-cols-[1.8rem_1fr_1fr] gap-y-0.5 text-xs tabular-nums">
-              {snap.movePairs.map((pair) => {
-                const wCheck = pair.white?.includes('+') || pair.white?.includes('#');
-                const bCheck = pair.black?.includes('+') || pair.black?.includes('#');
-                return (
-                  <div key={pair.moveNumber} className="contents">
-                    <span className="py-0.5 text-[var(--st-ink)]/45">{pair.moveNumber}.</span>
-                    <span
-                      className={
-                        wCheck
-                          ? 'py-0.5 font-medium text-[#B91C1C]'
-                          : 'py-0.5 font-normal text-[var(--st-ink)]'
-                      }
-                    >
-                      {pair.white ?? ''}
+      {/* Bottom-right: Collapsible rules-only Hints box + Compact scrollable move list */}
+      <div className="pointer-events-none absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex flex-col items-end gap-2">
+        {hintsAvailable && hintContent && (
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+            <AnimatePresence initial={false}>
+              {hintsOpen && (
+                <motion.section
+                  key="chess-hints-panel"
+                  aria-label="Chess rules hints"
+                  initial={reducedMotion ? undefined : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? undefined : { opacity: 0, y: 6 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.16 }}
+                  className="w-[min(17.75rem,calc(100vw-5.75rem))] max-h-44 overflow-y-auto rounded-2xl px-3.5 py-2.5 text-xs sm:w-72"
+                  style={surfaceStyle}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2 border-b border-[var(--st-ink)]/10 pb-1">
+                    <span className="font-medium text-[var(--st-ink)]">
+                      {hintContent.title}
                     </span>
-                    <span
-                      className={
-                        bCheck
-                          ? 'py-0.5 font-medium text-[#B91C1C]'
-                          : 'py-0.5 font-normal text-[var(--st-ink)]/85'
-                      }
+                    <button
+                      type="button"
+                      onClick={toggleHintsOpen}
+                      aria-label="Collapse hints"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--st-ink)]/65 hover:bg-[var(--st-ink)]/10 hover:text-[var(--st-ink)]"
                     >
-                      {pair.black ?? ''}
-                    </span>
+                      <X size={13} />
+                    </button>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </aside>
+                  <ul className="flex flex-col gap-1 text-[11.5px] leading-snug text-[var(--st-ink)]/82">
+                    {hintContent.lines.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </motion.section>
+              )}
+            </AnimatePresence>
+
+            <motion.button
+              type="button"
+              onClick={toggleHintsOpen}
+              aria-expanded={hintsOpen}
+              aria-label="Hints"
+              whileTap={reducedMotion ? undefined : { scale: 0.95 }}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--st-ink)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--st-ink)]"
+              style={{ ...surfaceStyle, fontFamily: STAGE_DISPLAY, fontWeight: 500 }}
+            >
+              <Lightbulb size={14} weight={hintsOpen ? 'fill' : 'regular'} />
+              <span>Hints</span>
+            </motion.button>
+          </div>
+        )}
+
+        <aside
+          aria-label="Move list"
+          className="pointer-events-auto flex max-h-[6.5rem] w-[min(12.25rem,calc(100vw-6.5rem))] flex-col overflow-hidden rounded-xl px-3 py-2 sm:max-h-[9.5rem] sm:w-52"
+          style={surfaceStyle}
+        >
+          <div className="mb-1 flex items-center justify-between border-b border-[var(--st-ink)]/10 pb-1">
+            <span
+              className="text-[11px] font-medium text-[var(--st-ink)]"
+              style={{ fontFamily: STAGE_SANS }}
+            >
+              Moves
+            </span>
+            <span className="text-[11px] tabular-nums text-[var(--st-ink)]/50">
+              {snap.movePairs.length}
+            </span>
+          </div>
+          <div
+            ref={moveListScrollRef}
+            className="thin-scrollbar flex-1 overflow-y-auto pr-1"
+          >
+            {snap.movePairs.length === 0 ? (
+              <p className="py-1.5 text-center text-[11px] text-[var(--st-ink)]/45">
+                No moves yet
+              </p>
+            ) : (
+              <div className="grid grid-cols-[1.8rem_1fr_1fr] gap-y-0.5 text-xs tabular-nums">
+                {snap.movePairs.map((pair, pairIdx) => {
+                  const wSan = formatMoveNotation(pair.white, snap.history[pairIdx * 2]?.flags) ?? '';
+                  const bSan = formatMoveNotation(pair.black, snap.history[pairIdx * 2 + 1]?.flags) ?? '';
+                  const wCheck = wSan.includes('+') || wSan.includes('#');
+                  const bCheck = bSan.includes('+') || bSan.includes('#');
+                  return (
+                    <div key={pair.moveNumber} className="contents">
+                      <span className="py-0.5 text-[var(--st-ink)]/45">{pair.moveNumber}.</span>
+                      <span
+                        className={
+                          wCheck
+                            ? 'py-0.5 font-medium text-[#B91C1C]'
+                            : 'py-0.5 font-normal text-[var(--st-ink)]'
+                        }
+                      >
+                        {wSan}
+                      </span>
+                      <span
+                        className={
+                          bCheck
+                            ? 'py-0.5 font-medium text-[#B91C1C]'
+                            : 'py-0.5 font-normal text-[var(--st-ink)]/85'
+                        }
+                      >
+                        {bSan}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
 
       {/* Subtle desktop interaction hint centered along bottom (3D only) */}
       {viewMode === '3d' && (

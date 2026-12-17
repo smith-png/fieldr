@@ -2,14 +2,37 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
+import { ChessBoard2D } from '../../components/chess/ChessBoard2D';
 import { ChessPieceSpecimenMatrix } from '../../components/chess/ChessPieceSvg';
 import { chooseBestMove, perft0x88 } from './aiSearch';
 import {
   isLightSquare,
   makeDoubleOutlineRingGeometry,
+  makeSquareBorderGeometry,
   squareToCoords,
 } from './boardScene';
+import {
+  advanceClockOnMove,
+  CHESS_CLOCK_INITIAL_MS,
+  CHESS_CLOCK_LOW_MS,
+  computeLiveClockDisplay,
+  createInitialClockState,
+  formatClockMs,
+  freezeClockAt,
+  hasOnlyKing,
+  reconcileRemoteClock,
+  verifyRemoteTimeout,
+} from './clock';
 import { ChessGameState, formatOutcomeMessage, resolvePlayerColor } from './gameState';
+import {
+  analyzeCastlingForKing,
+  CHESS_HINTS_OPEN_STORAGE_KEY,
+  computeChessHints,
+  formatSpecialMoveAnnouncement,
+  loadHintsOpenPreference,
+  resolveCastleByRookTap,
+  saveHintsOpenPreference,
+} from './hints';
 import { CHESS_ONLINE_ENABLED } from './onlineConfig';
 import {
   isUsernameAvailable,
@@ -18,6 +41,7 @@ import {
   parseLobbyPresenceState,
   parseMoveBroadcast,
   parseStateSyncBroadcast,
+  parseTimeoutBroadcast,
   resolveUsernameWinner,
   saveOnlineSession,
   validateUsername,
@@ -273,6 +297,11 @@ describe('3D board coordinates and piece geometry', () => {
     expect(outlineGeo.attributes.position.count).toBe((64 + 1) * 4);
     expect(outlineGeo.index?.count).toBe(64 * 12);
     outlineGeo.dispose();
+
+    const borderGeo = makeSquareBorderGeometry(0.496, 0.458);
+    expect(borderGeo.attributes.position.count).toBeGreaterThanOrEqual(8);
+    expect(borderGeo.attributes.normal.getY(0)).toBeCloseTo(1, 5);
+    borderGeo.dispose();
   });
 });
 
@@ -306,6 +335,51 @@ describe('2D piece symbols and same-colour square legibility', () => {
     const miniWhiteKing = renderPieceSvgInnerHtml('k', 'w', 18);
     expect(miniWhiteKing).toContain('stroke="#F0F2EE"');
     expect(miniWhiteKing).toContain('stroke="#111111"');
+  });
+
+  it('layers last-move amber, selected emerald, check red, and blue legal indicators in bottom-to-top order in 2D', () => {
+    const game = new ChessGameState({
+      fen: '4k3/8/8/8/4r3/8/4K3/8 w - - 0 1',
+      playerColor: 'w',
+    });
+    const html = renderToStaticMarkup(
+      createElement(ChessBoard2D, {
+        pieces: game.getSnapshot().pieces,
+        orientation: 'w',
+        selectedSquare: 'e2',
+        legalTargets: [
+          { to: 'd2', isCapture: false, isPromotion: false, isEnPassant: false, isCastle: false },
+          { to: 'e3', isCapture: false, isPromotion: false, isEnPassant: false, isCastle: false },
+          { to: 'f2', isCapture: true, isPromotion: false, isEnPassant: false, isCastle: false },
+          { to: 'g1', isCapture: false, isPromotion: false, isEnPassant: false, isCastle: true, castleSide: 'k' },
+        ],
+        lastMove: { from: 'e1', to: 'e2' },
+        checkedKingSquare: 'e2',
+        reducedMotion: true,
+        dark: true,
+        onSquareTap: () => {},
+      }),
+    );
+
+    const lastFromIdx = html.indexOf('fill="#C88B0F" fill-opacity="0.35"');
+    const lastToIdx = html.indexOf('fill="#C88B0F" fill-opacity="0.5"');
+    const selFillIdx = html.indexOf('fill="#047554" fill-opacity="0.45"');
+    const selBorderIdx = html.indexOf('stroke="#047554" stroke-width="3"');
+    const checkIdx = html.indexOf('fill="#B91C1C" fill-opacity="0.82"');
+    const pieceIdx = html.indexOf('<use href=');
+    const legalDotIdx = html.indexOf('fill="#2F6FDB" stroke="#1E4FA8"');
+    const legalRingIdx = html.indexOf('stroke="#2F6FDB" stroke-width="4"');
+
+    expect(lastFromIdx).toBeGreaterThan(-1);
+    expect(lastToIdx).toBeGreaterThan(-1);
+    expect(selFillIdx).toBeGreaterThan(lastToIdx);
+    expect(selBorderIdx).toBeGreaterThan(selFillIdx);
+    expect(checkIdx).toBeGreaterThan(selBorderIdx);
+    expect(pieceIdx).toBeGreaterThan(checkIdx);
+    expect(legalDotIdx).toBeGreaterThan(pieceIdx);
+    expect(legalRingIdx).toBeGreaterThan(pieceIdx);
+    expect(html).toContain('stroke="#2F6FDB" stroke-width="1.5"');
+    expect(html).toContain('>O-O<');
   });
 });
 
@@ -483,6 +557,11 @@ describe('online chess rules, lobby logic, and resync', () => {
           resignedBy: null,
           drawAgreed: false,
           abandonedWinner: null,
+          timedOutBy: null,
+          timeoutDraw: false,
+          whiteMs: 600_000,
+          blackMs: 600_000,
+          lastMoveAt: null,
         },
       },
       memoryStorage,
@@ -642,6 +721,538 @@ describe('local view preference storage', () => {
     };
     expect(loadChessViewPreference(brokenStorage)).toBe('3d');
     expect(() => saveChessViewPreference('2d', brokenStorage)).not.toThrow();
+  });
+});
+
+describe('castling tap UX, undo special moves, and report special notation', () => {
+  it('resolves castling when tapping king -> rook or rook -> king, and rejects illegal castle taps', () => {
+    const game = new ChessGameState({
+      fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+      playerColor: 'w',
+    });
+    const snap = game.getSnapshot();
+
+    // e1 -> h1 (kingside) and h1 -> e1
+    expect(
+      resolveCastleByRookTap({
+        selectedSquare: 'e1',
+        tappedSquare: 'h1',
+        playerColor: 'w',
+        pieces: snap.pieces,
+        getLegalTargets: (sq) => game.getLegalTargets(sq),
+      }),
+    ).toEqual({ from: 'e1', to: 'g1' });
+
+    expect(
+      resolveCastleByRookTap({
+        selectedSquare: 'h1',
+        tappedSquare: 'e1',
+        playerColor: 'w',
+        pieces: snap.pieces,
+        getLegalTargets: (sq) => game.getLegalTargets(sq),
+      }),
+    ).toEqual({ from: 'e1', to: 'g1' });
+
+    // e1 -> a1 (queenside) and a1 -> e1
+    expect(
+      resolveCastleByRookTap({
+        selectedSquare: 'e1',
+        tappedSquare: 'a1',
+        playerColor: 'w',
+        pieces: snap.pieces,
+        getLegalTargets: (sq) => game.getLegalTargets(sq),
+      }),
+    ).toEqual({ from: 'e1', to: 'c1' });
+
+    expect(
+      resolveCastleByRookTap({
+        selectedSquare: 'a1',
+        tappedSquare: 'e1',
+        playerColor: 'w',
+        pieces: snap.pieces,
+        getLegalTargets: (sq) => game.getLegalTargets(sq),
+      }),
+    ).toEqual({ from: 'e1', to: 'c1' });
+
+    // Blocked queenside right returns null
+    const noQueenside = new ChessGameState({
+      fen: 'r3k2r/8/8/8/8/8/8/R3K2R w K - 0 1',
+      playerColor: 'w',
+    });
+    expect(
+      resolveCastleByRookTap({
+        selectedSquare: 'a1',
+        tappedSquare: 'e1',
+        playerColor: 'w',
+        pieces: noQueenside.getSnapshot().pieces,
+        getLegalTargets: (sq) => noQueenside.getLegalTargets(sq),
+      }),
+    ).toBeNull();
+  });
+
+  it('announces castle and en passant in human status copy and restores Undo cleanly after castle, en passant, and promotion', () => {
+    // 1. Castling Undo
+    const castleGame = new ChessGameState({
+      fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+      playerColor: 'w',
+    });
+    const beforeCastleFen = castleGame.getSnapshot().fen;
+    const castleRec = castleGame.makeMove({ from: 'e1', to: 'g1' })!;
+    expect(formatSpecialMoveAnnouncement(castleRec)).toBe('White castled kingside');
+    expect(castleGame.makeMove({ from: 'e8', to: 'c8' })).not.toBeNull();
+    expect(castleGame.undoPlayerTurn()).toBe(2);
+    expect(castleGame.getSnapshot().fen).toBe(beforeCastleFen);
+    expect(castleGame.getSnapshot().pieces.find((p) => p.square === 'h1')?.type).toBe('r');
+
+    // 2. En passant Undo
+    const epGame = new ChessGameState({ playerColor: 'w' });
+    epGame.makeMove({ from: 'e2', to: 'e4' });
+    epGame.makeMove({ from: 'a7', to: 'a6' });
+    epGame.makeMove({ from: 'e4', to: 'e5' });
+    epGame.makeMove({ from: 'd7', to: 'd5' });
+    const beforeEpFen = epGame.getSnapshot().fen;
+    const epRec = epGame.makeMove({ from: 'e5', to: 'd6' })!;
+    expect(formatSpecialMoveAnnouncement(epRec)).toBe('En passant capture');
+    epGame.makeMove({ from: 'a6', to: 'a5' });
+    expect(epGame.undoPlayerTurn()).toBe(2);
+    expect(epGame.getSnapshot().fen).toBe(beforeEpFen);
+    expect(epGame.getSnapshot().pieces.find((p) => p.square === 'd5')?.type).toBe('p');
+    expect(epGame.getSnapshot().captured.byWhite).toEqual([]);
+
+    // 3. Promotion-with-capture Undo
+    const promoGame = new ChessGameState({
+      fen: '1n2k3/2P5/8/8/8/8/8/4K3 w - - 0 1',
+      playerColor: 'w',
+    });
+    const beforePromoFen = promoGame.getSnapshot().fen;
+    promoGame.makeMove({ from: 'c7', to: 'b8', promotion: 'q' });
+    expect(promoGame.getSnapshot().pieces.find((p) => p.square === 'b8')?.type).toBe('q');
+    expect(promoGame.makeMove({ from: 'e8', to: 'e7' })).not.toBeNull();
+    expect(promoGame.undoPlayerTurn()).toBe(2);
+    expect(promoGame.getSnapshot().fen).toBe(beforePromoFen);
+    expect(promoGame.getSnapshot().pieces.find((p) => p.square === 'c7')?.type).toBe('p');
+    expect(promoGame.getSnapshot().pieces.find((p) => p.square === 'b8')?.type).toBe('n');
+  });
+
+  it('shows O-O, O-O-O, e.p., =Q, and timeout result accurately in the Export report', () => {
+    const game = new ChessGameState({ playerColor: 'w', onlineMode: true });
+    const seq = [
+      { from: 'e2', to: 'e4' },
+      { from: 'b7', to: 'b6' },
+      { from: 'e4', to: 'e5' },
+      { from: 'd7', to: 'd5' },
+      { from: 'e5', to: 'd6' }, // exd6 e.p.
+      { from: 'c8', to: 'b7' },
+      { from: 'g1', to: 'f3' },
+      { from: 'b8', to: 'c6' },
+      { from: 'f1', to: 'b5' },
+      { from: 'd8', to: 'd7' },
+      { from: 'e1', to: 'g1' }, // O-O
+      { from: 'e8', to: 'c8' }, // O-O-O
+      { from: 'd6', to: 'e7' }, // dxe7
+      { from: 'h7', to: 'h6' },
+      { from: 'e7', to: 'f8', promotion: 'q' as const }, // exf8=Q
+    ] as const;
+
+    for (const mv of seq) {
+      expect(game.makeMove(mv)).not.toBeNull();
+    }
+
+    game.applyTimeout('b');
+    const snap = game.getSnapshot();
+    const data = buildChessReportData({
+      exportedAt: Date.UTC(2026, 4, 1),
+      durationMs: 90_000,
+      difficulty: 'medium',
+      playMode: 'online',
+      playerColor: 'w',
+      outcome: snap.outcome,
+      pieces: snap.pieces,
+      history: snap.history,
+      movePairs: snap.movePairs,
+      captured: snap.captured,
+      checkedKingSquare: snap.checkedKingSquare,
+    });
+
+    expect(data.resultLabel).toBe('White wins (Time)');
+    const html = buildChessReportHtml(data);
+    expect(html).toContain('exd6 e.p.');
+    expect(html).toContain('O-O');
+    expect(html).toContain('O-O-O');
+    expect(html).toContain('=Q');
+  });
+});
+
+describe('rules-only collapsible hint box and castling reason diagnostics', () => {
+  it('computes all six exact castling unavailability reasons from FEN and history', () => {
+    // 1. King has moved (explicitly via history even if king returned to e1)
+    const movedKing = new ChessGameState({ playerColor: 'w' });
+    movedKing.makeMove({ from: 'e2', to: 'e4' });
+    movedKing.makeMove({ from: 'e7', to: 'e5' });
+    movedKing.makeMove({ from: 'e1', to: 'e2' });
+    movedKing.makeMove({ from: 'b8', to: 'c6' });
+    movedKing.makeMove({ from: 'e2', to: 'e1' });
+    movedKing.makeMove({ from: 'a7', to: 'a6' });
+    const kMovedRes = analyzeCastlingForKing(
+      movedKing.getSnapshot().fen,
+      'w',
+      movedKing.getSnapshot().history,
+    );
+    expect(kMovedRes.kingside).toEqual({ legal: false, reason: 'king has moved' });
+    expect(kMovedRes.queenside).toEqual({ legal: false, reason: 'king has moved' });
+
+    // 2. That rook has moved (h1 moved while queenside right Q still exists)
+    const rMovedRes = analyzeCastlingForKing('r3k2r/8/8/8/8/8/8/R3K2R w Qkq - 0 1', 'w');
+    expect(rMovedRes.kingside).toEqual({ legal: false, reason: 'that rook has moved' });
+    expect(rMovedRes.queenside).toEqual({ legal: true });
+
+    // 3. Pieces in between
+    const blockedRes = analyzeCastlingForKing('r3k2r/8/8/8/8/8/8/R2NK1NR w KQkq - 0 1', 'w');
+    expect(blockedRes.kingside).toEqual({ legal: false, reason: 'pieces in between' });
+    expect(blockedRes.queenside).toEqual({ legal: false, reason: 'pieces in between' });
+
+    // 4. King is in check
+    const inCheckRes = analyzeCastlingForKing('4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'w');
+    expect(inCheckRes.kingside).toEqual({ legal: false, reason: 'king is in check' });
+    expect(inCheckRes.queenside).toEqual({ legal: false, reason: 'king is in check' });
+
+    // 5. King would pass through an attacked square (f1 and d1 attacked)
+    const passRes = analyzeCastlingForKing('3r1r1k/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'w');
+    expect(passRes.kingside).toEqual({
+      legal: false,
+      reason: 'king would pass through an attacked square',
+    });
+    expect(passRes.queenside).toEqual({
+      legal: false,
+      reason: 'king would pass through an attacked square',
+    });
+
+    // 6. King would land on an attacked square (g1 and c1 attacked)
+    const landRes = analyzeCastlingForKing('2r3rk/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'w');
+    expect(landRes.kingside).toEqual({
+      legal: false,
+      reason: 'king would land on an attacked square',
+    });
+    expect(landRes.queenside).toEqual({
+      legal: false,
+      reason: 'king would land on an attacked square',
+    });
+  });
+
+  it('produces contextual rule hints, hides on game over, and persists toggle safely in localStorage', () => {
+    // Check hint
+    const checkHint = computeChessHints({
+      fen: '4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1',
+      playerColor: 'w',
+      selectedSquare: null,
+      legalTargets: [],
+      pendingPromotion: null,
+      inCheck: true,
+      isPlayerTurn: true,
+      history: [],
+      outcome: { status: 'playing' },
+    });
+    expect(checkHint?.lines[0]).toBe(
+      'Your king is in check. Move it, block, or capture the attacker.',
+    );
+
+    // King selected with unavailable castle explains why
+    const kingHint = computeChessHints({
+      fen: '4r2k/8/8/8/8/8/8/R3K2R w KQ - 0 1',
+      playerColor: 'w',
+      selectedSquare: 'e1',
+      legalTargets: [],
+      pendingPromotion: null,
+      inCheck: true,
+      isPlayerTurn: true,
+      history: [],
+      outcome: { status: 'playing' },
+    });
+    expect(kingHint?.lines.some((l) => l.includes('king is in check'))).toBe(true);
+
+    // Promotion hint
+    const promoHint = computeChessHints({
+      fen: '4k3/P7/8/8/8/8/8/4K3 w - - 0 1',
+      playerColor: 'w',
+      selectedSquare: 'a7',
+      legalTargets: [],
+      pendingPromotion: { from: 'a7', to: 'a8' },
+      inCheck: false,
+      isPlayerTurn: true,
+      history: [],
+      outcome: { status: 'playing' },
+    });
+    expect(promoHint?.title).toBe('Pawn promotion');
+
+    // Hidden when game over
+    expect(
+      computeChessHints({
+        fen: '4k3/8/8/8/8/8/8/4K3 w - - 0 1',
+        playerColor: 'w',
+        selectedSquare: null,
+        legalTargets: [],
+        pendingPromotion: null,
+        inCheck: false,
+        isPlayerTurn: false,
+        history: [],
+        outcome: { status: 'stalemate' },
+      }),
+    ).toBeNull();
+
+    // Persistence with default collapsed + error tolerance
+    const map = new Map<string, string>();
+    const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    expect(loadHintsOpenPreference(storage)).toBe(false);
+    saveHintsOpenPreference(true, storage);
+    expect(map.get(CHESS_HINTS_OPEN_STORAGE_KEY)).toBe('1');
+    expect(loadHintsOpenPreference(storage)).toBe(true);
+
+    const broken: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('quota');
+      },
+    };
+    expect(loadHintsOpenPreference(broken)).toBe(false);
+    expect(() => saveHintsOpenPreference(true, broken)).not.toThrow();
+  });
+});
+
+describe('10-minute online clock, timeouts, lone-king draws, and sync reconciliation', () => {
+  it('starts clocks only after White move 1, formats mm:ss, and computes remaining time from timestamps', () => {
+    const init = createInitialClockState();
+    expect(init.whiteMs).toBe(CHESS_CLOCK_INITIAL_MS);
+    expect(init.blackMs).toBe(CHESS_CLOCK_INITIAL_MS);
+    expect(formatClockMs(init.whiteMs)).toBe('10:00');
+    expect(formatClockMs(CHESS_CLOCK_LOW_MS - 100)).toBe('00:20');
+    expect(formatClockMs(19_000)).toBe('00:19');
+    expect(formatClockMs(0)).toBe('00:00');
+
+    // Before move 1 (plyCount === 0), clock does NOT run
+    expect(
+      computeLiveClockDisplay({
+        clock: init,
+        activeTurn: 'w',
+        plyCount: 0,
+        outcomeStatus: 'playing',
+        nowMs: 500_000,
+      }),
+    ).toEqual({
+      whiteMs: CHESS_CLOCK_INITIAL_MS,
+      blackMs: CHESS_CLOCK_INITIAL_MS,
+      runningColor: null,
+    });
+
+    // After White's first move at t=10_000, Black's clock starts ticking; White still has 10:00
+    const afterPly1 = advanceClockOnMove({
+      prevClock: init,
+      moverColor: 'w',
+      prevPlyCount: 0,
+      outcomeAfterMove: { status: 'playing' },
+      nowMs: 10_000,
+    });
+    expect(afterPly1).toEqual({
+      whiteMs: CHESS_CLOCK_INITIAL_MS,
+      blackMs: CHESS_CLOCK_INITIAL_MS,
+      lastMoveAt: 10_000,
+    });
+
+    const duringBlackTurn = computeLiveClockDisplay({
+      clock: afterPly1,
+      activeTurn: 'b',
+      plyCount: 1,
+      outcomeStatus: 'playing',
+      nowMs: 15_500,
+    });
+    expect(duringBlackTurn).toEqual({
+      whiteMs: CHESS_CLOCK_INITIAL_MS,
+      blackMs: CHESS_CLOCK_INITIAL_MS - 5_500,
+      runningColor: 'b',
+    });
+
+    // Freezing stops the active clock cleanly (resign / draw agreement)
+    const frozen = freezeClockAt({
+      clock: afterPly1,
+      activeTurn: 'b',
+      plyCount: 1,
+      nowMs: 15_500,
+    });
+    expect(frozen).toEqual({
+      whiteMs: CHESS_CLOCK_INITIAL_MS,
+      blackMs: CHESS_CLOCK_INITIAL_MS - 5_500,
+      lastMoveAt: null,
+    });
+  });
+
+  it('resolves timeout loss vs lone-king insufficient-material draw', () => {
+    // Side with extra pawn/queen vs timed-out opponent -> winner wins on time
+    const normalTimeout = new ChessGameState({
+      onlineMode: true,
+      playerColor: 'w',
+      fen: '4k3/8/8/8/8/8/4P3/4K3 b - - 0 1',
+    });
+    expect(normalTimeout.applyTimeout('b')).toBe(true);
+    expect(normalTimeout.getSnapshot().outcome).toEqual({
+      status: 'timeout',
+      winner: 'w',
+      loser: 'b',
+    });
+    expect(formatOutcomeMessage(normalTimeout.getSnapshot().outcome, 'w', 'Bob')).toBe(
+      'Black ran out of time. White wins.',
+    );
+
+    // Winner has ONLY a king left -> draw by insufficient material instead of win
+    const loneKingTimeout = new ChessGameState({
+      onlineMode: true,
+      playerColor: 'b',
+      fen: '4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1',
+    });
+    expect(hasOnlyKing(loneKingTimeout.getSnapshot().pieces, 'b')).toBe(true);
+    expect(loneKingTimeout.applyTimeout('w')).toBe(true);
+    expect(loneKingTimeout.getSnapshot().outcome).toEqual({
+      status: 'draw',
+      reason: 'insufficient',
+    });
+    expect(formatOutcomeMessage(loneKingTimeout.getSnapshot().outcome, 'b', 'Alice')).toBe(
+      'Draw by insufficient material.',
+    );
+  });
+
+  it('verifies timeout claims with tolerance and reconciles clocks and timeouts across reconnect', () => {
+    const clock = {
+      whiteMs: 1500,
+      blackMs: 500_000,
+      lastMoveAt: 100_000,
+    };
+
+    // Valid within skew tolerance (e.g. opponent reports 0 slightly before local hits 0)
+    expect(
+      verifyRemoteTimeout({
+        clock,
+        timedOutColor: 'w',
+        activeTurn: 'w',
+        plyCount: 10,
+        nowMs: 100_400, // 1100ms remaining locally <= 2000ms tolerance
+      }),
+    ).toBe(true);
+
+    // Invalid premature timeout when plenty of time remains
+    expect(
+      verifyRemoteTimeout({
+        clock,
+        timedOutColor: 'w',
+        activeTurn: 'w',
+        plyCount: 10,
+        nowMs: 100_000, // 1500ms if tolerance is tighter:
+        toleranceMs: 500,
+      }),
+    ).toBe(false);
+
+    // Wrong turn color rejected
+    expect(
+      verifyRemoteTimeout({
+        clock,
+        timedOutColor: 'b',
+        activeTurn: 'w',
+        plyCount: 10,
+        nowMs: 900_000,
+      }),
+    ).toBe(false);
+
+    // Reconcile remote clock clamps slight future skew cleanly
+    const reconciled = reconcileRemoteClock({
+      localClock: createInitialClockState(),
+      remoteWhiteMs: 590_000,
+      remoteBlackMs: 595_000,
+      remoteLastMoveAt: 205_000, // 5000ms ahead -> clamped back to nowMs
+      localPlyCount: 2,
+      remotePlyCount: 3,
+      outcomeStatus: 'playing',
+      nowMs: 200_000,
+    });
+    expect(reconciled).toEqual({
+      whiteMs: 590_000,
+      blackMs: 595_000,
+      lastMoveAt: 200_000,
+    });
+
+    // Timeout broadcast parser & sessionStorage clock restoration
+    expect(
+      parseTimeoutBroadcast({
+        gameId: 'g1',
+        senderSessionId: 's1',
+        timedOutColor: 'b',
+        whiteMs: 420_000,
+        blackMs: 0,
+        at: 123456,
+      }),
+    ).toEqual({
+      gameId: 'g1',
+      senderSessionId: 's1',
+      timedOutColor: 'b',
+      whiteMs: 420_000,
+      blackMs: 0,
+      at: 123456,
+    });
+
+    const syncGame = new ChessGameState({ onlineMode: true, playerColor: 'w' });
+    syncGame.makeMove({ from: 'e2', to: 'e4' });
+    expect(
+      syncGame.reconcileFromRemotePgn(syncGame.getPgn(), { timedOutBy: 'b' }),
+    ).toEqual({ updated: true, valid: true });
+    expect(syncGame.getSnapshot().outcome).toEqual({
+      status: 'timeout',
+      winner: 'w',
+      loser: 'b',
+    });
+
+    // sessionStorage preserves whiteMs / blackMs / lastMoveAt / timedOutBy
+    const map = new Map<string, string>();
+    const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const sess = loadOnlineSession(storage);
+    saveOnlineSession(
+      {
+        version: 1,
+        mode: 'online',
+        sessionId: sess.sessionId,
+        username: 'Alice_9',
+        claimedAt: 1000,
+        activeGame: {
+          gameId: 'g-clock',
+          playerColor: 'w',
+          opponentSessionId: 'opp',
+          opponentUsername: 'Bob',
+          pgn: '1. e4',
+          fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+          plyCount: 1,
+          resignedBy: null,
+          drawAgreed: false,
+          abandonedWinner: null,
+          timedOutBy: null,
+          timeoutDraw: false,
+          whiteMs: 598_000,
+          blackMs: 600_000,
+          lastMoveAt: 99_000,
+        },
+      },
+      storage,
+    );
+    const restored = loadOnlineSession(storage);
+    expect(restored.activeGame?.whiteMs).toBe(598_000);
+    expect(restored.activeGame?.blackMs).toBe(600_000);
+    expect(restored.activeGame?.lastMoveAt).toBe(99_000);
   });
 });
 

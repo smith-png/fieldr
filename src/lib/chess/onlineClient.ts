@@ -15,6 +15,7 @@ import {
   type LobbyPlayer,
   type MoveBroadcastPayload,
   type StateSyncPayload,
+  type TimeoutBroadcastPayload,
   generateRandomId,
   isUsernameAvailable,
   parseChallengeAccept,
@@ -23,6 +24,7 @@ import {
   parseLobbyPresenceState,
   parseMoveBroadcast,
   parseStateSyncBroadcast,
+  parseTimeoutBroadcast,
   resolveUsernameWinner,
   validateUsername,
 } from './onlineLogic';
@@ -57,6 +59,7 @@ export interface OnlineClientCallbacks {
   onRemoteDrawOffer?: (color: PieceColor) => void;
   onRemoteDrawResponse?: (accepted: boolean) => void;
   onRemoteClaimWin?: (winner: PieceColor) => void;
+  onRemoteTimeout?: (payload: TimeoutBroadcastPayload) => void;
   onRemoteRematchOffer?: (info: {
     color: PieceColor;
     nextGameId: string;
@@ -676,6 +679,18 @@ export class ChessOnlineClient {
         const winner: PieceColor = match.playerColor === 'w' ? 'b' : 'w';
         this.callbacks.onRemoteClaimWin?.(winner);
       })
+      .on('broadcast', { event: 'timeout' }, ({ payload }) => {
+        if (this.disposed || this.gameChannel !== channel) return;
+        const parsed = parseTimeoutBroadcast(payload);
+        if (
+          !parsed ||
+          parsed.gameId !== match.gameId ||
+          parsed.senderSessionId !== match.opponentSessionId
+        ) {
+          return;
+        }
+        this.callbacks.onRemoteTimeout?.(parsed);
+      })
       .on('broadcast', { event: 'rematch_offer' }, ({ payload }) => {
         if (this.disposed || this.gameChannel !== channel || !payload || typeof payload !== 'object') {
           return;
@@ -765,6 +780,9 @@ export class ChessOnlineClient {
     input: ChessMoveInput;
     pgn: string;
     fen: string;
+    whiteMs?: number;
+    blackMs?: number;
+    lastMoveAt?: number | null;
   }): Promise<void> {
     if (!this.gameChannel || !this.activeMatch) return;
     await this.gameChannel.send({
@@ -779,6 +797,30 @@ export class ChessOnlineClient {
         promotion: params.input.promotion,
         pgn: params.pgn,
         fen: params.fen,
+        whiteMs: params.whiteMs,
+        blackMs: params.blackMs,
+        lastMoveAt: params.lastMoveAt,
+      },
+    });
+  }
+
+  async broadcastTimeout(params: {
+    timedOutColor: PieceColor;
+    whiteMs: number;
+    blackMs: number;
+    at: number;
+  }): Promise<void> {
+    if (!this.gameChannel || !this.activeMatch) return;
+    await this.gameChannel.send({
+      type: 'broadcast',
+      event: 'timeout',
+      payload: {
+        gameId: this.activeMatch.gameId,
+        senderSessionId: this.sessionId,
+        timedOutColor: params.timedOutColor,
+        whiteMs: params.whiteMs,
+        blackMs: params.blackMs,
+        at: params.at,
       },
     });
   }

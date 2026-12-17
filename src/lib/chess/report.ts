@@ -121,6 +121,8 @@ export function formatReportResult(outcome: GameOutcome): string {
       return outcome.winner === 'w' ? 'White wins (Resignation)' : 'Black wins (Resignation)';
     case 'abandoned':
       return outcome.winner === 'w' ? 'White wins (Abandonment)' : 'Black wins (Abandonment)';
+    case 'timeout':
+      return outcome.winner === 'w' ? 'White wins (Time)' : 'Black wins (Time)';
   }
 }
 
@@ -189,6 +191,14 @@ export function computeMaterialHistory(history: ChessMoveRecord[]): MaterialPoin
   return points;
 }
 
+export function formatMoveNotation(san?: string, flags?: string): string | undefined {
+  if (!san) return undefined;
+  if (flags?.includes('e') && !san.includes('e.p.')) {
+    return `${san} e.p.`;
+  }
+  return san;
+}
+
 export function buildChessReportData(input: ChessReportInput): ChessReportData {
   const materialSeries = computeMaterialHistory(input.history);
   const fullMoves = input.movePairs.length;
@@ -202,6 +212,16 @@ export function buildChessReportData(input: ChessReportInput): ChessReportData {
   const materialSummaryLabel =
     adv === 0 ? 'Even (0)' : adv > 0 ? `White +${adv}` : `Black +${Math.abs(adv)}`;
 
+  const formattedMovePairs: MovePair[] = input.movePairs.map((pair, idx) => {
+    const wRec = input.history[idx * 2];
+    const bRec = input.history[idx * 2 + 1];
+    return {
+      moveNumber: pair.moveNumber,
+      white: formatMoveNotation(pair.white, wRec?.flags),
+      black: formatMoveNotation(pair.black, bRec?.flags),
+    };
+  });
+
   return {
     title: 'Chess Game Report',
     dateLabel: formatReportDate(input.exportedAt),
@@ -214,7 +234,7 @@ export function buildChessReportData(input: ChessReportInput): ChessReportData {
     pieces: input.pieces,
     orientation: input.playerColor,
     checkedKingSquare: input.checkedKingSquare,
-    movePairs: input.movePairs,
+    movePairs: formattedMovePairs,
     captured: input.captured,
     materialSeries,
   };

@@ -97,6 +97,7 @@ export function ChessBoard2D({
 
   const [fadingCaptures, setFadingCaptures] = useState<FadingPiece[]>([]);
   const fadeTimerRef = useRef<number | null>(null);
+  const isInitialMountRef = useRef(true);
 
   useEffect(() => {
     const el = boardWrapRef.current;
@@ -117,12 +118,20 @@ export function ChessBoard2D({
   }, []);
 
   useEffect(() => {
+    const isInitialMount = isInitialMountRef.current;
+    isInitialMountRef.current = false;
+
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+
     const prevMap = squareIdsRef.current;
     const nextMap = new Map<Square, { id: number; color: PieceColor; type: PieceSymbol }>();
     const consumedFrom = new Set<Square>();
     let capturedGhost: TrackedPiece | null = null;
 
-    if (lastMoveRecord) {
+    if (lastMoveRecord && !isInitialMount) {
       const movedMeta = prevMap.get(lastMoveRecord.from);
       const targetPiece = pieces.find((p) => p.square === lastMoveRecord.to);
       if (movedMeta && targetPiece && movedMeta.color === targetPiece.color) {
@@ -186,9 +195,6 @@ export function ChessBoard2D({
     setTrackedPieces(result);
 
     if (capturedGhost) {
-      if (fadeTimerRef.current !== null) {
-        window.clearTimeout(fadeTimerRef.current);
-      }
       const ghost: FadingPiece = { ...capturedGhost, fading: false };
       setFadingCaptures([ghost]);
       const raf = requestAnimationFrame(() => {
@@ -389,12 +395,13 @@ export function ChessBoard2D({
             );
           })}
 
-          {/* 64 squares + amber (#C88B0F) movement highlights (#B91C1C strictly for checked king) */}
+          {/* 64 squares + layered highlights bottom-to-top: last move tint (#C88B0F 35%/50%), selected tint+border (#047554 45% + 3px), check (#B91C1C) */}
           {squares.map(({ sq, row, col, light }) => {
             const x = PAD + col * SQ;
             const y = PAD + row * SQ;
             const isSelected = selectedSquare === sq;
-            const isLast = lastMove?.from === sq || lastMove?.to === sq;
+            const isLastFrom = lastMove?.from === sq;
+            const isLastTo = lastMove?.to === sq;
             const isChecked = checkedKingSquare === sq;
 
             return (
@@ -413,6 +420,40 @@ export function ChessBoard2D({
                   fill={light ? '#F0F2EE' : '#1A1A1A'}
                 />
 
+                {(isLastFrom || isLastTo) && (
+                  <rect
+                    x={x}
+                    y={y}
+                    width={SQ}
+                    height={SQ}
+                    fill="#C88B0F"
+                    fillOpacity={isLastTo ? 0.5 : 0.35}
+                    pointerEvents="none"
+                  />
+                )}
+
+                {isSelected && (
+                  <g pointerEvents="none">
+                    <rect
+                      x={x}
+                      y={y}
+                      width={SQ}
+                      height={SQ}
+                      fill="#047554"
+                      fillOpacity={0.45}
+                    />
+                    <rect
+                      x={x + 1.5}
+                      y={y + 1.5}
+                      width={SQ - 3}
+                      height={SQ - 3}
+                      fill="none"
+                      stroke="#047554"
+                      strokeWidth={3}
+                    />
+                  </g>
+                )}
+
                 {isChecked && (
                   <rect
                     x={x}
@@ -423,48 +464,6 @@ export function ChessBoard2D({
                     fillOpacity="0.82"
                     pointerEvents="none"
                   />
-                )}
-
-                {isLast && (
-                  <g pointerEvents="none">
-                    <circle
-                      cx={x + SQ / 2}
-                      cy={y + SQ / 2}
-                      r={SQ * 0.43}
-                      fill="none"
-                      stroke="rgba(26, 26, 26, 0.22)"
-                      strokeWidth="5"
-                    />
-                    <circle
-                      cx={x + SQ / 2}
-                      cy={y + SQ / 2}
-                      r={SQ * 0.43}
-                      fill="none"
-                      stroke="rgba(200, 139, 15, 0.58)"
-                      strokeWidth="2.4"
-                    />
-                  </g>
-                )}
-
-                {isSelected && (
-                  <g pointerEvents="none">
-                    <circle
-                      cx={x + SQ / 2}
-                      cy={y + SQ / 2}
-                      r={SQ * 0.445}
-                      fill="none"
-                      stroke="rgba(17, 17, 17, 0.42)"
-                      strokeWidth="5.5"
-                    />
-                    <circle
-                      cx={x + SQ / 2}
-                      cy={y + SQ / 2}
-                      r={SQ * 0.445}
-                      fill="none"
-                      stroke="rgba(200, 139, 15, 0.96)"
-                      strokeWidth="2.8"
-                    />
-                  </g>
                 )}
               </g>
             );
@@ -527,34 +526,136 @@ export function ChessBoard2D({
             );
           })}
 
-          {/* Legal move dots & capture target rings rendered cleanly above pieces */}
+          {/* Legal move dots, capture rings, castling badges (O-O/O-O-O), and en passant rings in #2F6FDB blue with #1E4FA8 hairline */}
           {Array.from(legalMap.values()).map((target) => {
             const { col, row } = squareToGrid(target.to, orientation);
             const cx = PAD + col * SQ + SQ / 2;
             const cy = PAD + row * SQ + SQ / 2;
+
+            if (target.isCastle) {
+              const castleLabel =
+                target.castleSide === 'q' || target.to[0] === 'c' ? 'O-O-O' : 'O-O';
+              const badgeW = castleLabel === 'O-O-O' ? 42 : 34;
+              const badgeH = 18;
+              return (
+                <g key={`legal-${target.to}`} pointerEvents="none">
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.425}
+                    fill="none"
+                    stroke="#1E4FA8"
+                    strokeWidth={6.4}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.425}
+                    fill="none"
+                    stroke="#2F6FDB"
+                    strokeWidth={4}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.28}
+                    fill="none"
+                    stroke="#2F6FDB"
+                    strokeWidth={1.8}
+                    strokeDasharray="5 4"
+                  />
+                  <rect
+                    x={cx - badgeW / 2}
+                    y={cy - badgeH / 2}
+                    width={badgeW}
+                    height={badgeH}
+                    rx={badgeH / 2}
+                    fill="#141414"
+                    stroke="#2F6FDB"
+                    strokeWidth={1.5}
+                  />
+                  <text
+                    x={cx}
+                    y={cy + 3.8}
+                    textAnchor="middle"
+                    fontSize="10.5"
+                    fontWeight="500"
+                    fill="#F0F2EE"
+                  >
+                    {castleLabel}
+                  </text>
+                </g>
+              );
+            }
+
+            if (target.isEnPassant) {
+              return (
+                <g key={`legal-${target.to}`} pointerEvents="none">
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.425}
+                    fill="none"
+                    stroke="#1E4FA8"
+                    strokeWidth={6.4}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.425}
+                    fill="none"
+                    stroke="#2F6FDB"
+                    strokeWidth={4}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.27}
+                    fill="none"
+                    stroke="#1E4FA8"
+                    strokeWidth={3.6}
+                  />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={SQ * 0.27}
+                    fill="none"
+                    stroke="#2F6FDB"
+                    strokeWidth={1.8}
+                  />
+                </g>
+              );
+            }
+
             return target.isCapture ? (
               <g key={`legal-${target.to}`} pointerEvents="none">
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={SQ * 0.41}
+                  r={SQ * 0.425}
                   fill="none"
-                  stroke="rgba(26, 26, 26, 0.42)"
-                  strokeWidth="6.5"
+                  stroke="#1E4FA8"
+                  strokeWidth={6.4}
                 />
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={SQ * 0.41}
+                  r={SQ * 0.425}
                   fill="none"
-                  stroke="rgba(200, 139, 15, 0.94)"
-                  strokeWidth="3.2"
+                  stroke="#2F6FDB"
+                  strokeWidth={4}
                 />
               </g>
             ) : (
               <g key={`legal-${target.to}`} pointerEvents="none">
-                <circle cx={cx} cy={cy} r={11} fill="rgba(26, 26, 26, 0.46)" />
-                <circle cx={cx} cy={cy} r={8.5} fill="rgba(200, 139, 15, 0.94)" />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={12}
+                  fill="#2F6FDB"
+                  stroke="#1E4FA8"
+                  strokeWidth={1.6}
+                />
               </g>
             );
           })}

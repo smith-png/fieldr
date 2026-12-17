@@ -42,6 +42,7 @@ export interface LegalTarget {
   isPromotion: boolean;
   isEnPassant: boolean;
   isCastle: boolean;
+  castleSide?: 'k' | 'q';
 }
 
 export interface MovePair {
@@ -73,7 +74,8 @@ export type GameOutcome =
   | { status: 'stalemate' }
   | { status: 'draw'; reason: DrawReason }
   | { status: 'resigned'; winner: PieceColor; loser: PieceColor }
-  | { status: 'abandoned'; winner: PieceColor; loser: PieceColor };
+  | { status: 'abandoned'; winner: PieceColor; loser: PieceColor }
+  | { status: 'timeout'; winner: PieceColor; loser: PieceColor };
 
 export interface ChessSnapshot {
   fen: string;

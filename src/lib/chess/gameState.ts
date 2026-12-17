@@ -1,4 +1,5 @@
 import { Chess, type Move, type Square } from 'chess.js';
+import { hasOnlyKing } from './clock';
 import type {
   BoardPiece,
   CapturedSummary,
@@ -152,6 +153,8 @@ function computeOutcome(
   resignedBy: PieceColor | null,
   drawAgreed: boolean,
   abandonedWinner: PieceColor | null,
+  timedOutBy: PieceColor | null,
+  timeoutDraw: boolean,
 ): GameOutcome {
   if (abandonedWinner) {
     const loser: PieceColor = abandonedWinner === 'w' ? 'b' : 'w';
@@ -163,6 +166,13 @@ function computeOutcome(
   }
   if (drawAgreed) {
     return { status: 'draw', reason: 'agreement' };
+  }
+  if (timeoutDraw) {
+    return { status: 'draw', reason: 'insufficient' };
+  }
+  if (timedOutBy) {
+    const winner: PieceColor = timedOutBy === 'w' ? 'b' : 'w';
+    return { status: 'timeout', winner, loser: timedOutBy };
   }
   if (chess.isCheckmate()) {
     const winner: PieceColor = chess.turn() === 'w' ? 'b' : 'w';
@@ -216,6 +226,10 @@ export function formatOutcomeMessage(
       return outcome.winner === playerColor
         ? `${opponentLabel} disconnected. You win.`
         : `You disconnected. ${opponentLabel} wins.`;
+    case 'timeout':
+      return outcome.loser === 'w'
+        ? 'White ran out of time. Black wins.'
+        : 'Black ran out of time. White wins.';
   }
 }
 
@@ -228,6 +242,8 @@ export class ChessGameState {
   private resignedBy: PieceColor | null = null;
   private drawAgreed = false;
   private abandonedWinner: PieceColor | null = null;
+  private timedOutBy: PieceColor | null = null;
+  private timeoutDraw = false;
   private listeners = new Set<() => void>();
   private snapshot: ChessSnapshot;
 
@@ -241,6 +257,8 @@ export class ChessGameState {
     resignedBy?: PieceColor | null;
     drawAgreed?: boolean;
     abandonedWinner?: PieceColor | null;
+    timedOutBy?: PieceColor | null;
+    timeoutDraw?: boolean;
   }) {
     this.chess = new Chess();
     this.colorPreference = initial?.colorPreference ?? 'w';
@@ -250,6 +268,8 @@ export class ChessGameState {
     this.resignedBy = initial?.resignedBy ?? null;
     this.drawAgreed = Boolean(initial?.drawAgreed);
     this.abandonedWinner = initial?.abandonedWinner ?? null;
+    this.timedOutBy = initial?.timedOutBy ?? null;
+    this.timeoutDraw = Boolean(initial?.timeoutDraw);
 
     if (initial?.pgn) {
       try {
@@ -293,13 +313,27 @@ export class ChessGameState {
     const last = history.length > 0 ? history[history.length - 1] : null;
     const turn = this.chess.turn();
     const inCheck = this.chess.isCheck();
-    const outcome = computeOutcome(this.chess, this.resignedBy, this.drawAgreed, this.abandonedWinner);
+    const outcome = computeOutcome(
+      this.chess,
+      this.resignedBy,
+      this.drawAgreed,
+      this.abandonedWinner,
+      this.timedOutBy,
+      this.timeoutDraw,
+    );
     const plyCount = history.length;
 
     // Player can undo in offline play if they have made at least one move and haven't resigned.
     // Undo is disabled completely in online mode.
     const playerHasMoved = this.playerColor === 'w' ? plyCount >= 1 : plyCount >= 2;
-    const canUndo = !this.onlineMode && !this.resignedBy && !this.drawAgreed && !this.abandonedWinner && playerHasMoved;
+    const canUndo =
+      !this.onlineMode &&
+      !this.resignedBy &&
+      !this.drawAgreed &&
+      !this.abandonedWinner &&
+      !this.timedOutBy &&
+      !this.timeoutDraw &&
+      playerHasMoved;
     const canResign = outcome.status === 'playing';
 
     return {
@@ -334,12 +368,18 @@ export class ChessGameState {
         if (m.promotion) existing.isPromotion = true;
         continue;
       }
+      const castleSide: 'k' | 'q' | undefined = m.flags.includes('k')
+        ? 'k'
+        : m.flags.includes('q')
+          ? 'q'
+          : undefined;
       byTo.set(m.to, {
         to: m.to,
         isCapture: Boolean(m.captured) || m.flags.includes('e'),
         isPromotion: Boolean(m.promotion),
         isEnPassant: m.flags.includes('e'),
-        isCastle: m.flags.includes('k') || m.flags.includes('q'),
+        isCastle: Boolean(castleSide),
+        castleSide,
       });
     }
 
@@ -435,6 +475,8 @@ export class ChessGameState {
       resignedBy?: PieceColor | null;
       drawAgreed?: boolean;
       abandonedWinner?: PieceColor | null;
+      timedOutBy?: PieceColor | null;
+      timeoutDraw?: boolean;
     },
   ): { updated: boolean; valid: boolean; reason?: string } {
     const candidate = new Chess();
@@ -480,6 +522,24 @@ export class ChessGameState {
         this.abandonedWinner = terminal.abandonedWinner;
         changed = true;
       }
+      if (terminal.timeoutDraw && !this.timeoutDraw) {
+        this.timeoutDraw = true;
+        changed = true;
+      }
+      if (terminal.timedOutBy && !this.timedOutBy) {
+        this.timedOutBy = terminal.timedOutBy;
+        if (terminal.timeoutDraw === undefined) {
+          const winner: PieceColor = terminal.timedOutBy === 'w' ? 'b' : 'w';
+          const piecesAfter: BoardPiece[] = [];
+          for (const row of this.chess.board()) {
+            for (const cell of row) {
+              if (cell) piecesAfter.push({ square: cell.square, type: cell.type, color: cell.color });
+            }
+          }
+          this.timeoutDraw = hasOnlyKing(piecesAfter, winner);
+        }
+        changed = true;
+      }
     }
 
     if (changed) {
@@ -512,6 +572,8 @@ export class ChessGameState {
       this.resignedBy = null;
       this.drawAgreed = false;
       this.abandonedWinner = null;
+      this.timedOutBy = null;
+      this.timeoutDraw = false;
       this.emit();
     }
     return undone;
@@ -538,6 +600,20 @@ export class ChessGameState {
     return true;
   }
 
+  /**
+   * Ends the game when `loser` runs out of time.
+   * If the opposing side has only a king remaining (insufficient material to checkmate),
+   * the game ends in a draw instead.
+   */
+  applyTimeout(loser: PieceColor): boolean {
+    if (this.snapshot.outcome.status !== 'playing') return false;
+    const winner: PieceColor = loser === 'w' ? 'b' : 'w';
+    this.timedOutBy = loser;
+    this.timeoutDraw = hasOnlyKing(this.snapshot.pieces, winner);
+    this.emit();
+    return true;
+  }
+
   setDifficulty(difficulty: Difficulty): void {
     if (this.difficulty === difficulty) return;
     this.difficulty = difficulty;
@@ -554,6 +630,8 @@ export class ChessGameState {
     this.resignedBy = null;
     this.drawAgreed = false;
     this.abandonedWinner = null;
+    this.timedOutBy = null;
+    this.timeoutDraw = false;
     this.chess = new Chess();
     this.emit();
   }
@@ -566,6 +644,8 @@ export class ChessGameState {
     resignedBy?: PieceColor | null;
     drawAgreed?: boolean;
     abandonedWinner?: PieceColor | null;
+    timedOutBy?: PieceColor | null;
+    timeoutDraw?: boolean;
   }): void {
     this.onlineMode = true;
     this.colorPreference = options.colorPreference ?? options.playerColor;
@@ -573,6 +653,8 @@ export class ChessGameState {
     this.resignedBy = options.resignedBy ?? null;
     this.drawAgreed = Boolean(options.drawAgreed);
     this.abandonedWinner = options.abandonedWinner ?? null;
+    this.timedOutBy = options.timedOutBy ?? null;
+    this.timeoutDraw = Boolean(options.timeoutDraw);
     this.chess = new Chess();
     if (options.pgn) {
       try {
