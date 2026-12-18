@@ -10,6 +10,7 @@ export const CAMERA_HEIGHT = 3.0
 export const CAMERA_FOV = 60
 
 export type MovementMode = 'idle' | 'walk' | 'run'
+export type CampusLoadState = 'loading' | 'ready' | 'error'
 
 export interface MoveInput {
   x: number

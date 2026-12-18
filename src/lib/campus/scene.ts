@@ -1,15 +1,27 @@
 import * as THREE from 'three'
-import { createAnimationState, updateCharacterAnimation, type AnimationState } from './animation'
+import {
+  createCharacterAnimationController,
+  updateCharacterAnimation,
+  type CharacterAnimationController,
+} from './animation'
 import {
   createThirdPersonCamera,
   rotateThirdPersonCamera,
   snapCameraToTarget,
   updateThirdPersonCamera,
-  type ThirdPersonCameraState
+  type ThirdPersonCameraState,
 } from './camera'
-import { createStudentCharacter, type StudentCharacter } from './character'
+import {
+  loadRiggedStudentCharacter,
+  type LoadedStudentCharacter,
+} from './character'
 import { CampusControls } from './controls'
-import { GROUND_SIZE, PLAYER_BOUNDARY, type CampusTelemetry } from './types'
+import {
+  GROUND_SIZE,
+  PLAYER_BOUNDARY,
+  type CampusLoadState,
+  type CampusTelemetry,
+} from './types'
 
 const SKY_HORIZON_HEX = 0xdcebf6
 const SKY_ZENITH_HEX = 0x4f8fd6
@@ -103,7 +115,8 @@ function createRoadTexture(maxAnisotropy: number): THREE.CanvasTexture {
     for (let i = 0; i < 900; i++) {
       const x = (i * 197) % width
       const y = (i * 313) % height
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)'
+      ctx.fillStyle =
+        i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.08)'
       ctx.fillRect(x, y, 3, 3)
     }
 
@@ -142,7 +155,14 @@ function createBlobShadowTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, size, size)
     const half = size / 2
-    const grad = ctx.createRadialGradient(half, half, size * 0.08, half, half, size * 0.48)
+    const grad = ctx.createRadialGradient(
+      half,
+      half,
+      size * 0.08,
+      half,
+      half,
+      size * 0.48,
+    )
     grad.addColorStop(0, 'rgba(15, 22, 18, 0.50)')
     grad.addColorStop(0.55, 'rgba(15, 22, 18, 0.24)')
     grad.addColorStop(1, 'rgba(15, 22, 18, 0)')
@@ -164,7 +184,7 @@ function createSkyDome(): { mesh: THREE.Mesh; dispose: () => void } {
     fog: false,
     uniforms: {
       uHorizon: { value: new THREE.Color(SKY_HORIZON_HEX) },
-      uZenith: { value: new THREE.Color(SKY_ZENITH_HEX) }
+      uZenith: { value: new THREE.Color(SKY_ZENITH_HEX) },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -183,7 +203,7 @@ function createSkyDome(): { mesh: THREE.Mesh; dispose: () => void } {
         vec3 col = mix(uHorizon, uZenith, pow(h, 0.58));
         gl_FragColor = vec4(col, 1.0);
       }
-    `
+    `,
   })
   const mesh = new THREE.Mesh(geo, mat)
   mesh.name = 'sky-dome'
@@ -192,13 +212,14 @@ function createSkyDome(): { mesh: THREE.Mesh; dispose: () => void } {
     dispose: () => {
       geo.dispose()
       mat.dispose()
-    }
+    },
   }
 }
 
 export interface CampusSceneOptions {
   onTelemetry?: (telemetry: CampusTelemetry) => void
   onPauseChange?: (paused: boolean) => void
+  onLoadStateChange?: (state: CampusLoadState) => void
 }
 
 export class CampusScene {
@@ -206,8 +227,10 @@ export class CampusScene {
   private renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private cameraState: ThirdPersonCameraState
-  private character: StudentCharacter
-  private animState: AnimationState
+  private playerRoot = new THREE.Group()
+  private character: LoadedStudentCharacter | null = null
+  private animController: CharacterAnimationController | null = null
+  private loadAttemptId = 0
   private controls = new CampusControls()
   private blobShadow: THREE.Mesh
   private skyDome: { mesh: THREE.Mesh; dispose: () => void }
@@ -233,12 +256,14 @@ export class CampusScene {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance'
+      powerPreference: 'high-performance',
     })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.04
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+    )
     this.renderer.shadowMap.enabled = false
 
     const width = Math.max(container.clientWidth, 1)
@@ -277,7 +302,7 @@ export class CampusScene {
     const groundMat = new THREE.MeshStandardMaterial({
       map: groundTex,
       roughness: 0.96,
-      metalness: 0.0
+      metalness: 0.0,
     })
     const ground = new THREE.Mesh(groundGeo, groundMat)
     ground.rotation.x = -Math.PI / 2
@@ -294,7 +319,7 @@ export class CampusScene {
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1
+      polygonOffsetUnits: -1,
     })
     const road = new THREE.Mesh(roadGeo, roadMat)
     road.rotation.x = -Math.PI / 2
@@ -303,14 +328,13 @@ export class CampusScene {
     this.scene.add(road)
     this.disposables.push(roadTex, roadGeo, roadMat)
 
-    // Character
-    this.character = createStudentCharacter()
-    this.character.joints.root.position.set(START_X, 0, START_Z)
-    this.character.joints.root.rotation.y = START_YAW
-    this.scene.add(this.character.joints.root)
-    this.animState = createAnimationState(START_YAW)
+    // Player anchor group (exists immediately for camera follow while models load)
+    this.playerRoot.name = 'campus-player-anchor'
+    this.playerRoot.position.set(START_X, 0, START_Z)
+    this.playerRoot.rotation.y = START_YAW
+    this.scene.add(this.playerRoot)
 
-    // Blob shadow beneath student
+    // Blob shadow beneath student (hidden until model finishes loading)
     const shadowTex = createBlobShadowTexture()
     const shadowGeo = new THREE.PlaneGeometry(0.84, 0.84)
     const shadowMat = new THREE.MeshBasicMaterial({
@@ -320,11 +344,12 @@ export class CampusScene {
       opacity: 0.85,
       polygonOffset: true,
       polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2
+      polygonOffsetUnits: -2,
     })
     this.blobShadow = new THREE.Mesh(shadowGeo, shadowMat)
     this.blobShadow.rotation.x = -Math.PI / 2
     this.blobShadow.position.set(START_X, 0.024, START_Z)
+    this.blobShadow.visible = false
     this.scene.add(this.blobShadow)
     this.disposables.push(shadowTex, shadowGeo, shadowMat)
 
@@ -342,8 +367,16 @@ export class CampusScene {
     this.ro.observe(container)
 
     document.addEventListener('visibilitychange', this.onVisibilityChange)
-    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost)
-    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored)
+    this.renderer.domElement.addEventListener(
+      'webglcontextlost',
+      this.onContextLost,
+    )
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.onContextRestored,
+    )
+
+    void this.loadCharacter()
 
     this.hiddenPaused = document.hidden
     this.lastTime = performance.now()
@@ -352,14 +385,68 @@ export class CampusScene {
     }
   }
 
+  private async loadCharacter(): Promise<void> {
+    const attemptId = ++this.loadAttemptId
+    this.options.onLoadStateChange?.('loading')
+
+    try {
+      const loaded = await loadRiggedStudentCharacter()
+      if (this.disposed || attemptId !== this.loadAttemptId) {
+        loaded.dispose()
+        return
+      }
+
+      this.clearLoadedCharacter()
+      this.character = loaded
+      this.playerRoot.add(loaded.root)
+      this.animController = createCharacterAnimationController(
+        loaded.animationTarget,
+        loaded.clips,
+        loaded.modelScale,
+        this.playerRoot.rotation.y,
+      )
+      this.blobShadow.visible = true
+
+      if (!this.isSoftwareGl) {
+        this.renderer.compile(this.scene, this.cameraState.camera)
+      }
+      this.options.onLoadStateChange?.('ready')
+    } catch {
+      if (this.disposed || attemptId !== this.loadAttemptId) return
+      this.options.onLoadStateChange?.('error')
+    }
+  }
+
+  private clearLoadedCharacter(): void {
+    if (this.animController) {
+      this.animController.dispose()
+      this.animController = null
+    }
+    if (this.character) {
+      this.character.root.removeFromParent()
+      this.character.dispose()
+      this.character = null
+    }
+    this.blobShadow.visible = false
+  }
+
+  retryLoad(): void {
+    if (this.disposed) return
+    void this.loadCharacter()
+  }
+
   setTouchJoystick(x: number, y: number, active: boolean): void {
     this.controls.setJoystick(x, y, active)
   }
 
   resetPosition(): void {
-    this.character.joints.root.position.set(START_X, 0, START_Z)
-    this.animState = createAnimationState(START_YAW)
-    this.character.joints.root.rotation.y = START_YAW
+    this.playerRoot.position.set(START_X, 0, START_Z)
+    this.playerRoot.rotation.y = START_YAW
+    if (this.animController) {
+      this.animController.currentSpeed = 0
+      this.animController.facingYaw = START_YAW
+      this.animController.activeMode = 'idle'
+    }
     this.blobShadow.position.set(START_X, 0.024, START_Z)
     this.cameraState.yaw = 0
     snapCameraToTarget(this.cameraState, START_X, START_Z)
@@ -371,7 +458,9 @@ export class CampusScene {
     const height = Math.max(this.container.clientHeight, 1)
     this.cameraState.camera.aspect = width / height
     this.cameraState.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+    )
     this.renderer.setSize(width, height)
   }
 
@@ -466,42 +555,63 @@ export class CampusScene {
     // 2. Camera-relative movement intent
     const intent = this.controls.getMovementIntent(this.cameraState.yaw)
 
-    // 3. Procedural animation & smooth speed/yaw blending
-    const step = updateCharacterAnimation(
-      this.character.joints,
-      this.animState,
-      intent.dirX,
-      intent.dirZ,
-      intent.speed,
-      dt
-    )
+    // 3. Rigged AnimationMixer & code-driven movement (once model is loaded)
+    const rootPos = this.playerRoot.position
+    let nextMode: CampusTelemetry['mode'] = 'idle'
+    let nextSpeed = 0
 
-    // 4. Advance character position along facing/movement direction & clamp to 80x80m ground
-    const rootPos = this.character.joints.root.position
-    if (step.speedMps > 0.001) {
-      const moveX = intent.speed > 0 ? intent.dirX : Math.sin(this.animState.facingYaw)
-      const moveZ = intent.speed > 0 ? intent.dirZ : Math.cos(this.animState.facingYaw)
-      rootPos.x = THREE.MathUtils.clamp(rootPos.x + moveX * step.speedMps * dt, -PLAYER_BOUNDARY, PLAYER_BOUNDARY)
-      rootPos.z = THREE.MathUtils.clamp(rootPos.z + moveZ * step.speedMps * dt, -PLAYER_BOUNDARY, PLAYER_BOUNDARY)
+    if (this.animController) {
+      const step = updateCharacterAnimation(
+        this.playerRoot,
+        this.animController,
+        intent.dirX,
+        intent.dirZ,
+        intent.speed,
+        dt,
+      )
+      nextMode = step.mode
+      nextSpeed = step.speedMps
+
+      if (step.speedMps > 0.001) {
+        const moveX =
+          intent.speed > 0
+            ? intent.dirX
+            : Math.sin(this.animController.facingYaw)
+        const moveZ =
+          intent.speed > 0
+            ? intent.dirZ
+            : Math.cos(this.animController.facingYaw)
+        rootPos.x = THREE.MathUtils.clamp(
+          rootPos.x + moveX * step.speedMps * dt,
+          -PLAYER_BOUNDARY,
+          PLAYER_BOUNDARY,
+        )
+        rootPos.z = THREE.MathUtils.clamp(
+          rootPos.z + moveZ * step.speedMps * dt,
+          -PLAYER_BOUNDARY,
+          PLAYER_BOUNDARY,
+        )
+      }
+
+      // 4. Update blob shadow
+      this.blobShadow.position.set(rootPos.x, 0.024, rootPos.z)
     }
 
-    // 5. Update blob shadow
-    this.blobShadow.position.set(rootPos.x, 0.024, rootPos.z)
-    const shadowScale = 1 - Math.max(0, step.bobOffset) * 1.4
-    this.blobShadow.scale.set(shadowScale, shadowScale, 1)
-
-    // 6. Smooth third-person camera follow
+    // 5. Smooth third-person camera follow
     updateThirdPersonCamera(this.cameraState, rootPos.x, rootPos.z, dt)
 
-    // 7. Render
+    // 6. Render
     this.renderer.render(this.scene, this.cameraState.camera)
 
     // Emit telemetry only when rounded speed or mode changes to avoid unnecessary React re-renders
-    const roundedSpeed = Math.round(step.speedMps * 10) / 10
-    if (step.mode !== this.lastReportedMode || roundedSpeed !== this.lastReportedSpeed) {
-      this.lastReportedMode = step.mode
+    const roundedSpeed = Math.round(nextSpeed * 10) / 10
+    if (
+      nextMode !== this.lastReportedMode ||
+      roundedSpeed !== this.lastReportedSpeed
+    ) {
+      this.lastReportedMode = nextMode
       this.lastReportedSpeed = roundedSpeed
-      this.options.onTelemetry?.({ mode: step.mode, speedMps: step.speedMps })
+      this.options.onTelemetry?.({ mode: nextMode, speedMps: nextSpeed })
     }
 
     this.scheduleNextFrame()
@@ -510,15 +620,22 @@ export class CampusScene {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.loadAttemptId++
 
     this.cancelScheduledFrame()
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
-    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost)
-    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored)
+    this.renderer.domElement.removeEventListener(
+      'webglcontextlost',
+      this.onContextLost,
+    )
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.onContextRestored,
+    )
     this.ro.disconnect()
     this.controls.detach()
 
-    this.character.dispose()
+    this.clearLoadedCharacter()
     this.skyDome.dispose()
     for (const item of this.disposables) {
       item.dispose()
