@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react'
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import { LazyMotion, domAnimation } from 'motion/react'
 import { AuthProvider } from './lib/AuthContext'
@@ -19,6 +19,7 @@ import { RouteTitle } from './components/layout/RouteTitle'
 import { ScrollToTop } from './components/layout/ScrollToTop'
 import { SiteAmbientBackground } from './components/layout/SiteAmbientBackground'
 import { SiteFooter } from './components/layout/SiteFooter'
+import { AuctionCancelledGate } from './components/layout/AuctionCancelledGate'
 import { SkipLink } from './components/layout/SkipLink'
 
 import { DEFAULT_PRIVACY_TITLE } from './lib/privacyDefaults'
@@ -132,7 +133,7 @@ function SiteLayout() {
         <ToastProvider>
           <div className="min-h-dvh flex flex-col">
             <div className="flex-1 flex flex-col">
-              <Outlet />
+              <AuctionCancelledGate />
             </div>
             <ErrorBoundary name="FooterSection" fallback={null}>
               <SiteFooter />

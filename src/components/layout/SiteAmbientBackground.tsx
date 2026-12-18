@@ -1,5 +1,6 @@
 import React from 'react'
 import { useLocation } from 'react-router-dom'
+import { useAuctionCancelledActive } from '../../lib/auctionCancelled'
 
 /**
  * Route-level static ambient glow for inner public routes.
@@ -7,9 +8,11 @@ import { useLocation } from 'react-router-dom'
  */
 export const SiteAmbientBackground: React.FC = () => {
   const { pathname } = useLocation()
+  const isAuctionCancelled = useAuctionCancelledActive()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
 
   if (
+    isAuctionCancelled ||
     normalizedPath === '/' ||
     normalizedPath === '/admin' ||
     normalizedPath.startsWith('/admin/') ||

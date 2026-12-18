@@ -8,6 +8,7 @@ import {
   Users
 } from '@phosphor-icons/react'
 import { Button, EmptyState } from '../../components/ui'
+import { AuctionCancelledSettingCard } from '../../components/admin/AuctionCancelledSettingCard'
 import {
   ADMIN_CARD,
   ADMIN_CARD_HEADER,
@@ -62,6 +63,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </Button>
         </div>
       </header>
+
+      <AuctionCancelledSettingCard />
 
       {/* Top Two-Column Row: Season Overview & Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">

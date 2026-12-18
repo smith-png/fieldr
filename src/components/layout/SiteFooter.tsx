@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { CaretRight, Pulse } from '@phosphor-icons/react'
 import { prefetchRoute } from '../../lib/queryCache'
 import FooterMark from './FooterMark'
+import { useAuctionCancelledActive } from '../../lib/auctionCancelled'
 
 const FOOTER_PILL_CLASS =
   'glass-pill inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap touch-manipulation select-none transition-[background-color,color,transform] duration-150 motion-reduce:transition-none hover:text-accent-bright dark:hover:text-white active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-bright focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--footer-surface)] cursor-pointer'
@@ -14,9 +15,10 @@ const FOOTER_PILL_ACTIVE_CLASS = 'text-accent-bright dark:text-white'
 
 export const SiteFooter: React.FC = () => {
   const { pathname } = useLocation()
+  const isAuctionCancelled = useAuctionCancelledActive()
   const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
 
-  if (!FOOTER_VISIBLE_PATHS.has(normalizedPath)) {
+  if (isAuctionCancelled || !FOOTER_VISIBLE_PATHS.has(normalizedPath)) {
     return null
   }
 
