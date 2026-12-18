@@ -211,13 +211,6 @@ export const FIXED_SEO_ROUTES: readonly SeoRouteConfig[] = [
     description: 'Play the 1024 sliding tile number puzzle built into Fieldr.',
     icon: '1024',
     noindex: true
-  },
-  {
-    path: '/campus',
-    title: 'Campus Dash | Fieldr',
-    description: 'Stage 1 third-person 3D campus movement test build on Fieldr.',
-    icon: 'cube',
-    noindex: true
   }
 ]
 
