@@ -136,7 +136,7 @@ const GROUP_DEFINITIONS: readonly GroupDefinition[] = [
     id: 'public',
     code: '01',
     label: 'Public Surfaces',
-    summary: 'Home, rosters, teams, live results, athlete & reel status, docs, player list, games, and /status'
+    summary: 'Home, rosters, teams, live results, athlete & reel status, docs, hidden pages, games, and /status'
   },
   {
     id: 'owner',
@@ -252,7 +252,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Player List & Proposals',
     file: 'src/pages/public/PlayerListPage.tsx',
     description:
-      'Unlisted code-gated player export (/player-list) with drag-and-drop custom ordering, PDF download (playerListPdf.ts), and Send to admin queue proposals into the Auction Room.',
+      'Hidden, unlinked, code-gated player export (/player-list) with drag-and-drop custom ordering, PDF download (playerListPdf.ts), and Send to admin queue proposals into the Auction Room.',
     g: 'public'
   },
   {
@@ -260,7 +260,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: '3D Cube (/cube)',
     file: 'src/pages/CubePage.tsx',
     description:
-      'Standalone noindex WebGL Three.js puzzle (lib/cube engine, scene, guide, session stats, StageControls, confetti burst, and lazy jsPDF report.ts).',
+      'Hidden, unlinked standalone noindex WebGL Three.js puzzle (lib/cube engine, scene, guide, session stats, StageControls, confetti burst, and lazy jsPDF report.ts).',
     g: 'public'
   },
   {
@@ -268,7 +268,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: '3D Chess (/chess)',
     file: 'src/pages/ChessPage.tsx',
     description:
-      'Standalone noindex 2D/3D Three.js chess with Web Worker AI (aiSearch), hints, clock, online lobby/matches (onlineClient/onlineLogic), notation helper, and lazy HTML report export.',
+      'Hidden, unlinked standalone noindex 2D/3D Three.js chess with Web Worker AI (aiSearch), hints, clock, online lobby/matches (onlineClient/onlineLogic), notation helper, and lazy HTML report export.',
     g: 'public'
   },
   {
@@ -276,7 +276,15 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: '1024 Tile Game (/1024)',
     file: 'src/pages/Game1024Page.tsx',
     description:
-      'Standalone noindex 4x4 sliding tile puzzle driven by game1024/engine.ts, keyboard/swipe controls, localStorage save, and confetti.',
+      'Hidden, unlinked standalone noindex 4x4 sliding tile puzzle driven by game1024/engine.ts, keyboard/swipe controls, localStorage save, and confetti.',
+    g: 'public'
+  },
+  {
+    id: 'hiddenpages',
+    label: 'Hidden Pages Index',
+    file: 'src/App.tsx',
+    description:
+      'Routes with no menu or footer link, opened only by typing the URL: /player-list (access code), /cube, /chess and /1024 (standalone games). Also unlisted: /system-map (linked only from the About page) and /season redirects to /teams.',
     g: 'public'
   },
   {
@@ -619,6 +627,7 @@ const RAW_EDGES: readonly RawEdge[] = [
   { from: 'app', to: 'cube', label: 'routes /cube' },
   { from: 'app', to: 'chess', label: 'routes /chess' },
   { from: 'app', to: 'game1024', label: 'routes /1024' },
+  { from: 'app', to: 'hiddenpages', label: 'routes hidden URLs' },
   { from: 'app', to: 'ownerlogin', label: 'routes /owner-login' },
   { from: 'app', to: 'admindash', label: 'routes /admin' },
   { from: 'app', to: 'pboard', label: 'routes /projector' },
