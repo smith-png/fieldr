@@ -104,6 +104,8 @@ interface DotMatrixBoardProps {
   loop?: boolean
   /** Smaller dots (projector variant) so more characters fit on narrow screens. */
   fineDots?: boolean
+  /** Colour of the panel border and power-on glow. Defaults to green. */
+  borderTone?: 'green' | 'red'
   ariaLabel?: string
 }
 
@@ -2678,6 +2680,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   longTextMode = 'pages',
   loop = true,
   fineDots = false,
+  borderTone = 'green',
   ariaLabel,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -3842,13 +3845,14 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   const isCollapsing = exitPhase === 'collapse'
 
   const { motionInitial, motionAnimate, motionTransition } = useMemo(() => {
-    const borderRest = 'rgba(40, 205, 150, 0.55)'
-    const borderFlash = 'rgba(135, 245, 205, 0.95)'
-    const borderHot = 'rgba(40, 205, 150, 1)'
-    const flashGlowStart = '0 0 20px rgba(40, 205, 150, 0.7), inset 0 0 10px rgba(40, 205, 150, 0.35)'
-    const flashGlowMid = '0 0 10px rgba(40, 205, 150, 0.3), inset 0 0 3px rgba(40, 205, 150, 0.12)'
+    const rgb = borderTone === 'red' ? '255, 90, 79' : '40, 205, 150'
+    const borderRest = `rgba(${rgb}, 0.55)`
+    const borderFlash = borderTone === 'red' ? 'rgba(255, 170, 160, 0.95)' : 'rgba(135, 245, 205, 0.95)'
+    const borderHot = `rgba(${rgb}, 1)`
+    const flashGlowStart = `0 0 20px rgba(${rgb}, 0.7), inset 0 0 10px rgba(${rgb}, 0.35)`
+    const flashGlowMid = `0 0 10px rgba(${rgb}, 0.3), inset 0 0 3px rgba(${rgb}, 0.12)`
     const flashGlowRest = '0 0 0px rgba(0, 0, 0, 0), inset 1px 1px 0 rgba(255, 255, 255, 0.06)'
-    const collapseGlow = '0 0 10px rgba(40, 205, 150, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)'
+    const collapseGlow = `0 0 10px rgba(${rgb}, 0.35), inset 0 0 0px rgba(0, 0, 0, 0)`
 
     return {
       motionInitial: prefersReducedMotion
@@ -3890,7 +3894,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
               boxShadow: { duration: 0.42, times: [0, 0.3, 1], ease: 'easeOut' as const },
             },
     }
-  }, [isCollapsing, isPresent, prefersReducedMotion])
+  }, [isCollapsing, isPresent, prefersReducedMotion, borderTone])
 
   const shapeClass = isProjectorVariant
     ? 'h-full'
@@ -3900,9 +3904,11 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         ? 'aspect-[21/9] min-h-[180px] sm:min-h-[220px]'
         : 'aspect-[4/3] sm:aspect-[16/9] min-h-[240px] sm:min-h-[320px]'
 
+  const borderColorClass =
+    borderTone === 'red' ? 'border-[rgba(255,90,79,0.55)]' : 'border-[rgba(40,205,150,0.55)]'
   const borderClass = isProjectorPalette
-    ? 'border-[1.5px] border-[rgba(40,205,150,0.55)]'
-    : 'border-2 border-[rgba(40,205,150,0.55)] shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]'
+    ? `border-[1.5px] ${borderColorClass}`
+    : `border-2 ${borderColorClass} shadow-[inset_1px_1px_0_color-mix(in_srgb,var(--on-media)_10%,transparent)]`
 
   const radiusClass =
     shape === 'strip' ? 'rounded-[12px]' : isProjectorVariant ? 'rounded-[16px]' : 'rounded-[14px]'

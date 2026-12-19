@@ -29,7 +29,7 @@ const AuctionCancelledScreen: React.FC = () => {
             fallback={
               <div
                 aria-hidden="true"
-                className="w-full h-full rounded-[14px] border-2 border-[rgba(40,205,150,0.55)] bg-[#0B100D]"
+                className="w-full h-full rounded-[14px] border-2 border-[rgba(255,90,79,0.55)] bg-[#0B100D]"
               />
             }
           >
@@ -38,6 +38,7 @@ const AuctionCancelledScreen: React.FC = () => {
               holdMs={CANCELLED_HOLD_MS}
               variant="projector"
               fineDots={true}
+              borderTone="red"
               palette="page"
               longTextMode="roll"
               loop={true}
