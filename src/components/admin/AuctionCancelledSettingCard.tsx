@@ -83,12 +83,7 @@ export const AuctionCancelledSettingCard: React.FC = () => {
           <span className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center shrink-0">
             <Prohibit size={18} weight="regular" className="text-error" />
           </span>
-          <div className="min-w-0">
-            <h2 className={ADMIN_CARD_TITLE}>Auction cancelled message</h2>
-            <p className="text-xs text-muted mt-0.5">
-              Replace every public auction page with a black screen and a cancellation notice.
-            </p>
-          </div>
+          <h2 className={ADMIN_CARD_TITLE}>Auction cancelled message</h2>
         </div>
 
         <span
@@ -105,15 +100,7 @@ export const AuctionCancelledSettingCard: React.FC = () => {
       <div
         className={`${ADMIN_WELL} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
       >
-        <div className="space-y-1 min-w-0">
-          <p className="text-sm font-medium text-text">Show the cancelled message</p>
-          <p className="text-xs text-muted leading-relaxed">
-            The header and menu stay visible, but every menu link opens the same message. Admin,
-            Projector, sign-in, Privacy, Status and the game pages stay online. Page content is not
-            changed and returns as soon as this is switched off. Open tabs pick up a change within
-            about a minute.
-          </p>
-        </div>
+        <p className="text-sm font-medium text-text min-w-0">Show the cancelled message</p>
 
         <button
           type="button"

@@ -1,39 +1,45 @@
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { HeaderBar } from './HeaderBar'
 import { LazyNavigationMenu } from './LazyNavigationMenu'
 import { useAuctionCancelledActive } from '../../lib/auctionCancelled'
+import type { DotMatrixMessageInput } from '../public/DotMatrixBoard'
+
+const DotMatrixBoard = React.lazy(() => import('../public/DotMatrixBoard'))
+
+const CANCELLED_MESSAGES: DotMatrixMessageInput[] = [
+  { headline: 'AUCTION HAS BEEN CANCELLED!', tone: 'red' },
+  { headline: 'THANK YOU FOR YOUR COOPERATION!', tone: 'green' }
+]
+const CANCELLED_HOLD_MS = 6000
 
 const AuctionCancelledScreen: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
-  // Match the browser UI colour to the black screen while it is showing.
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]')
-    const previous = meta?.getAttribute('content') ?? null
-    meta?.setAttribute('content', '#000000')
-    return () => {
-      if (previous !== null) meta?.setAttribute('content', previous)
-    }
-  }, [])
-
   return (
-    <div
-      data-theme="dark"
-      className="relative flex-1 flex flex-col bg-black text-text selection:bg-white selection:text-black"
-    >
-      <div aria-hidden="true" className="fixed inset-0 z-[-1] bg-black" />
+    <div className="relative flex-1 flex flex-col bg-bg text-text">
+      <div aria-hidden="true" className="fixed inset-0 z-[-1] bg-bg" />
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
       <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       <main className="flex-1 flex items-center justify-center px-6 py-16 text-center">
-        <div role="status" className="max-w-4xl">
-          <h1 className="font-syne font-bold text-[clamp(1.5rem,5.4vw,3.25rem)] leading-[1.15] tracking-[0.04em] text-white">
-            AUCTION HAS BEEN CANCELLED!
-          </h1>
-          <p className="mt-4 sm:mt-6 font-syne font-bold text-[clamp(0.95rem,2.8vw,1.5rem)] leading-snug tracking-[0.08em] text-white/70">
-            THANK YOU FOR YOUR COOPERATION!
-          </p>
+        <div role="status" className="w-full max-w-5xl">
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="w-full aspect-[4/3] sm:aspect-[16/9] min-h-[240px] sm:min-h-[320px] rounded-[14px] border-2 border-[rgba(40,205,150,0.55)] bg-[#0B100D]"
+              />
+            }
+          >
+            <DotMatrixBoard
+              messages={CANCELLED_MESSAGES}
+              holdMs={CANCELLED_HOLD_MS}
+              loop={true}
+              longTextMode="pages"
+              ariaLabel="Auction has been cancelled. Thank you for your cooperation."
+            />
+          </Suspense>
         </div>
       </main>
     </div>
@@ -42,7 +48,7 @@ const AuctionCancelledScreen: React.FC = () => {
 
 /**
  * Wraps the public layout's page outlet. While the admin's "Auction cancelled"
- * switch is on, public auction routes render the black cancelled screen (header
+ * switch is on, public auction routes render the cancelled screen (header
  * and navigation menu intact) instead of the page. The pages themselves are not
  * touched, so switching the setting off brings everything back as it was.
  */
