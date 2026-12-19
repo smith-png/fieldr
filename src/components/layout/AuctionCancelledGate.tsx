@@ -24,12 +24,12 @@ const AuctionCancelledScreen: React.FC = () => {
       <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       <main className="flex-1 flex items-center justify-center px-6 py-16 text-center">
-        <div role="status" className="w-full max-w-5xl">
+        <div role="status" className="w-full max-w-5xl h-[clamp(320px,62dvh,580px)]">
           <Suspense
             fallback={
               <div
                 aria-hidden="true"
-                className="w-full aspect-[4/3] sm:aspect-[16/9] min-h-[240px] sm:min-h-[320px] rounded-[14px] border-2 border-[rgba(40,205,150,0.55)] bg-[#0B100D]"
+                className="w-full h-full rounded-[14px] border-2 border-[rgba(40,205,150,0.55)] bg-[#0B100D]"
               />
             }
           >
@@ -37,6 +37,7 @@ const AuctionCancelledScreen: React.FC = () => {
               messages={messages}
               holdMs={CANCELLED_HOLD_MS}
               variant="projector"
+              fineDots={true}
               palette="page"
               longTextMode="roll"
               loop={true}

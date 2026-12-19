@@ -29,6 +29,7 @@ const BOARD_HEADLINE_WEIGHT = 700 as const
 const BOARD_LABEL_WEIGHT = 600 as const
 const BOARD_COMPACT_WEIGHT = 500 as const
 const COMPACT_MIN_CAP_DOTS = 8
+const COMPACT_FLOOR_CAP_DOTS = 6
 const COMPACT_CAP_ROWS_RATIO = 0.12
 const BOARD_HEADLINE_SPACING = '0.06em'
 const BOARD_LABEL_SPACING = '0.16em'
@@ -39,6 +40,7 @@ const PAGE_MIN_CAP_RATIO = 0.12
 
 const PROJECTOR_TARGET_COLS = 200
 const PROJECTOR_MIN_DOT_PX = 3
+const FINE_MIN_DOT_PX = 1.6
 const PROJECTOR_GAP_RATIO = 0.2
 const PROJECTOR_MIN_CAP_DOTS = 14
 const PROJECTOR_MAX_SINGLE_LINE_RATIO = 0.4
@@ -100,6 +102,8 @@ interface DotMatrixBoardProps {
   shape?: DotMatrixShape
   longTextMode?: DotMatrixLongTextMode
   loop?: boolean
+  /** Smaller dots (projector variant) so more characters fit on narrow screens. */
+  fineDots?: boolean
   ariaLabel?: string
 }
 
@@ -1110,7 +1114,23 @@ function rasterizeProjectorRoll(
     maxCapByLineLimit,
     Math.max(minCapDots, rows * (compact ? COMPACT_CAP_ROWS_RATIO : 0.19))
   )
-  const rollCapH = Math.max(Math.min(minCapDots, maxH), targetRollCapH)
+  let rollCapH = Math.max(Math.min(minCapDots, maxH), targetRollCapH)
+  if (compact) {
+    // Shrink the text just enough that the longest word fits the board without being split.
+    const longestWord = normalizeUpper(message.primary)
+      .split(' ')
+      .reduce((longest, word) => (word.length > longest.length ? word : longest), '')
+    if (longestWord) {
+      const wordWidth = measureSupersampledWidth(
+        rctx,
+        longestWord,
+        font,
+        rollCapH / mainCapRatio,
+        BOARD_HEADLINE_SPACING
+      )
+      if (wordWidth > maxW) rollCapH = Math.max(COMPACT_FLOOR_CAP_DOTS, rollCapH * (maxW / wordWidth))
+    }
+  }
   const rollFontSize = rollCapH / mainCapRatio
 
   const lines = wrapProjectorRollLines(
@@ -2526,7 +2546,8 @@ function computeGridMetrics(
   width: number,
   height: number,
   variant: DotMatrixVariant = 'page',
-  shape: DotMatrixShape = '16:9'
+  shape: DotMatrixShape = '16:9',
+  fineDots = false
 ): GridMetrics {
   const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
   if (shape === 'strip') {
@@ -2568,7 +2589,7 @@ function computeGridMetrics(
     const pad = Math.min(12, Math.max(6, Math.round(Math.min(width, height) * 0.015)))
     const innerW = Math.max(40, width - pad * 2)
     const innerH = Math.max(20, height - pad * 2)
-    const minDotDev = Math.ceil(PROJECTOR_MIN_DOT_PX * dpr)
+    const minDotDev = Math.ceil((fineDots ? FINE_MIN_DOT_PX : PROJECTOR_MIN_DOT_PX) * dpr)
     const rawPitch = innerW / PROJECTOR_TARGET_COLS
     const rawDot = Math.min(rawPitch - 1 / dpr, rawPitch / (1 + PROJECTOR_GAP_RATIO))
     const dotFloor = Math.max(minDotDev, Math.floor(rawDot * dpr))
@@ -2656,6 +2677,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   shape = '16:9',
   longTextMode = 'pages',
   loop = true,
+  fineDots = false,
   ariaLabel,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -2694,6 +2716,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     variant,
     palette,
     shape,
+    fineDots,
     longTextMode,
     loop,
     powerAnimation,
@@ -2760,6 +2783,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     st.variant = variant
     st.palette = palette
     st.shape = shape
+    st.fineDots = fineDots
     st.longTextMode = longTextMode
     st.loop = loop
     st.powerAnimation = powerAnimation
@@ -2767,7 +2791,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     if (visualChanged) {
       engineRef.current?.onConfigChange()
     }
-  }, [safeHoldMs, variant, palette, shape, longTextMode, loop, powerAnimation, prefersReducedMotion])
+  }, [safeHoldMs, variant, palette, shape, fineDots, longTextMode, loop, powerAnimation, prefersReducedMotion])
 
   useEffect(() => {
     const st = stateRef.current
@@ -3423,7 +3447,13 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
         return
       }
 
-      const nextMetrics = computeGridMetrics(Math.round(rawW), Math.round(rawH), st.variant, st.shape)
+      const nextMetrics = computeGridMetrics(
+        Math.round(rawW),
+        Math.round(rawH),
+        st.variant,
+        st.shape,
+        st.fineDots
+      )
 
       // Skip redundant rebuild if an active roll already matches the exact grid dimensions and config
       if (
