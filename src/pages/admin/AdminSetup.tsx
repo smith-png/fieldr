@@ -255,6 +255,38 @@ function areIncrementsEqual(a: number[], b: number[]): boolean {
   return true
 }
 
+type SetupPageKey = 'help_page' | 'about_page' | 'rules_page' | 'privacy_page'
+
+function resolvePageContent(settings: SiteSettings, key: SetupPageKey): PageContentSetting {
+  const page = settings[key] as PageContentSetting | undefined
+  if (page) {
+    return {
+      title: page.title || '',
+      body: page.body || ''
+    }
+  }
+  return {
+    title:
+      key === 'help_page'
+        ? 'Help & Instructions'
+        : key === 'about_page'
+          ? 'About Fieldr'
+          : key === 'privacy_page'
+            ? DEFAULT_PRIVACY_TITLE
+            : '',
+    body: key === 'privacy_page' ? DEFAULT_PRIVACY_BODY : ''
+  }
+}
+
+function createEmptyDirtyPageFields(): Record<SetupPageKey, { title: boolean; body: boolean }> {
+  return {
+    help_page: { title: false, body: false },
+    about_page: { title: false, body: false },
+    rules_page: { title: false, body: false },
+    privacy_page: { title: false, body: false }
+  }
+}
+
 export const AdminSetup: React.FC<AdminSetupProps> = ({
   activeSeason: propActiveSeason,
   teams: propTeams,
@@ -375,11 +407,14 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
 
   // Pages State
   const [siteSettings, setSiteSettings] = useState<SiteSettings>({})
-  const [selectedPageKey, setSelectedPageKey] = useState<'help_page' | 'about_page' | 'rules_page' | 'privacy_page'>('help_page')
+  const [selectedPageKey, setSelectedPageKey] = useState<SetupPageKey>('help_page')
   const [pageTitle, setPageTitle] = useState('')
   const [pageBody, setPageBody] = useState('')
   const [isSavingPage, setIsSavingPage] = useState(false)
   const [isPreviewingPage, setIsPreviewingPage] = useState(false)
+  const dirtyPageFieldsRef = useRef<Record<SetupPageKey, { title: boolean; body: boolean }>>(
+    createEmptyDirtyPageFields()
+  )
 
   // Sports & Roles State
   const [sportsList, setSportsList] = useState<Sport[]>([])
@@ -534,10 +569,13 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
       setSavedRosterSort(loadedRosterSort)
       setRosterSortField(loadedRosterSort.field)
       setRosterSortDirection(loadedRosterSort.direction)
-      const initialPage = settings[selectedPageKey] as PageContentSetting | undefined
-      if (initialPage) {
-        setPageTitle(initialPage.title || '')
-        setPageBody(initialPage.body || '')
+      const resolvedPage = resolvePageContent(settings, selectedPageKey)
+      const dirtyPage = dirtyPageFieldsRef.current[selectedPageKey]
+      if (!dirtyPage.title) {
+        setPageTitle(resolvedPage.title)
+      }
+      if (!dirtyPage.body) {
+        setPageBody(resolvedPage.body)
       }
     } catch (err) {
       logError('Failed to load site settings:', err)
@@ -603,25 +641,36 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
     }
   }
 
-  // Sync inputs when page key changes
+  // Sync inputs when page key changes (only refresh non-dirty fields)
   useEffect(() => {
-    const page = siteSettings[selectedPageKey] as PageContentSetting | undefined
-    if (page) {
-      setPageTitle(page.title || '')
-      setPageBody(page.body || '')
-    } else {
-      setPageTitle(
-        selectedPageKey === 'help_page'
-          ? 'Help & Instructions'
-          : selectedPageKey === 'about_page'
-            ? 'About Fieldr'
-            : selectedPageKey === 'privacy_page'
-              ? DEFAULT_PRIVACY_TITLE
-              : ''
-      )
-      setPageBody(selectedPageKey === 'privacy_page' ? DEFAULT_PRIVACY_BODY : '')
+    const resolved = resolvePageContent(siteSettings, selectedPageKey)
+    const dirty = dirtyPageFieldsRef.current[selectedPageKey]
+    if (!dirty.title) {
+      setPageTitle(resolved.title)
+    }
+    if (!dirty.body) {
+      setPageBody(resolved.body)
     }
   }, [selectedPageKey, siteSettings])
+
+  const handleSelectPageKey = (nextKey: SetupPageKey) => {
+    if (nextKey === selectedPageKey) return
+    dirtyPageFieldsRef.current[selectedPageKey] = { title: false, body: false }
+    dirtyPageFieldsRef.current[nextKey] = { title: false, body: false }
+    setSelectedPageKey(nextKey)
+  }
+
+  const handlePageTitleChange = (value: string) => {
+    setPageTitle(value)
+    const saved = resolvePageContent(siteSettings, selectedPageKey)
+    dirtyPageFieldsRef.current[selectedPageKey].title = value !== saved.title
+  }
+
+  const handlePageBodyChange = (value: string) => {
+    setPageBody(value)
+    const saved = resolvePageContent(siteSettings, selectedPageKey)
+    dirtyPageFieldsRef.current[selectedPageKey].body = value !== saved.body
+  }
 
   // Handle Carousel Save
   const handleSaveCarouselItem = async (e: React.FormEvent) => {
@@ -1153,6 +1202,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
         body: pageBody.trim()
       }
       await updateSiteSetting(selectedPageKey, payload)
+      dirtyPageFieldsRef.current[selectedPageKey] = { title: false, body: false }
       setSiteSettings((prev) => ({ ...prev, [selectedPageKey]: payload }))
       showToast('Page content saved', 'success')
     } catch (err) {
@@ -3016,7 +3066,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                       type="button"
                       role="radio"
                       aria-checked={isSelected}
-                      onClick={() => setSelectedPageKey(opt.value)}
+                      onClick={() => handleSelectPageKey(opt.value)}
                       className={`min-h-[32px] px-3.5 py-1 rounded-full text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-btn-bg text-btn-fg font-medium'
@@ -3042,7 +3092,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   id="setup-page-title"
                   type="text"
                   value={pageTitle}
-                  onChange={(e) => setPageTitle(e.target.value)}
+                  onChange={(e) => handlePageTitleChange(e.target.value)}
                   required={selectedPageKey !== 'rules_page'}
                   placeholder={selectedPageKey === 'rules_page' ? 'Shown above the text on the Rules page' : undefined}
                   className="w-full min-h-[44px] bg-bg border border-border rounded-2xl px-4 py-2.5 text-sm text-text focus:outline-none focus:border-accent-bright"
@@ -3076,7 +3126,7 @@ export const AdminSetup: React.FC<AdminSetupProps> = ({
                   <textarea
                     id="setup-page-body"
                     value={pageBody}
-                    onChange={(e) => setPageBody(e.target.value)}
+                    onChange={(e) => handlePageBodyChange(e.target.value)}
                     rows={8}
                     placeholder="Enter markdown or plain text..."
                     className="w-full bg-bg border border-border rounded-2xl p-4 text-sm text-text focus:outline-none focus:border-accent-bright leading-relaxed resize-y font-sans font-light"

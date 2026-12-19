@@ -1,4 +1,5 @@
 import { Chess } from 'chess.js';
+import { formatMoveNotation } from './notation';
 import { renderPieceSvgInnerHtml } from './pieceSprites';
 import syne500Woff2 from '@fontsource/syne/files/syne-latin-500-normal.woff2?inline';
 import syne600Woff2 from '@fontsource/syne/files/syne-latin-600-normal.woff2?inline';
@@ -189,14 +190,6 @@ export function computeMaterialHistory(history: ChessMoveRecord[]): MaterialPoin
   }
 
   return points;
-}
-
-export function formatMoveNotation(san?: string, flags?: string): string | undefined {
-  if (!san) return undefined;
-  if (flags?.includes('e') && !san.includes('e.p.')) {
-    return `${san} e.p.`;
-  }
-  return san;
 }
 
 export function buildChessReportData(input: ChessReportInput): ChessReportData {

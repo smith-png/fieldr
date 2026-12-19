@@ -6,6 +6,33 @@
 
 ---
 
+## Decisions Applied, 18 Dec 2026
+
+All approved cleanup and reliability decisions (**A–G**) from **Questions for Decision** have been applied and verified, followed by syncing the System Map (`src/pages/public/systemMapData.ts`, `src/pages/public/systemMapJourneys.ts`) and reference docs:
+
+- **A) D6 (Arcade prototype):** Deleted `src/pages/ArcadePage.tsx`, `src/lib/arcade/{game,nets,rally,stage,toss}.ts`, and `src/lib/arcade/arcade.test.ts` (10 tests), and removed unused `stagePillClass` from `src/components/stage/StageControls.tsx` (preserving `StageBtn`/`StageIconBtn` used by `CubePage`, `ChessPage`, and `Game1024Page`). Cleared all 3 `tsc --noEmit` errors.
+- **B) D7 (Campus Dash prototype):** Deleted `src/pages/CampusPage.tsx`, `src/lib/campus/{animation,camera,campus.test,character,controls,scene,types}.ts` (8 tests), and `public/models/campus/*` (~11.8 MB). Kept `three` and shared dependencies used by `/cube`, `/chess`, and Projector Holo. Removed remaining Campus references across docs (`vercel.json`, `middleware.ts`, and `src/lib/seoRoutes.ts` had none).
+- **C) D8 (Manual OG icon generator):** Kept `scripts/generate-og-icons.mjs` and `@resvg/resvg-js`. Added `"og:icons": "node scripts/generate-og-icons.mjs"` to `package.json` `scripts` (without adding it to `build`).
+- **D) B3 (Legacy SW cleanup):** Removed `LEGACY_SW_CLEANUP_KEY` and `cleanupLegacyServiceWorkers()` from `src/main.tsx`. Kept font imports, CSS, and `<App />` mount unchanged.
+- **E) C4 (`AdminSetup` unsaved Markdown guard):** Added per-field dirty tracking (`title` and `body` across `help_page`, `about_page`, `rules_page`, `privacy_page`) in `src/pages/admin/AdminSetup.tsx` so realtime `site_settings` updates refresh only non-dirty fields, while saving or switching tabs clears the dirty flags. Zero visual change.
+- **F) D9 (`formatMoveNotation` split):** Extracted `formatMoveNotation` from `src/lib/chess/report.ts` into `src/lib/chess/notation.ts` and updated imports in `src/pages/ChessPage.tsx` and `src/lib/chess/report.ts` so `report.ts` stays cleanly lazy-loaded and Vite's `[INEFFECTIVE_DYNAMIC_IMPORT]` warning is gone.
+- **G) Left as is (noted for reference):** `B4` (`ownerOverview.players_bought` fallback), `B6` (duplicate Admin confetti trigger), `B7` (`src/lib/data.ts` barrel), `C2` (Projector `usePublicResults()` poller & 5 channels), `C5` (`inlineEntryCss`), `C10` (5 remaining `react-hooks/exhaustive-deps` warnings), `C13` (`AdminSetup.tsx` size), `C14` (`ProjectorPage.tsx` & `DotMatrixBoard.tsx` size), `D10` (other files over 1,500 lines), and dormant registration email DB columns/RPC (`email`, `notify_consent`, `notified_at`, `notify_error`, `admin_get_registration_contacts`).
+
+### Before vs After (18 Dec 2026 Decisions Pass)
+
+| Check | Command | Baseline (18 Dec) | After Safe Cleanup (18 Dec) | After Decisions A–G (18 Dec) | Exit |
+| --- | --- | --- | --- | --- | :---: |
+| TypeScript | `npx tsc --noEmit` | 3 errors (`ArcadePage.tsx:125`) | 3 errors (`ArcadePage.tsx:125`) | **0 errors** | 0 |
+| ESLint | `npx eslint src` | 1 error, 7 warnings | 0 errors, 5 warnings | **0 errors, 5 warnings** | 0 |
+| Unit Tests | `npx vitest run` | 28 files, 326 tests | 28 files, 326 tests | **26 files, 308 tests passed** | 0 |
+| Unused Code Scan | `npx --yes knip --no-progress` | 8 files, 2 devDeps, 51 exports, 21 types, 1 duplicate | 7 files, 2 devDeps, 20 exports, 8 types, 0 duplicates | **0 files, 1 devDep (`@typescript/typescript6` shim), 1 export (`getCanonicalUrl` for `build-og-pages.mjs`), 0 types, 0 duplicates** | 1* |
+| Production Build | `npx vite build` | 18.19s; `dist/` = 19 MB; `dist/index.html` = 214 KB | 8.62s; `dist/` = 19 MB; `dist/index.html` = 214 KB | **4.60s; `dist/` = 7.4 MB; `dist/index.html` = 211 KB** *(0 dynamic-import warnings)* | 0 |
+| `public/` Size | `du -sh public/` | 13 MB | 13 MB | **1.2 MB** | — |
+
+*\*`knip` exit code 1 reflects only the known ESLint TS6 shim `devDependency` (`@typescript/typescript6`) and `getCanonicalUrl` (used dynamically by `scripts/build-og-pages.mjs`).*
+
+---
+
 ## Follow-Up Audit, 18 Dec 2026
 
 ### Baseline vs Previous (11 Dec 2026 -> 18 Dec 2026)
@@ -38,12 +65,12 @@
 | ID | Item | Status (18 Dec 2026) | Evidence (`file:line`) |
 | --- | --- | --- | --- |
 | **A6** | Unreferenced `/public/images` JPEGs (`about.jpg`, `help.jpg`, `desktop.jpg`, `mobile.jpg`) | **Now done** | All 4 JPEGs are no longer present in `public/images/` (`find public -type f`). Only doc notes in `docs/PROJECT_REFERENCE.md:71, 747` remain to sync. |
-| **B3** | Transitional PWA cleanup (`cleanupLegacyServiceWorkers`) | **Still open** *(Needs Decision)* | `src/main.tsx:21-75` still executes `cleanupLegacyServiceWorkers()` gated by `fieldr_legacy_sw_cleaned_v1`. Leave untouched unless approved. |
+| **B3** | Transitional PWA cleanup (`cleanupLegacyServiceWorkers`) | **Done (18 Dec 2026)** | Removed `LEGACY_SW_CLEANUP_KEY` and `cleanupLegacyServiceWorkers()` from `src/main.tsx`. |
 | **B4** | Defensive `players_bought` fallback & `owner_shortlist` doc note | **Still open** *(Needs Decision)* | `src/pages/public/SeasonTeamDetailPage.tsx:625` still checks `ownerOverview.players_bought` in the live `owner_team_overview` RPC fallback chain. Leave untouched. |
 | **B6** | Duplicate Confetti trigger controls in Admin UI | **Still open** *(Needs Decision)* | `src/pages/admin/AdminLayout.tsx:281` (`AdminConfettiButton`) and `src/pages/admin/AdminSetup.tsx:2897-2907` (`handleTestConfettiOnProjector` at `AdminSetup.tsx:1116`) both remain active. Leave untouched. |
 | **B7** | Thin `src/lib/data.ts` barrel shim used inconsistently | **Still open** *(Needs Decision)* | `src/lib/data.ts:1-2` is still imported by ~21 admin/public files (`AdminPage`, `AdminAuction`, `AdminSetup`, `AdminProjectorControl`, `RegisterPage`, `ReelsPage`, etc.) while newer files import `src/lib/data/<domain>`. |
 | **C2** | Projector overlapping `usePublicResults()`, 5 Realtime channels, 30s `site_settings` poller | **Still open** *(Needs Decision)* | `src/components/projector/AuctionTicker.tsx:2, 69` and `src/components/projector/SummaryScene.tsx:2, 189` still call `usePublicResults()`; `src/pages/public/ProjectorPage.tsx:1075-1077` still polls `readIdleStyleOnce()` every 30s. |
-| **C4** | `AdminSetup` realtime subscription overwrites unsaved Markdown edits | **Still open** *(Needs Decision)* | `src/pages/admin/AdminSetup.tsx:584-586` (`useAdminRealtimeTopics(['site_settings'], ...)`) still calls `loadSettings()` unconditionally. |
+| **C4** | `AdminSetup` realtime subscription overwrites unsaved Markdown edits | **Done (18 Dec 2026)** | `src/pages/admin/AdminSetup.tsx` now tracks per-field dirty flags (`dirtyPageFieldsRef`) for `help_page`, `about_page`, `rules_page`, and `privacy_page`; realtime updates refresh only non-dirty fields and saving/tab switching clears flags. |
 | **C5** | `inlineEntryCss` bloats `dist/index.html` (214 KB) & duplicates emitted CSS | **Still open** *(Needs Decision)* | `vite.config.ts:12-32` still inlines `dist/assets/index-*.css` (`211 KB`) into `dist/index.html` (`214 KB`). |
 | **C10** | 7 ESLint `react-hooks/exhaustive-deps` warnings | **Partially Done (2/7 fixed — 18 Dec; 5 Needs Decision)** | Fixed `ProjectorPage.tsx:1201` (`readConfettiFallSpeedOnce` added to deps) and `AdminAuction.tsx:419` (`stagePlayer?.id` guard matches dep). 5 async initialiser/mount warnings remain (`AdminSetup.tsx:578`, `PlayerProfilePage.tsx:159`, `SeasonTeamDetailPage.tsx:323, 478`, `TeamsPage.tsx:149`). |
 | **C13** | `AdminSetup.tsx` monolith size | **Still open** *(Deferred)* | Grew from 2,939 to **3,444 lines** (`AdminSetup-*.js` 105.07 kB). Deferred by guardrail. |
@@ -58,11 +85,11 @@
 | **D3** | Duplicate `Skeleton` re-export alias of `SkeletonBlock` | `src/components/ui/Skeleton.tsx:19`, `src/components/ui/index.ts:10` (0 callers import `Skeleton`) | **Safe** | **Done (18 Dec 2026):** Removed `export const Skeleton = SkeletonBlock`. |
 | **D4** | 4 dead unused symbols (`FACE_LETTER_BY_INDEX`, `MOTION_DURATION`, `MOTION_SPRING`, `SyncRequestPayload`) + internal-only `export` modifiers | `src/lib/motionTokens.ts`, `src/lib/cube/*`, `src/lib/chess/*`, `src/lib/auctionCancelled.ts`, `src/lib/exportSort.ts`, `src/lib/playerList.ts`, `src/lib/seoRoutes.ts`, `src/lib/status/*`, `src/lib/data/queueProposals.ts`, `src/lib/game1024/engine.ts`, `src/pages/Game1024Page.tsx`, `src/components/ui/ActionMenu.tsx`, `src/components/public/{StadiumRing,StatusChart}.tsx` (`getCanonicalUrl` kept exported for `scripts/build-og-pages.mjs`) | **Safe** | **Done (18 Dec 2026):** Deleted the 4 unreferenced declarations and dropped unused `export` modifiers on internal-only symbols. |
 | **D5** | Unreferenced HTML snapshot in `public/assets/aistudio/` | `public/assets/aistudio/Fieldr_System_Map__1__3d5867b0.html` (18 KB; 0 references anywhere) | **Safe** | **Done (18 Dec 2026):** Deleted `public/assets/aistudio/Fieldr_System_Map__1__3d5867b0.html` (and empty `public/assets/aistudio`). |
-| **D6** | Disconnected Arcade prototype (`ArcadePage.tsx`, `src/lib/arcade/*`, `stagePillClass`) with 3 `tsc` errors | `src/pages/ArcadePage.tsx:11,21,125` (`StageIcon.{coin,bat,ball}` missing on `src/components/stage/StageControls.tsx:35-102`), unrouted in `src/App.tsx`; `rally.ts`/`stage.ts` imported by `arcade.test.ts` (10 tests) | **Needs Decision** | Decide whether to wire `/toss`, `/nets`, `/rally` into `App.tsx` (and restore the 3 `StageIcon` glyphs) or delete `ArcadePage.tsx`, `src/lib/arcade/*`, and `stagePillClass`. |
-| **D7** | Disconnected Campus Dash prototype (`CampusPage.tsx`, `src/lib/campus/*`, `public/models/campus/*`, ~11 MB) | `src/pages/CampusPage.tsx:13-14`, `src/lib/campus/scene.ts` (unrouted in `src/App.tsx`); `src/lib/campus/{animation,camera,character,controls,types}.ts` tested by `campus.test.ts` (8 tests) using `public/models/campus/*` | **Needs Decision** | Decide whether to wire `/campus` into `src/App.tsx` or delete `CampusPage.tsx`, `src/lib/campus/*`, and `public/models/campus/*`. |
-| **D8** | Manual OG icon generator script (`scripts/generate-og-icons.mjs`) & `@resvg/resvg-js` | `scripts/generate-og-icons.mjs:1-91`, `package.json:40` (flagged by `knip`; not wired into `package.json` scripts; generated `public/images/og/*.png` are committed) | **Needs Decision** | Keep for offline OG PNG regeneration (or add an npm script), or remove both if PNGs are final. |
-| **D9** | Ineffective dynamic import of `src/lib/chess/report.ts` in `ChessPage.tsx` | `src/pages/ChessPage.tsx:77` (static `formatMoveNotation`) + `ChessPage.tsx:1616` (dynamic `downloadChessReportHtml`); triggers Vite `[INEFFECTIVE_DYNAMIC_IMPORT]` warning | **Needs Decision** | Split `formatMoveNotation` into a tiny helper or import both statically so the warning disappears. |
-| **D10** | 10 additional files exceeding 1,500 lines (beyond `C13`–`C14`) | `ChessPage.tsx` (2,706), `AdminProjectorControl.tsx` (2,620), `campus/character.ts` (2,171), `systemMapData.ts` (2,082), `AdminAuction.tsx` (1,839), `boardScene.ts` (1,743), `SystemMapPage.tsx` (1,696), `SeasonTeamDetailPage.tsx` (1,680), `AdminPlayers.tsx` (1,619), `AdminTeams.tsx` (1,593), `AdminRegistrationsTab.tsx` (1,534) | **Needs Decision** | Defer splitting until active feature work touches each area. |
+| **D6** | Disconnected Arcade prototype (`ArcadePage.tsx`, `src/lib/arcade/*`, `stagePillClass`) with 3 `tsc` errors | `src/pages/ArcadePage.tsx`, `src/lib/arcade/*`, `src/components/stage/StageControls.tsx` (`stagePillClass`) | **Done** | **Done (18 Dec 2026):** Deleted `ArcadePage.tsx`, `src/lib/arcade/*` (incl. `arcade.test.ts`), and `stagePillClass`. |
+| **D7** | Disconnected Campus Dash prototype (`CampusPage.tsx`, `src/lib/campus/*`, `public/models/campus/*`, ~11.8 MB) | `src/pages/CampusPage.tsx`, `src/lib/campus/*`, `public/models/campus/*` | **Done** | **Done (18 Dec 2026):** Deleted `CampusPage.tsx`, `src/lib/campus/*` (incl. `campus.test.ts`), and `public/models/campus/*`; kept `three`. |
+| **D8** | Manual OG icon generator script (`scripts/generate-og-icons.mjs`) & `@resvg/resvg-js` | `scripts/generate-og-icons.mjs`, `package.json` | **Done** | **Done (18 Dec 2026):** Kept script & package; wired `"og:icons": "node scripts/generate-og-icons.mjs"` in `package.json` (not in `build`). |
+| **D9** | Ineffective dynamic import of `src/lib/chess/report.ts` in `ChessPage.tsx` | `src/lib/chess/notation.ts`, `src/lib/chess/report.ts`, `src/pages/ChessPage.tsx` | **Done** | **Done (18 Dec 2026):** Split `formatMoveNotation` into `src/lib/chess/notation.ts`; dynamic `report.ts` import now builds cleanly without warning. |
+| **D10** | 9 additional files exceeding 1,500 lines (beyond `C13`–`C14`; `campus/character.ts` removed in `D7`) | `ChessPage.tsx` (2,707), `AdminProjectorControl.tsx` (2,620), `systemMapData.ts` (2,100+), `AdminAuction.tsx` (1,839), `boardScene.ts` (1,743), `SystemMapPage.tsx` (1,697), `SeasonTeamDetailPage.tsx` (1,680), `AdminPlayers.tsx` (1,619), `AdminTeams.tsx` (1,593), `AdminRegistrationsTab.tsx` (1,534) | **Needs Decision** | Left as is: defer splitting until active feature work touches each area. |
 
 ### Baseline vs After (Phase 3 — 18 Dec 2026)
 
@@ -214,11 +241,9 @@
 - **Evidence:** Verification date was 4 Dec 2026; Section 3 and Section 9 omitted `AdminConfettiButton`, `SquadAlertsTable`, and `src/components/admin/auction/{QueueTable,BidHistoryTable,RecentSalesTable}.tsx` (plus the Squad Alerts feature). `README.md` was re-verified and matches current code.
 - **Action Taken:** Updated the verification date and Sections 3 & 9 in `docs/PROJECT_REFERENCE.md`.
 
-### B3 — PWA leftover (`cleanupLegacyServiceWorkers`) — **Needs Decision**
-- **File:Line:** `src/main.tsx:21-75`
-- **Evidence:** `src/main.tsx` runs `cleanupLegacyServiceWorkers()` on every boot (gated by `fieldr_legacy_sw_cleaned_v1`) to unregister legacy service workers. (`index.html` now links `apple-touch-icon` to `icon-180.png`, and the unreferenced `public/images/icons/icon-192.png` and `icon-512.png` files were deleted on 8 Dec 2026.)
-- **Confidence:** Unsure *(retaining `cleanupLegacyServiceWorkers` helps returning devices that have not visited since PWA removal)* | **Risk:** Low
-- **Status:** Left untouched — see **Questions for Decision (#2)**.
+### B3 — PWA leftover (`cleanupLegacyServiceWorkers`) — **Done (18 Dec 2026)**
+- **File:Line:** `src/main.tsx`
+- **Action Taken:** Removed `LEGACY_SW_CLEANUP_KEY` and `cleanupLegacyServiceWorkers()` from `src/main.tsx`. (`index.html` retains `apple-touch-icon` pointing to `icon-180.png`.)
 
 ### B4 — Defensive `players_bought` fallback & `owner_shortlist` doc note — **Needs Decision**
 - **File:Line:** `src/pages/public/SeasonTeamDetailPage.tsx:1013`, `docs/PROJECT_REFERENCE.md:118, 167, 491`
@@ -268,10 +293,9 @@
 - **Remaining:** `AdminPage.tsx` still passes full 6-table `onRefresh={loadAllData}` to admin tabs where slice-specific refreshes (`refreshTeamsOnly`, `refreshPlayersOnly`, `refreshSeasonsOnly`) would suffice.
 - **Confidence:** Certain | **Risk:** Medium
 
-### C4 — `AdminSetup` realtime subscription can overwrite unsaved Markdown edits — **Open**
-- **File:Line:** `src/pages/admin/AdminSetup.tsx:494-496`
-- **Evidence:** `useAdminRealtimeTopics(['site_settings'], () => { void loadSettings() })` reloads `site_settings` unconditionally, which can overwrite dirty local Markdown drafts if another admin saves a different `site_settings` key.
-- **Confidence:** Likely | **Risk:** Medium
+### C4 — `AdminSetup` realtime subscription overwrites unsaved Markdown edits — **Done (18 Dec 2026)**
+- **File:Line:** `src/pages/admin/AdminSetup.tsx`
+- **Action Taken:** Added per-field dirty tracking (`dirtyPageFieldsRef` for `title` and `body` per public Markdown page `help_page`, `about_page`, `rules_page`, `privacy_page`). Realtime `site_settings` updates now refresh only non-dirty fields; saving or switching tabs clears the dirty flags.
 
 ### C5 — `inlineEntryCss` bloats `dist/index.html` to 171 KB & duplicates emitted CSS — **Needs Decision**
 - **File:Line:** `vite.config.ts:12-32`, `src/index.css` (169 KB compiled)
@@ -327,28 +351,25 @@
 | Category | Total Tracked | Done | Partial | Open | Needs Decision |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | **A. Dead Code** | 6 (`A1`–`A6`) | 6 (`A1`–`A6`) | 0 | 0 | 0 |
-| **B. Stale Code & Docs** | 7 (`B1`–`B7`) | 3 (`B1`, `B2`, `B5`) | 0 | 0 | 4 (`B3`, `B4`, `B6`, `B7`) |
-| **C. Optimisation Candidates** | 10 (`C2`–`C5`, `C9`–`C14`) | 3 (`C9`, `C11`, `C12`; prior `C1`, `C6`–`C8` done) | 2 (`C3`, `C10`) | 2 (`C13`, `C14`) | 3 (`C2`, `C4`, `C5`) |
-| **D. Follow-Up Audit (18 Dec)** | 10 (`D1`–`D10`) | 5 (`D1`–`D5`) | 0 | 0 | 5 (`D6`–`D10`) |
-| **Total** | **33** | **17** | **2** | **2** | **12** |
+| **B. Stale Code & Docs** | 7 (`B1`–`B7`) | 4 (`B1`, `B2`, `B3`, `B5`) | 0 | 0 | 3 (`B4`, `B6`, `B7`) |
+| **C. Optimisation Candidates** | 10 (`C2`–`C5`, `C9`–`C14`) | 4 (`C4`, `C9`, `C11`, `C12`; prior `C1`, `C6`–`C8` done) | 2 (`C3`, `C10`) | 2 (`C13`, `C14`) | 2 (`C2`, `C5`) |
+| **D. Follow-Up Audit (18 Dec)** | 10 (`D1`–`D10`) | 9 (`D1`–`D9`) | 0 | 0 | 1 (`D10`) |
+| **Total** | **33** | **23** | **2** | **2** | **6** |
 
 ---
 
 ## Questions for Decision
 
-1. **Disconnected Arcade prototype & 3 `tsc` errors (`D6`):** Should `/toss`, `/nets`, and `/rally` be wired into `src/App.tsx` (with missing `StageIcon.{coin,bat,ball}` added in `src/components/stage/StageControls.tsx`), or should `src/pages/ArcadePage.tsx`, `src/lib/arcade/*`, and `stagePillClass` be deleted?
-2. **Disconnected Campus Dash prototype (`D7` — ~11 MB in `public/models/campus/`):** Should `/campus` be wired into `src/App.tsx`, or should `src/pages/CampusPage.tsx`, `src/lib/campus/*`, and `public/models/campus/*` be removed?
-3. **Manual OG icon generator script (`D8` — `@resvg/resvg-js`):** Keep `scripts/generate-og-icons.mjs` and `@resvg/resvg-js` for future OG PNG regeneration, or delete both since all 10 `public/images/og/*.png` assets are committed?
-4. **Legacy PWA service-worker cleanup (`B3`):** Remove `cleanupLegacyServiceWorkers()` in `src/main.tsx:21-75` now that returning PWA clients have had time to visit, or retain it a little longer?
-5. **Owner Panel `players_bought` fallback (`B4`):** Does the live `owner_team_overview` RPC ever emit `players_bought`, or can the defensive fallback key in `src/pages/public/SeasonTeamDetailPage.tsx:625` be removed?
-6. **Duplicate Confetti trigger (`B6`):** Keep both the floating top-right `AdminConfettiButton` (`AdminLayout.tsx:281`) and "Test on projector" (`AdminSetup.tsx:2897`) for speed testing beside the slider, or remove the one in `AdminSetup`?
-7. **Inconsistent `src/lib/data.ts` barrel shim (`B7`):** Standardise all ~21 callers onto direct `src/lib/data/<domain>` imports and remove `src/lib/data.ts`, or leave as-is?
-8. **Projector poller & channel consolidation (`C2`):** Feed live `players` and `teams` from `ProjectorPage` into `AuctionTicker` and `SummaryScene` (retiring `usePublicResults()` on `/projector`) and multiplex the realtime channels?
-9. **`AdminSetup` unsaved Markdown protection (`C4`):** Guard `loadSettings()` in `src/pages/admin/AdminSetup.tsx:584-586` against overwriting dirty Markdown drafts on realtime `site_settings` updates?
-10. **CSS inlining in `vite.config.ts` (`C5`):** Keep `inlineEntryCss` (214 KB `dist/index.html`) for single-request first paint, or switch to standard cached `index-*.css`?
-11. **Remaining 5 `react-hooks/exhaustive-deps` async fetch warnings (`C10`):** Wrap/stabilise the mount & fetch callbacks in `AdminSetup.tsx:578`, `PlayerProfilePage.tsx:159`, `SeasonTeamDetailPage.tsx:323,478`, and `TeamsPage.tsx:149`, or leave them as intentional mount/key-driven effects?
-12. **Chess report dynamic import warning (`D9`) & large files (`C13`, `C14`, `D10`):** Split `formatMoveNotation` out of `src/lib/chess/report.ts` to clear `[INEFFECTIVE_DYNAMIC_IMPORT]`, and confirm whether monolith splits stay deferred until active feature work.
-13. **Unused live DB email-notification schema objects (carried forward):** Keep dormant `registrations` email columns (`email`, `notify_consent`, `notified_at`, `notify_error`) and `admin_get_registration_contacts` RPC in live Supabase, or retire in a future migration?
+*(Resolved items `D6`, `D7`, `D8`, `B3`, `C4`, and `D9` were completed on 18 Dec 2026 and removed from open questions; items `B4`, `B6`, `B7`, `C2`, `C5`, remaining `C10`, `C13`, `C14`, `D10`, and dormant email DB objects were left as is.)*
+
+1. **Owner Panel `players_bought` fallback (`B4`):** Does the live `owner_team_overview` RPC ever emit `players_bought`, or can the defensive fallback key in `src/pages/public/SeasonTeamDetailPage.tsx:625` be removed later?
+2. **Duplicate Confetti trigger (`B6`):** Keep both the floating top-right `AdminConfettiButton` (`AdminLayout.tsx:281`) and "Test on projector" (`AdminSetup.tsx:2897`) for speed testing beside the slider, or remove the one in `AdminSetup`?
+3. **Inconsistent `src/lib/data.ts` barrel shim (`B7`):** Standardise all ~21 callers onto direct `src/lib/data/<domain>` imports and remove `src/lib/data.ts`, or leave as-is?
+4. **Projector poller & channel consolidation (`C2`):** Feed live `players` and `teams` from `ProjectorPage` into `AuctionTicker` and `SummaryScene` (retiring `usePublicResults()` on `/projector`) and multiplex the realtime channels?
+5. **CSS inlining in `vite.config.ts` (`C5`):** Keep `inlineEntryCss` (~211 KB `dist/index.html`) for single-request first paint, or switch to standard cached `index-*.css`?
+6. **Remaining 5 `react-hooks/exhaustive-deps` async fetch warnings (`C10`):** Wrap/stabilise the mount & fetch callbacks in `AdminSetup.tsx:616`, `PlayerProfilePage.tsx:159`, `SeasonTeamDetailPage.tsx:323,478`, and `TeamsPage.tsx:149`, or leave them as intentional mount/key-driven effects?
+7. **Large files (`C13`, `C14`, `D10`):** Confirm whether monolith splits stay deferred until active feature work touches each area.
+8. **Unused live DB email-notification schema objects (carried forward):** Keep dormant `registrations` email columns (`email`, `notify_consent`, `notified_at`, `notify_error`) and `admin_get_registration_contacts` RPC in live Supabase, or retire in a future migration?
 
 ---
 

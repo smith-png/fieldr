@@ -136,7 +136,7 @@ const GROUP_DEFINITIONS: readonly GroupDefinition[] = [
     id: 'public',
     code: '01',
     label: 'Public Surfaces',
-    summary: 'Home, rosters, teams, live results, athlete & reel status, docs, and /status'
+    summary: 'Home, rosters, teams, live results, athlete & reel status, docs, player list, games, and /status'
   },
   {
     id: 'owner',
@@ -244,7 +244,39 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Rules, Handbook & Info',
     file: 'src/pages/public/RulesPage.tsx',
     description:
-      'Published rules PDFs, access-coded HandbookPage & PlayerListPage (/player-list export + queue proposals), CreditsPage with PNG export, SupportPage contacts, and Help/About/Privacy Markdown pages (ContentPage.tsx).',
+      'Published rules PDFs, access-coded HandbookPage, CreditsPage with PNG export, SupportPage contacts, and Help/About/Privacy Markdown pages (ContentPage.tsx).',
+    g: 'public'
+  },
+  {
+    id: 'playerlist',
+    label: 'Player List & Proposals',
+    file: 'src/pages/public/PlayerListPage.tsx',
+    description:
+      'Unlisted code-gated player export (/player-list) with drag-and-drop custom ordering, PDF download (playerListPdf.ts), and Send to admin queue proposals into the Auction Room.',
+    g: 'public'
+  },
+  {
+    id: 'cube',
+    label: '3D Cube (/cube)',
+    file: 'src/pages/CubePage.tsx',
+    description:
+      'Standalone noindex WebGL Three.js puzzle (lib/cube engine, scene, guide, session stats, StageControls, confetti burst, and lazy jsPDF report.ts).',
+    g: 'public'
+  },
+  {
+    id: 'chess',
+    label: '3D Chess (/chess)',
+    file: 'src/pages/ChessPage.tsx',
+    description:
+      'Standalone noindex 2D/3D Three.js chess with Web Worker AI (aiSearch), hints, clock, online lobby/matches (onlineClient/onlineLogic), notation helper, and lazy HTML report export.',
+    g: 'public'
+  },
+  {
+    id: 'game1024',
+    label: '1024 Tile Game (/1024)',
+    file: 'src/pages/Game1024Page.tsx',
+    description:
+      'Standalone noindex 4x4 sliding tile puzzle driven by game1024/engine.ts, keyboard/swipe controls, localStorage save, and confetti.',
     g: 'public'
   },
   {
@@ -346,7 +378,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Projector Control',
     file: 'src/pages/admin/AdminProjectorControl.tsx',
     description:
-      'Admin remote for idle style, auction ticker toggle, summary sport & speed, live text banner, photo overlays, single/auto teams & player slideshows, Credits skip, and Holo.',
+      'Admin remote for idle style, auction ticker toggle, Summary scene sport filter (projector_state.auto_sport) & speed, live text banner, photo overlays, single/auto teams & player slideshows, Credits skip, and Holo.',
     g: 'projector'
   },
   {
@@ -354,7 +386,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Projector Board',
     file: 'src/pages/public/ProjectorPage.tsx',
     description:
-      'Full-screen venue display (/projector, admin/projector gated) synced in real time across all 12 PROJECTOR_MODES with projector theme toggle and ConnectionDot.',
+      'Full-screen venue display (/projector, admin/projector gated) synced in real time across PROJECTOR_MODES (with Summary auto_sport filter), projector theme toggle, and ConnectionDot.',
     g: 'projector'
   },
   {
@@ -362,7 +394,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Broadcast Scenes & Ticker',
     file: 'src/components/projector/IdleBoard.tsx',
     description:
-      'IdleBoard (Classic & Dot Board), AuctionTicker, SecuredSequence, SummaryScene (all or per-sport), CreditsScene, and ProjectorConfetti celebration bursts.',
+      'IdleBoard (Classic & Dot Board), AuctionTicker, SecuredSequence, SummaryScene (all sports or single-sport via projector_state.auto_sport), CreditsScene, and ProjectorConfetti celebration bursts.',
     g: 'projector'
   },
   {
@@ -396,7 +428,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Auction, Projector & Logs',
     file: 'src/lib/data/auction.ts',
     description:
-      'Atomic auction, queue & queueProposals RPC wrappers, projector.ts stage subscriptions and broadcast/confetti/skip RPCs, and logs.ts activity feed queries.',
+      'Atomic auction, queue & queueProposals RPC wrappers, projector.ts stage & auto_sport state/RPCs, confetti/skip triggers, and logs.ts activity feed queries.',
     g: 'data'
   },
   {
@@ -438,7 +470,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'App Shell & Routing',
     file: 'src/App.tsx',
     description:
-      'Entry bootstrap (main.tsx), static HomePage, lazyWithRetry routes (plus standalone /1024, /cube, /chess), ErrorBoundary, ScrollToTop, SiteFooter, and @vercel/analytics.',
+      'Entry bootstrap (main.tsx), static HomePage, lazyWithRetry routes (public, /player-list, standalone /cube, /chess, /1024, admin, owner, projector), ErrorBoundary, ScrollToTop, SiteFooter, and @vercel/analytics.',
     g: 'shared'
   },
   {
@@ -573,7 +605,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'ESLint, TypeScript & Vitest',
     file: 'eslint.config.js, vitest.config.ts',
     description:
-      'TypeScript 7 typecheck (tsc --noEmit), ESLint 10 with @typescript/typescript6 shim, and Vitest 5 unit suite (28 files, 326 tests).',
+      'TypeScript 7 typecheck (tsc --noEmit), ESLint 10 with @typescript/typescript6 shim, and Vitest 5 unit suite (26 files, 308 tests).',
     g: 'tooling'
   }
 ]
@@ -583,6 +615,10 @@ const RAW_EDGES: readonly RawEdge[] = [
   { from: 'app', to: 'auth', label: 'provides auth & guards' },
   { from: 'app', to: 'ui', label: 'wraps theme, toasts & motion' },
   { from: 'app', to: 'home', label: 'routes public pages' },
+  { from: 'app', to: 'playerlist', label: 'routes /player-list' },
+  { from: 'app', to: 'cube', label: 'routes /cube' },
+  { from: 'app', to: 'chess', label: 'routes /chess' },
+  { from: 'app', to: 'game1024', label: 'routes /1024' },
   { from: 'app', to: 'ownerlogin', label: 'routes /owner-login' },
   { from: 'app', to: 'admindash', label: 'routes /admin' },
   { from: 'app', to: 'pboard', label: 'routes /projector' },
@@ -614,10 +650,20 @@ const RAW_EDGES: readonly RawEdge[] = [
   { from: 'reels', to: 'publickit', label: 'renders Markdown & tracker' },
   { from: 'reels', to: 'cache', label: 'caches reel settings' },
   { from: 'docs', to: 'dsite', label: 'reads rules, credits & support' },
-  { from: 'docs', to: 'sbrpc', label: 'calls handbook, list & queue RPCs' },
+  { from: 'docs', to: 'sbrpc', label: 'calls handbook RPC' },
   { from: 'docs', to: 'sbstorage', label: 'loads PDFs & assets' },
   { from: 'docs', to: 'publickit', label: 'renders Markdown' },
   { from: 'docs', to: 'media', label: 'exports credits card', dashed: true },
+  { from: 'playerlist', to: 'dplayers', label: 'fetches player list export' },
+  { from: 'playerlist', to: 'dseasons', label: 'reads sports list' },
+  { from: 'playerlist', to: 'dauction', label: 'submits Send to admin proposals', dashed: true },
+  { from: 'playerlist', to: 'sbrpc', label: 'calls player_list_export & queue RPCs', dashed: true },
+  { from: 'cube', to: 'ui', label: 'uses theme preference' },
+  { from: 'chess', to: 'ui', label: 'uses theme preference' },
+  { from: 'chess', to: 'dclient', label: 'reads Supabase client' },
+  { from: 'chess', to: 'sbrealtime', label: 'syncs online lobby & matches', dashed: true },
+  { from: 'game1024', to: 'ui', label: 'uses theme preference' },
+  { from: 'game1024', to: 'cube', label: 'shares confetti burst' },
   { from: 'statusmap', to: 'dstorage', label: 'fetches /api/status' },
   { from: 'statusmap', to: 'auth', label: 'authenticates staff', dashed: true },
 
@@ -668,11 +714,11 @@ const RAW_EDGES: readonly RawEdge[] = [
   { from: 'adminaccounts', to: 'sbrealtime', label: 'subscribes hub & presence' },
 
   // Projector & broadcast
-  { from: 'pctl', to: 'dauction', label: 'updates stage & slideshows', dashed: true },
+  { from: 'pctl', to: 'dauction', label: 'updates stage, auto_sport & slideshows', dashed: true },
   { from: 'pctl', to: 'pimg', label: 'sends photo overlay', dashed: true },
   { from: 'pctl', to: 'media', label: 'compresses cloud photo' },
   { from: 'pctl', to: 'dsite', label: 'reads credits & idle style' },
-  { from: 'pboard', to: 'pscenes', label: 'renders stage scenes' },
+  { from: 'pboard', to: 'pscenes', label: 'renders stage & auto_sport' },
   { from: 'pboard', to: 'pholo', label: 'lazy-loads Holo scene' },
   { from: 'pboard', to: 'pimg', label: 'subscribes photo overlay' },
   { from: 'pboard', to: 'dauction', label: 'subscribes stage & settings' },

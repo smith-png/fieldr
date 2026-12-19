@@ -36,6 +36,23 @@ export const JOURNEYS: { name: string; steps: Step[] }[] = [
     ]
   },
   {
+    name: 'A player list order is proposed',
+    steps: [
+      ['playerlist', 'An admin opens /player-list, unlocks with the code, and drags players into order.'],
+      ['dauction', 'Send to admin posts the queue proposal via queueProposals.ts.'],
+      ['sbrpc', 'The database validates and saves the proposed order for the sport.'],
+      ['adminauction', 'The Auction Room reviews and applies or dismisses the proposal banner.']
+    ]
+  },
+  {
+    name: 'An online chess match is played',
+    steps: [
+      ['chess', 'Two players open /chess and pick Play online.'],
+      ['dclient', 'The chess client connects using the shared Supabase client.'],
+      ['sbrealtime', 'Realtime tracks lobby usernames, challenges, moves, and clocks.']
+    ]
+  },
+  {
     name: 'The site ships',
     steps: [
       ['quality', 'Lint and tests check the code.'],

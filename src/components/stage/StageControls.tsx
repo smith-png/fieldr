@@ -207,12 +207,3 @@ export function StageIconBtn({
     </motion.button>
   );
 }
-
-export function stagePillClass(active: boolean, dimmed = false): string {
-  return [
-    'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-3.5 text-sm font-medium transition-colors',
-    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A5CF8E]',
-    active ? 'bg-[var(--st-ink)] text-[var(--st-bg)]' : 'border border-[var(--st-ink)]/15 text-[var(--st-ink)] hover:bg-[var(--st-ink)]/8',
-    dimmed ? 'opacity-40' : '',
-  ].join(' ');
-}

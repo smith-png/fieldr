@@ -74,7 +74,7 @@ import {
   loadOnlineSession,
   saveOnlineSession,
 } from '../lib/chess/onlineLogic';
-import { formatMoveNotation } from '../lib/chess/report';
+import { formatMoveNotation } from '../lib/chess/notation';
 import type {
   ChessMoveInput,
   ChessMoveRecord,

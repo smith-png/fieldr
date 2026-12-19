@@ -196,6 +196,7 @@ bun run dev
 | `bun run lint` / `npm run lint` | `tsc --noEmit` | Runs full TypeScript 7 type checking. |
 | `bun run lint:eslint` / `npm run lint:eslint` | `eslint src` | Runs ESLint 10 across `src/`. |
 | `bun run test` / `npm test` | `vitest run` | Runs the Vitest unit test suite once. |
+| `bun run og:icons` / `npm run og:icons` | `node scripts/generate-og-icons.mjs` | Regenerates `public/images/og/*.png` social card icons on demand. |
 
 ## Database Notes
 
@@ -215,7 +216,7 @@ bun run dev
 
 - **Type checking**: `npm run lint` (`tsc --noEmit`).
 - **Linting**: `npm run lint:eslint` (`eslint src`, using `eslint.config.js` with `@typescript/typescript6` shimmed for `typescript-eslint` while builds run on TypeScript 7).
-- **Unit tests**: `npm test` (`vitest run`) currently runs **14 test files with 159 passing tests** covering utilities, errors, query cache, academic years, reel formatting, registration/reel/support data helpers, status health calculations, FitText, credits grouping/layout, and home hero/deck logic. During `npm run build`, `scripts/generate-test-report.mjs` writes the JSON run summary to `src/generated/testResults.ts` for display on `/admin/logs` (never failing the build if unavailable).
+- **Unit tests**: `npm test` (`vitest run`) currently runs **26 test files with 308 passing tests** covering utilities, errors, query cache, academic years, reel formatting, registration/reel/support data helpers, status health calculations, FitText, credits grouping/layout, home hero/deck logic, `/player-list`, Summary scene sport filtering, and `/1024`, `/cube`, `/chess` engines. During `npm run build`, `scripts/generate-test-report.mjs` writes the JSON run summary to `src/generated/testResults.ts` for display on `/admin/logs` (never failing the build if unavailable).
 - **SQL auction tests**: Database-level auction concurrency and RLS tests are not stored in this repository and are run manually in the Supabase SQL Editor.
 
 ## Documentation Index
