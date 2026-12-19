@@ -30,7 +30,7 @@ export function compareText(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 }
 
-export function isEmptySortValue(val: unknown): boolean {
+function isEmptySortValue(val: unknown): boolean {
   if (val === null || val === undefined) return true
   if (typeof val === 'string') return val.trim() === ''
   if (typeof val === 'number') return !Number.isFinite(val)

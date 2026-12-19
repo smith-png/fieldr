@@ -21,7 +21,7 @@ const ZOOM_STEP = 0.12;
 
 export const GAME1024_FONT_FAMILY = "'Syne', sans-serif";
 
-export const TILE_COLOURS: Record<number, [string, string]> = {
+const TILE_COLOURS: Record<number, [string, string]> = {
   2: ['#F0F2EE', '#111111'],
   4: ['#A5CF8E', '#111111'],
   8: ['#2FBF71', '#0B0B0B'],

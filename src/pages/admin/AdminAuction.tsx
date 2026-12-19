@@ -416,7 +416,7 @@ export const AdminAuction: React.FC<AdminAuctionProps> = ({
 
   // Pre-fill amount field whenever stage player, leading team, or current bid changes
   useEffect(() => {
-    if (stagePlayer) {
+    if (stagePlayer?.id) {
       setBidAmountInput(String(suggestedNextBid))
     } else {
       setBidAmountInput('')

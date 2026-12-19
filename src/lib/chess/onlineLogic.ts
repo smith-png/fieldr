@@ -1,11 +1,11 @@
 import { CHESS_CLOCK_INITIAL_MS, clampClockMs } from './clock';
 import type { ColorPreference, PieceColor, PromotionPiece, Square } from './types';
 
-export const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
-export const ONLINE_SESSION_STORAGE_KEY = 'fieldr-chess-online-session-v1';
+const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
+const ONLINE_SESSION_STORAGE_KEY = 'fieldr-chess-online-session-v1';
 
 export type PlayMode = 'computer' | 'online';
-export type LobbyStatus = 'free' | 'playing';
+type LobbyStatus = 'free' | 'playing';
 
 export interface LobbyPlayer {
   sessionId: string;
@@ -85,12 +85,6 @@ export interface MoveBroadcastPayload {
   whiteMs?: number;
   blackMs?: number;
   lastMoveAt?: number | null;
-}
-
-export interface SyncRequestPayload {
-  gameId: string;
-  senderSessionId: string;
-  plyCount: number;
 }
 
 export interface StateSyncPayload {

@@ -3,7 +3,7 @@ import { AnimatePresence, m } from 'motion/react'
 import { useMotionOk } from '../../hooks/useMotionOk'
 import { MOTION_EASE } from '../../lib/motionTokens'
 
-export interface ActionMenuItem {
+interface ActionMenuItem {
   key: string
   label: string
   icon?: React.ReactNode

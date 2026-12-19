@@ -6,8 +6,6 @@ import type {
   StatusSeriesPoint
 } from './statusTypes'
 
-const DAY_SECONDS = 86_400
-
 export function calculateAverage(values: number[]): number {
   if (values.length === 0) return -1
   return values.reduce((sum, v) => sum + v, 0) / values.length

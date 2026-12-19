@@ -60,7 +60,7 @@ export interface CapturedSummary {
   advantageWhite: number;
 }
 
-export type DrawReason =
+type DrawReason =
   | 'repetition'
   | 'insufficient'
   | 'fifty-moves'

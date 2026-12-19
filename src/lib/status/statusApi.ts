@@ -1,8 +1,8 @@
 import type { StatusPayload } from './statusTypes'
 
-export const STATUS_ENDPOINT = '/api/status'
+const STATUS_ENDPOINT = '/api/status'
 
-export function isStatusPayload(value: unknown): value is StatusPayload {
+function isStatusPayload(value: unknown): value is StatusPayload {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   return (

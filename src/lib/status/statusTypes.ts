@@ -1,7 +1,7 @@
 /** One sample from cron-job.org: [unix seconds, latency ms (-1 = none), uptime counter, uptime denominator]. */
 export type StatusSeriesPoint = [number, number, number, number]
 
-export interface StatusThresholds {
+interface StatusThresholds {
   uptime: { error: number; warning: number }
   latency: { error: number; warning: number }
 }

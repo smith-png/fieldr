@@ -18,7 +18,7 @@ export const AXES: Axis[] = ['x', 'y', 'z'];
 export const axisIndex = (a: Axis): 0 | 1 | 2 => (a === 'x' ? 0 : a === 'y' ? 1 : 2);
 
 // Face order is shared by colours and the unfolded net: U D F B R L.
-export const FACE_NORMALS: Vec3[] = [
+const FACE_NORMALS: Vec3[] = [
   [0, 1, 0],
   [0, -1, 0],
   [0, 0, 1],
@@ -26,7 +26,6 @@ export const FACE_NORMALS: Vec3[] = [
   [1, 0, 0],
   [-1, 0, 0],
 ];
-export const FACE_LETTER_BY_INDEX = ['U', 'D', 'F', 'B', 'R', 'L'];
 // Colour id equals the face it starts on (U D F B R L).
 export type PaletteId = 'classic' | 'green';
 export const PALETTES: Record<PaletteId, string[]> = {
@@ -56,7 +55,7 @@ export function mulMV(m: Mat3, v: Vec3): Vec3 {
   ];
 }
 
-export function mulMM(a: Mat3, b: Mat3): Mat3 {
+function mulMM(a: Mat3, b: Mat3): Mat3 {
   const o = new Array(9).fill(0) as number[];
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 3; c++) {
@@ -66,7 +65,7 @@ export function mulMM(a: Mat3, b: Mat3): Mat3 {
   return o as Mat3;
 }
 
-export function faceOf(v: Vec3): number {
+function faceOf(v: Vec3): number {
   for (let i = 0; i < 6; i++) {
     const n = FACE_NORMALS[i];
     if (n[0] === v[0] && n[1] === v[1] && n[2] === v[2]) return i;
@@ -124,7 +123,7 @@ export function expandMove(n: number, m: Move): ExpandedMove {
   return { modelMoves, viewTurn: { axis: m.axis, dir: m.dir } };
 }
 
-export interface Sticker {
+interface Sticker {
   n: Vec3; // initial outward normal in the cubie's own frame
   color: number;
 }

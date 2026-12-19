@@ -20,7 +20,7 @@ export interface SeoRouteConfig {
   noindex: boolean
 }
 
-export const HOME_SEO: SeoRouteConfig = {
+const HOME_SEO: SeoRouteConfig = {
   path: '/',
   title: 'Fieldr',
   description:
@@ -214,7 +214,7 @@ export const FIXED_SEO_ROUTES: readonly SeoRouteConfig[] = [
   }
 ]
 
-export function getOgImageUrl(icon: OgIconKey): string {
+function getOgImageUrl(icon: OgIconKey): string {
   return `${SITE_URL}/images/og/${icon}.png`
 }
 

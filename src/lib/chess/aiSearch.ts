@@ -590,7 +590,7 @@ function pickMove(s: SearchState, ply: number, startIdx: number, count: number):
   return s.moves[base + startIdx];
 }
 
-export function evaluateBoard(s: SearchState): number {
+function evaluateBoard(s: SearchState): number {
   const b = s.board;
   let whiteScore = 0;
   let blackScore = 0;

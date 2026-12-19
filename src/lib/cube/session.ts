@@ -75,7 +75,7 @@ export function averageOfN(times: number[], n: number): number | null {
   return mean(w.slice(1, -1));
 }
 
-export function slidingAverages(times: number[], n: number): number[] {
+function slidingAverages(times: number[], n: number): number[] {
   const out: number[] = [];
   for (let i = n; i <= times.length; i++) {
     const v = averageOfN(times.slice(0, i), n);

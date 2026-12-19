@@ -16,8 +16,6 @@ export const SkeletonBlock: React.FC<SkeletonBaseProps> = ({ className = '', sty
   />
 )
 
-export const Skeleton = SkeletonBlock
-
 interface SkeletonRevealProps {
   isLoading: boolean
   skeleton: React.ReactNode

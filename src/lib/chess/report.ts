@@ -79,14 +79,14 @@ function escapeHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function formatReportDate(ms: number): string {
+function formatReportDate(ms: number): string {
   const d = new Date(ms);
   const p = (v: number) => String(v).padStart(2, '0');
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-export function formatReportDuration(ms: number): string {
+function formatReportDuration(ms: number): string {
   const totalSec = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -96,7 +96,7 @@ export function formatReportDuration(ms: number): string {
   return `${s}s`;
 }
 
-export function formatReportResult(outcome: GameOutcome): string {
+function formatReportResult(outcome: GameOutcome): string {
   switch (outcome.status) {
     case 'playing':
       return 'In progress';
@@ -126,7 +126,7 @@ export function formatReportResult(outcome: GameOutcome): string {
   }
 }
 
-export function formatDifficultyLabel(playMode: 'computer' | 'online', difficulty: Difficulty): string {
+function formatDifficultyLabel(playMode: 'computer' | 'online', difficulty: Difficulty): string {
   if (playMode === 'online') return 'Online';
   switch (difficulty) {
     case 'easy':
@@ -754,7 +754,7 @@ export function buildChessReportHtml(data: ChessReportData): string {
 </html>`;
 }
 
-export function chessReportFileName(at: number): string {
+function chessReportFileName(at: number): string {
   const d = new Date(at);
   const p = (v: number) => String(v).padStart(2, '0');
   return `chess-report-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.html`;

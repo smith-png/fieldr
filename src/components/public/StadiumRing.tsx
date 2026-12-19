@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { formatLatency, formatUptime } from '../../lib/status/statusHealth'
 import type { ChartPoint } from '../../lib/status/statusSeries'
 
-export type RingState = 'up' | 'warn' | 'down' | 'nodata'
+type RingState = 'up' | 'warn' | 'down' | 'nodata'
 
 interface StadiumRingProps {
   periods: ChartPoint[]

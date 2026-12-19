@@ -81,7 +81,7 @@ function toMoveRecord(m: Move): ChessMoveRecord {
   };
 }
 
-export function computeCapturedFromBoard(chess: Chess): CapturedSummary {
+function computeCapturedFromBoard(chess: Chess): CapturedSummary {
   const remainingW: Record<PieceSymbol, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
   const remainingB: Record<PieceSymbol, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
 

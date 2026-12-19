@@ -2,7 +2,7 @@ import type { BoardPiece, GameOutcome, PieceColor } from './types';
 
 export const CHESS_CLOCK_INITIAL_MS = 10 * 60 * 1000;
 export const CHESS_CLOCK_LOW_MS = 20 * 1000;
-export const CHESS_CLOCK_TOLERANCE_MS = 2000;
+const CHESS_CLOCK_TOLERANCE_MS = 2000;
 
 export interface ChessClockState {
   whiteMs: number;

@@ -1,5 +1,5 @@
-export const SIZE = 4;
-export const GOAL = 1024;
+const SIZE = 4;
+const GOAL = 1024;
 
 export type Dir = 'left' | 'right' | 'up' | 'down';
 export interface Tile {

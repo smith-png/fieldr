@@ -86,7 +86,7 @@ export async function fetchAuctionCancelled(): Promise<boolean | null> {
   }
 }
 
-export function refreshAuctionCancelled(): Promise<void> {
+function refreshAuctionCancelled(): Promise<void> {
   if (inflight) return inflight
   inflight = fetchAuctionCancelled()
     .then((value) => {
@@ -126,7 +126,7 @@ if (typeof window !== 'undefined') {
 }
 
 /** True while the cancelled switch is on (regardless of route). */
-export function useAuctionCancelled(): boolean {
+function useAuctionCancelled(): boolean {
   return useSyncExternalStore(
     subscribe,
     () => current,

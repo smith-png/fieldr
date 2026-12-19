@@ -1198,7 +1198,7 @@ export const ProjectorPage: React.FC = () => {
         setActiveSecuredSaleId(null)
       }
     },
-    []
+    [readConfettiFallSpeedOnce]
   )
 
   // If secured_enabled is toggled off in realtime while playing, immediately settle to static SOLD card

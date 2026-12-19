@@ -12,8 +12,8 @@ import type {
 export const CHESS_HINTS_OPEN_STORAGE_KEY = 'fieldr-chess-hints-open-v1';
 export const CHESS_HINTS_MODE_STORAGE_KEY = 'fieldr-chess-hints-mode-v1';
 
-export type HintKind = 'rule' | 'awareness';
-export type HintSeverity = 'info' | 'warn' | 'alert';
+type HintKind = 'rule' | 'awareness';
+type HintSeverity = 'info' | 'warn' | 'alert';
 export type HintsMode = 'rules' | 'rules_and_awareness';
 
 export interface ChessHintItem {
@@ -42,7 +42,7 @@ export interface BuildHintsInput {
   hintsMode?: HintsMode;
 }
 
-export type CastleUnavailableReason =
+type CastleUnavailableReason =
   | 'king has moved'
   | 'that rook has moved'
   | 'pieces in between'
@@ -50,7 +50,7 @@ export type CastleUnavailableReason =
   | 'king would pass through an attacked square'
   | 'king would land on an attacked square';
 
-export interface CastleSideStatus {
+interface CastleSideStatus {
   legal: boolean;
   reason?: CastleUnavailableReason;
 }

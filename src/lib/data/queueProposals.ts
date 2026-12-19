@@ -2,7 +2,7 @@ import { AppError, getErrorMessage } from '../errors'
 import { parseAthleteCode, supabase } from './client'
 import { isRecord, toFiniteNumber } from '../utils'
 
-export type QueueProposalStatus = 'pending' | 'accepted' | 'rejected' | 'superseded'
+type QueueProposalStatus = 'pending' | 'accepted' | 'rejected' | 'superseded'
 
 export interface QueueProposal {
   id: string

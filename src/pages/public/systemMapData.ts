@@ -244,7 +244,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Rules, Handbook & Info',
     file: 'src/pages/public/RulesPage.tsx',
     description:
-      'Published rules PDFs, access-coded HandbookPage, CreditsPage with PNG export, SupportPage contacts, and Help/About/Privacy Markdown pages (ContentPage.tsx).',
+      'Published rules PDFs, access-coded HandbookPage & PlayerListPage (/player-list export + queue proposals), CreditsPage with PNG export, SupportPage contacts, and Help/About/Privacy Markdown pages (ContentPage.tsx).',
     g: 'public'
   },
   {
@@ -288,7 +288,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Live Auction Room',
     file: 'src/pages/admin/AdminAuction.tsx',
     description:
-      'Per-sport player queue, staging, bid increments, clear/undo last bid, secure sale, mark unsold, undo last sale, SquadAlertsTable, and bid/sales history tables.',
+      'Per-sport player queue, QueueProposalBanner reviews, staging, bid increments, clear/undo last bid, secure sale, mark unsold, undo last sale, SquadAlertsTable, and bid/sales history tables.',
     g: 'admin'
   },
   {
@@ -346,7 +346,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Projector Control',
     file: 'src/pages/admin/AdminProjectorControl.tsx',
     description:
-      'Admin remote for idle style, auction ticker toggle, summary speed, live text banner, photo overlays, single/auto teams & player slideshows, Credits skip, and Holo.',
+      'Admin remote for idle style, auction ticker toggle, summary sport & speed, live text banner, photo overlays, single/auto teams & player slideshows, Credits skip, and Holo.',
     g: 'projector'
   },
   {
@@ -362,7 +362,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Broadcast Scenes & Ticker',
     file: 'src/components/projector/IdleBoard.tsx',
     description:
-      'IdleBoard (Classic & Dot Board), AuctionTicker, SecuredSequence, SummaryScene, CreditsScene, and ProjectorConfetti celebration bursts.',
+      'IdleBoard (Classic & Dot Board), AuctionTicker, SecuredSequence, SummaryScene (all or per-sport), CreditsScene, and ProjectorConfetti celebration bursts.',
     g: 'projector'
   },
   {
@@ -396,7 +396,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Auction, Projector & Logs',
     file: 'src/lib/data/auction.ts',
     description:
-      'Atomic auction & queue RPC wrappers, projector.ts stage subscriptions and broadcast/confetti/skip RPCs, and logs.ts activity feed queries.',
+      'Atomic auction, queue & queueProposals RPC wrappers, projector.ts stage subscriptions and broadcast/confetti/skip RPCs, and logs.ts activity feed queries.',
     g: 'data'
   },
   {
@@ -404,7 +404,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Players, Athletes & Regs',
     file: 'src/lib/data/players.ts',
     description:
-      'Explicit-column player queries, athletes.ts career registry, registrations.ts submit/receipt/photo/status/review RPCs, and player realtime updates.',
+      'Explicit-column player queries, playerList.ts exports, athletes.ts career registry, registrations.ts submit/receipt/photo/status/review RPCs, and player realtime updates.',
     g: 'data'
   },
   {
@@ -438,7 +438,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'App Shell & Routing',
     file: 'src/App.tsx',
     description:
-      'Entry bootstrap (main.tsx), static HomePage, lazyWithRetry code-split routes, ErrorBoundary, ScrollToTop, SiteFooter, and @vercel/analytics.',
+      'Entry bootstrap (main.tsx), static HomePage, lazyWithRetry routes (plus standalone /1024, /cube, /chess), ErrorBoundary, ScrollToTop, SiteFooter, and @vercel/analytics.',
     g: 'shared'
   },
   {
@@ -506,7 +506,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'Postgres RPCs',
     file: 'Supabase SQL Functions',
     description:
-      'Row-locked atomic RPCs for live auction (including undo last bid/sale), queue, purses, owner_team_overview, registrations, reels v2, handbooks, backup restore, and keepalive.',
+      'Row-locked atomic RPCs for live auction (including undo last bid/sale), queue & queue proposals, purses, owner_team_overview, registrations, reels v2, handbooks & player_list_export, backup restore, and keepalive.',
     g: 'supabase',
     kind: 'db'
   },
@@ -573,7 +573,7 @@ const NODE_DEFINITIONS: readonly MapNodeDefinition[] = [
     label: 'ESLint, TypeScript & Vitest',
     file: 'eslint.config.js, vitest.config.ts',
     description:
-      'TypeScript 7 typecheck (tsc --noEmit), ESLint 10 with @typescript/typescript6 shim, and Vitest 5 unit suite (14 files, 159 tests).',
+      'TypeScript 7 typecheck (tsc --noEmit), ESLint 10 with @typescript/typescript6 shim, and Vitest 5 unit suite (28 files, 326 tests).',
     g: 'tooling'
   }
 ]
@@ -614,7 +614,7 @@ const RAW_EDGES: readonly RawEdge[] = [
   { from: 'reels', to: 'publickit', label: 'renders Markdown & tracker' },
   { from: 'reels', to: 'cache', label: 'caches reel settings' },
   { from: 'docs', to: 'dsite', label: 'reads rules, credits & support' },
-  { from: 'docs', to: 'sbrpc', label: 'calls handbook_list' },
+  { from: 'docs', to: 'sbrpc', label: 'calls handbook, list & queue RPCs' },
   { from: 'docs', to: 'sbstorage', label: 'loads PDFs & assets' },
   { from: 'docs', to: 'publickit', label: 'renders Markdown' },
   { from: 'docs', to: 'media', label: 'exports credits card', dashed: true },

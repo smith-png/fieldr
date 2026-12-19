@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react'
 
-export interface StatusChartDatum {
+interface StatusChartDatum {
   time: number
   value: number | null
   /** Marks a failed or too-slow point. */

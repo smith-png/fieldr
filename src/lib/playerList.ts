@@ -44,7 +44,7 @@ export interface PlayerListStats {
   showTotalSpent: boolean
 }
 
-export function getPlayerListRawCode(
+function getPlayerListRawCode(
   row: Pick<PlayerListRow, 'athlete_code' | 'player_code'>
 ): number | string | null {
   if (typeof row.athlete_code === 'number' && Number.isFinite(row.athlete_code) && row.athlete_code > 0) {
@@ -198,7 +198,7 @@ export function buildPlayerListPdfRows(rows: readonly PlayerListRow[]): string[]
   ])
 }
 
-export function slugifySportName(sport: string): string {
+function slugifySportName(sport: string): string {
   const cleaned = sport
     .trim()
     .toLowerCase()
@@ -207,7 +207,7 @@ export function slugifySportName(sport: string): string {
   return cleaned || 'sport'
 }
 
-export function formatLocalIsoDate(date: Date = new Date()): string {
+function formatLocalIsoDate(date: Date = new Date()): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
