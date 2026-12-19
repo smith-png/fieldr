@@ -26,32 +26,34 @@ const AuctionCancelledScreen: React.FC = () => {
   return (
     <div className="relative flex-1 flex flex-col bg-bg text-text">
       <div aria-hidden="true" className="fixed inset-0 z-[-1] bg-bg" />
-      {song && <AuctionCancelledSong link={song} />}
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
       <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       <main className="flex-1 flex items-center justify-center px-6 py-16 text-center">
-        <div role="status" className="w-full max-w-5xl h-[clamp(320px,62dvh,580px)]">
-          <Suspense
-            fallback={
-              <div
-                aria-hidden="true"
-                className="w-full h-full rounded-[14px] border-2 border-[rgba(255,90,79,0.55)] bg-[#0B100D]"
+        <div className="relative w-full max-w-5xl h-[clamp(320px,62dvh,580px)]">
+          <div role="status" className="h-full">
+            <Suspense
+              fallback={
+                <div
+                  aria-hidden="true"
+                  className="w-full h-full rounded-[14px] border-2 border-[rgba(255,90,79,0.55)] bg-[#0B100D]"
+                />
+              }
+            >
+              <DotMatrixBoard
+                messages={messages}
+                holdMs={CANCELLED_HOLD_MS}
+                variant="projector"
+                fineDots={true}
+                borderTone="red"
+                palette="page"
+                longTextMode="roll"
+                loop={true}
+                ariaLabel={message}
               />
-            }
-          >
-            <DotMatrixBoard
-              messages={messages}
-              holdMs={CANCELLED_HOLD_MS}
-              variant="projector"
-              fineDots={true}
-              borderTone="red"
-              palette="page"
-              longTextMode="roll"
-              loop={true}
-              ariaLabel={message}
-            />
-          </Suspense>
+            </Suspense>
+          </div>
+          {song && <AuctionCancelledSong link={song} />}
         </div>
       </main>
     </div>
