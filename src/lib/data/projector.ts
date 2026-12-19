@@ -53,11 +53,16 @@ const supabaseProjectorService: ProjectorService = {
     const isAuto =
       state.mode === PROJECTOR_MODES.PLAYER_AUTO ||
       state.mode === PROJECTOR_MODES.ROSTER_AUTO
+    const isSummary = state.mode === PROJECTOR_MODES.SUMMARY
     const updatedState: ProjectorState = {
       ...state,
       // Every scene change clears a previous "Skip rolling" so credits roll again next time
       credits_skip_at: null,
-      auto_sport: isAuto ? state.auto_sport ?? null : null,
+      auto_sport: isSummary
+        ? state.auto_sport?.trim() || null
+        : isAuto
+          ? state.auto_sport ?? null
+          : null,
       auto_started_at: isAuto ? state.auto_started_at ?? null : null,
       updated_at: new Date().toISOString()
     }

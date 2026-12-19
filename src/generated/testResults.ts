@@ -3,11 +3,11 @@ import type { TestReport } from '../lib/testReport'
 
 export const testReport: TestReport = {
   "status": "ok",
-  "generatedAt": "2026-12-17T20:31:24.157Z",
+  "generatedAt": "2026-12-19T06:55:08.630Z",
   "commit": null,
-  "durationMs": 26531,
-  "total": 317,
-  "passed": 317,
+  "durationMs": 29908,
+  "total": 326,
+  "passed": 326,
   "failed": 0,
   "skipped": 0,
   "files": [
@@ -17,12 +17,12 @@ export const testReport: TestReport = {
         {
           "name": "getRelativeFanOffset returns 0 for zero or one card",
           "status": "passed",
-          "durationMs": 54
+          "durationMs": 3
         },
         {
           "name": "getRelativeFanOffset returns 0 for the active card",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getRelativeFanOffset wraps around the ends of the hand",
@@ -47,7 +47,7 @@ export const testReport: TestReport = {
         {
           "name": "getFanPose centres the active card",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "getFanPose mirrors left and right neighbours",
@@ -62,7 +62,7 @@ export const testReport: TestReport = {
         {
           "name": "getFanPose handles zero spacing",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "getPhonePose shows the resting top card",
@@ -97,7 +97,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection picks at most MAX_HAND_SIZE unique players",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 24
         },
         {
           "name": "hand selection returns every player when there are fewer than MAX_HAND_SIZE",
@@ -117,7 +117,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection keeps the same hand on a second call without reshuffling",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "hand selection drops chosen players that no longer exist",
@@ -132,7 +132,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection reshuffle falls back to excluded players when there are too few others",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 1
         },
         {
           "name": "hand selection reshuffle handles an empty player list and empty exclusions",
@@ -142,7 +142,7 @@ export const testReport: TestReport = {
         {
           "name": "hand selection setDeckEmpty clears the hand and the season",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 2
         }
       ]
     },
@@ -152,17 +152,17 @@ export const testReport: TestReport = {
         {
           "name": "computeHeroScale returns 1 at the desktop/tablet reference viewport (1435 x 851)",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "computeHeroScale returns 1 at the phone reference viewport (390 x 760)",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "computeHeroScale scales proportionally with browser zoom on desktop/tablet",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "computeHeroScale scales proportionally with browser zoom on portrait phones",
@@ -192,17 +192,42 @@ export const testReport: TestReport = {
       ]
     },
     {
+      "file": "src/components/projector/SummaryScene.test.ts",
+      "tests": [
+        {
+          "name": "buildSummaryMessages keeps all-sports output identical when sport is null or empty",
+          "status": "passed",
+          "durationMs": 26
+        },
+        {
+          "name": "buildSummaryMessages filters counts, top buy, last sold, and team spend to the selected sport",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "buildSummaryMessages matches sport names case-insensitively and ignores surrounding whitespace",
+          "status": "passed",
+          "durationMs": 0
+        },
+        {
+          "name": "buildSummaryMessages returns only headline and NO PLAYERS YET when the chosen sport has zero rows",
+          "status": "passed",
+          "durationMs": 0
+        }
+      ]
+    },
+    {
       "file": "src/components/ui/FitText.test.ts",
       "tests": [
         {
           "name": "FitText computeFittedFontSize keeps base font size when short name already fits in 2 lines",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 4
         },
         {
           "name": "FitText computeFittedFontSize steps down font size for long player name on projector sold card until it fits 2 lines",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "FitText computeFittedFontSize steps down font size for long team name in expanded sold card box without clipping",
@@ -282,7 +307,7 @@ export const testReport: TestReport = {
         {
           "name": "shared dotmatrix display supports arcade labels and cube times renders uppercase labels with lit dots",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 2
         },
         {
           "name": "shared dotmatrix display supports arcade labels and cube times preserves existing cube timer formatting",
@@ -292,27 +317,57 @@ export const testReport: TestReport = {
       ]
     },
     {
+      "file": "src/lib/auctionCancelled.test.ts",
+      "tests": [
+        {
+          "name": "parseAuctionCancelled defaults to off",
+          "status": "passed",
+          "durationMs": 3
+        },
+        {
+          "name": "parseAuctionCancelled reads booleans and { enabled } objects",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "isAuctionCancelledPath covers the public auction pages",
+          "status": "passed",
+          "durationMs": 1
+        },
+        {
+          "name": "isAuctionCancelledPath keeps sign-in, admin, projector and utility pages open",
+          "status": "passed",
+          "durationMs": 1
+        }
+      ]
+    },
+    {
       "file": "src/lib/campus/campus.test.ts",
       "tests": [
         {
-          "name": "campus rigged character assets and dressing sanitizes body and hair glTF JSONs to remove missing normal/roughness maps and keep existing textures",
+          "name": "campus rigged character assets, slim build, and separate garments sanitizes body and hair glTF JSONs to remove missing normal/roughness maps and keep existing textures",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 5
         },
         {
-          "name": "campus rigged character assets and dressing classifies dominant bone weights into student garments vs skin and builds closed multi-material groups",
+          "name": "campus rigged character assets, slim build, and separate garments slims chest/shoulders/arms/thighs and builds separate loose garments with hidden under-body skin",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 619
         },
         {
-          "name": "campus AnimationMixer locomotion crossfades Idle_Loop, Walk_Loop (2.5 m/s), and Sprint_Loop (6 m/s) over ~0.2s and scales playback speed",
+          "name": "campus AnimationMixer locomotion and relaxed hands relaxes clenched fist keyframes into slightly curled fingers and strips root motion",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 9
         },
         {
-          "name": "campus AnimationMixer locomotion turns smoothly along shortest angular path",
+          "name": "campus AnimationMixer locomotion and relaxed hands crossfades Idle_Loop, Walk_Loop (2.5 m/s), and Sprint_Loop (6 m/s) over ~0.2s and scales playback speed",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 65
+        },
+        {
+          "name": "campus AnimationMixer locomotion and relaxed hands turns smoothly along shortest angular path",
+          "status": "passed",
+          "durationMs": 1
         },
         {
           "name": "campus controls computes camera-relative movement directions accurately",
@@ -327,7 +382,7 @@ export const testReport: TestReport = {
         {
           "name": "campus third-person camera positions camera ~6m behind and 3m up with FOV 60 and never below ground",
           "status": "passed",
-          "durationMs": 47
+          "durationMs": 2
         }
       ]
     },
@@ -337,7 +392,7 @@ export const testReport: TestReport = {
         {
           "name": "chess game state and rules handles kingside and queenside castling and reports rook movement",
           "status": "passed",
-          "durationMs": 14
+          "durationMs": 15
         },
         {
           "name": "chess game state and rules handles en passant capture and records capturedSquare accurately",
@@ -347,12 +402,12 @@ export const testReport: TestReport = {
         {
           "name": "chess game state and rules detects and executes pawn promotion to any chosen piece",
           "status": "passed",
-          "durationMs": 10
+          "durationMs": 14
         },
         {
           "name": "chess game state and rules detects check and checkmate (Scholar mate)",
           "status": "passed",
-          "durationMs": 65
+          "durationMs": 62
         },
         {
           "name": "chess game state and rules detects stalemate",
@@ -362,12 +417,12 @@ export const testReport: TestReport = {
         {
           "name": "chess game state and rules undoes both player move and computer reply, and supports resign",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 6
         },
         {
           "name": "chess game state and rules serializes and restores full move history via PGN/FEN",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 69
         },
         {
           "name": "chess game state and rules resolves color preferences properly",
@@ -377,17 +432,17 @@ export const testReport: TestReport = {
         {
           "name": "0x88 AI search engine matches chess.js perft counts on starting position and Kiwipete",
           "status": "passed",
-          "durationMs": 84
+          "durationMs": 23
         },
         {
           "name": "0x88 AI search engine finds mate-in-1 across difficulties and completes well under 3 seconds",
           "status": "passed",
-          "durationMs": 15
+          "durationMs": 17
         },
         {
           "name": "0x88 AI search engine completes middlegame search well within 3 second budget on Hard",
           "status": "passed",
-          "durationMs": 616
+          "durationMs": 695
         },
         {
           "name": "3D board coordinates and piece geometry maps chess squares to standard right-handed board coordinates and colors",
@@ -397,12 +452,12 @@ export const testReport: TestReport = {
         {
           "name": "3D board coordinates and piece geometry builds and disposes procedural geometries and cached EdgesGeometry for all six piece types",
           "status": "passed",
-          "durationMs": 273
+          "durationMs": 299
         },
         {
           "name": "2D piece symbols and same-colour square legibility defines double outlines, contrasting details, and a solid king cross across all 24 piece-on-square combinations",
           "status": "passed",
-          "durationMs": 19
+          "durationMs": 14
         },
         {
           "name": "2D piece symbols and same-colour square legibility layers last-move amber, selected emerald, check red, and blue legal indicators in bottom-to-top order in 2D",
@@ -417,17 +472,17 @@ export const testReport: TestReport = {
         {
           "name": "online chess rules, lobby logic, and resync resolves simultaneous username claims in favor of the earlier claim",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 42
         },
         {
           "name": "online chess rules, lobby logic, and resync validates remote moves against turn, move number, and chess.js legality, and disables undo online",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 4
         },
         {
           "name": "online chess rules, lobby logic, and resync reconciles missed moves from PGN without duplicating or accepting tampered history",
           "status": "passed",
-          "durationMs": 12
+          "durationMs": 10
         },
         {
           "name": "online chess rules, lobby logic, and resync supports draw by agreement and 60s disconnect claim win outcomes",
@@ -447,7 +502,7 @@ export const testReport: TestReport = {
         {
           "name": "move-list notation and report material graph data formats standard move-list notation pairs including captures, castling, and check",
           "status": "passed",
-          "durationMs": 57
+          "durationMs": 17
         },
         {
           "name": "move-list notation and report material graph data computes per-half-move material balance graph points from move history without engine searches",
@@ -457,7 +512,7 @@ export const testReport: TestReport = {
         {
           "name": "move-list notation and report material graph data builds anonymous light-paper HTML report at any point in a game without key moments or branding",
           "status": "passed",
-          "durationMs": 7
+          "durationMs": 57
         },
         {
           "name": "local view preference storage loads and saves chess-view preference safely without throwing",
@@ -467,32 +522,32 @@ export const testReport: TestReport = {
         {
           "name": "castling tap UX, undo special moves, and report special notation resolves castling when tapping king -> rook or rook -> king, and rejects illegal castle taps",
           "status": "passed",
-          "durationMs": 13
+          "durationMs": 10
         },
         {
           "name": "castling tap UX, undo special moves, and report special notation announces castle and en passant in human status copy and restores Undo cleanly after castle, en passant, and promotion",
           "status": "passed",
-          "durationMs": 56
+          "durationMs": 17
         },
         {
           "name": "castling tap UX, undo special moves, and report special notation shows O-O, O-O-O, e.p., =Q, and timeout result accurately in the Export report",
           "status": "passed",
-          "durationMs": 31
+          "durationMs": 86
         },
         {
           "name": "rules-only collapsible hint box and castling reason diagnostics computes all six exact castling unavailability reasons from FEN and history",
           "status": "passed",
-          "durationMs": 8
+          "durationMs": 7
         },
         {
           "name": "rules-only collapsible hint box and castling reason diagnostics detects check source, en passant pawn+target, halfmove/repetition warnings, and pinned piece with 0 moves",
           "status": "passed",
-          "durationMs": 69
+          "durationMs": 80
         },
         {
           "name": "rules-only collapsible hint box and castling reason diagnostics detects undefended & lower-value attacked pieces, attacked legal destinations, and blocks awareness hints in online mode",
           "status": "passed",
-          "durationMs": 25
+          "durationMs": 26
         },
         {
           "name": "10-minute online clock, timeouts, lone-king draws, and sync reconciliation starts clocks only after White move 1, formats mm:ss, and computes remaining time from timestamps",
@@ -507,7 +562,7 @@ export const testReport: TestReport = {
         {
           "name": "10-minute online clock, timeouts, lone-king draws, and sync reconciliation verifies timeout claims with tolerance and reconciles clocks and timeouts across reconnect",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 67
         }
       ]
     },
@@ -517,7 +572,7 @@ export const testReport: TestReport = {
         {
           "name": "credits groups matches organizer roles loosely",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 3
         },
         {
           "name": "credits groups puts organizer roles first, then core, then contributors",
@@ -577,7 +632,7 @@ export const testReport: TestReport = {
         {
           "name": "cube engine 3x3: four quarter turns of any layer return to solved",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 7
         },
         {
           "name": "cube engine 3x3: one outer turn is not solved, and its inverse is",
@@ -597,7 +652,7 @@ export const testReport: TestReport = {
         {
           "name": "cube engine 4x4: four quarter turns of any layer return to solved",
           "status": "passed",
-          "durationMs": 59
+          "durationMs": 80
         },
         {
           "name": "cube engine 4x4: one outer turn is not solved, and its inverse is",
@@ -607,17 +662,17 @@ export const testReport: TestReport = {
         {
           "name": "cube engine 4x4: a scramble undone in reverse is solved, and keeps n*n stickers of each colour",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 9
         },
         {
           "name": "cube engine 5x5: has the right number of visible pieces and stickers",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "cube engine 5x5: four quarter turns of any layer return to solved",
           "status": "passed",
-          "durationMs": 19
+          "durationMs": 84
         },
         {
           "name": "cube engine 5x5: one outer turn is not solved, and its inverse is",
@@ -627,7 +682,7 @@ export const testReport: TestReport = {
         {
           "name": "cube engine 5x5: a scramble undone in reverse is solved, and keeps n*n stickers of each colour",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 9
         },
         {
           "name": "cube engine a clockwise R sends front stickers to the up face",
@@ -642,12 +697,12 @@ export const testReport: TestReport = {
         {
           "name": "cube engine engine rotations match three.js rotations",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "cube engine scramble never repeats the same layer back to back or cancels within an axis run",
           "status": "passed",
-          "durationMs": 100
+          "durationMs": 202
         },
         {
           "name": "cube engine 3x3: slice move keeps all 6 center pieces fixed and rotates opposite outer layers + view",
@@ -667,17 +722,17 @@ export const testReport: TestReport = {
         {
           "name": "cube engine 3x3: 100 random slice moves then undoing all 100 returns exactly to solved with reference pieces unchanged",
           "status": "passed",
-          "durationMs": 70
+          "durationMs": 81
         },
         {
           "name": "cube engine 4x4: 100 random slice moves then undoing all 100 returns exactly to solved with reference pieces unchanged",
           "status": "passed",
-          "durationMs": 9
+          "durationMs": 13
         },
         {
           "name": "cube engine 5x5: 100 random slice moves then undoing all 100 returns exactly to solved with reference pieces unchanged",
           "status": "passed",
-          "durationMs": 18
+          "durationMs": 19
         },
         {
           "name": "palettes each palette has six distinct colours",
@@ -707,32 +762,32 @@ export const testReport: TestReport = {
         {
           "name": "solutions guide pushHistory cancels immediate inverses and same-axis commuting inverses",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "solutions guide 3x3: following nextHint after scramble + 30 random moves solves the cube",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 59
         },
         {
           "name": "solutions guide 4x4: following nextHint after scramble + 30 random moves solves the cube",
           "status": "passed",
-          "durationMs": 59
+          "durationMs": 3
         },
         {
           "name": "solutions guide 5x5: following nextHint after scramble + 30 random moves solves the cube",
           "status": "passed",
-          "durationMs": 6
+          "durationMs": 9
         },
         {
           "name": "report builds a multi-page PDF with the bundled fonts",
           "status": "passed",
-          "durationMs": 523
+          "durationMs": 1091
         },
         {
           "name": "report still builds a PDF when the fonts cannot be loaded",
           "status": "passed",
-          "durationMs": 96
+          "durationMs": 108
         },
         {
           "name": "report words the best-time card caption, showing assisted solves",
@@ -752,7 +807,7 @@ export const testReport: TestReport = {
         {
           "name": "reelSubmissionsToCsv neutralises spreadsheet formulas in user-supplied fields",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "reelParticipantsToCsv outputs one row per person with Lead and Member roles",
@@ -797,7 +852,7 @@ export const testReport: TestReport = {
         {
           "name": "normalizeRosterDefaultSort accepts valid field and direction objects",
           "status": "passed",
-          "durationMs": 3
+          "durationMs": 37
         },
         {
           "name": "normalizeRosterDefaultSort parses valid JSON strings",
@@ -837,12 +892,12 @@ export const testReport: TestReport = {
         {
           "name": "friendlyRpcMessage maps the admin-required message to the permission message",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "friendlyRpcMessage matches exact messages regardless of case and surrounding spaces",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "friendlyRpcMessage never changes messages that start with Stale:",
@@ -882,12 +937,12 @@ export const testReport: TestReport = {
         {
           "name": "isStaleConflictError reads the code from originalError",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "isStaleConflictError is true for a plain string or message object starting with Stale:",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "isStaleConflictError is false for other messages and codes",
@@ -922,7 +977,7 @@ export const testReport: TestReport = {
         {
           "name": "AppError keeps the message, name, code and original error",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "AppError works without options",
@@ -947,7 +1002,7 @@ export const testReport: TestReport = {
         {
           "name": "exportSort primitives compares text using numeric and case-insensitive base sensitivity",
           "status": "passed",
-          "durationMs": 13
+          "durationMs": 48
         },
         {
           "name": "exportSort primitives always places empty or null values last in both asc and desc",
@@ -957,12 +1012,12 @@ export const testReport: TestReport = {
         {
           "name": "exportSort primitives uses item code ascending as a stable tie-breaker",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 2
         },
         {
           "name": "exportSort primitives compares numeric and string codes ascending",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "exportSort primitives formats ISO dates as YYYY-MM-DD",
@@ -997,7 +1052,7 @@ export const testReport: TestReport = {
         {
           "name": "sortAthletesForExport sorts by created_at date and keeps missing dates last",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         }
       ]
     },
@@ -1007,7 +1062,7 @@ export const testReport: TestReport = {
         {
           "name": "1024 engine merges from the side being moved towards",
           "status": "passed",
-          "durationMs": 4
+          "durationMs": 3
         },
         {
           "name": "1024 engine merges each tile once per move and scores the sums",
@@ -1022,7 +1077,7 @@ export const testReport: TestReport = {
         {
           "name": "1024 engine returns null when nothing changes",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "1024 engine detects game over and the win",
@@ -1077,22 +1132,22 @@ export const testReport: TestReport = {
         {
           "name": "sortPlayerListRows sorts empty roll numbers last in both directions and compares roll numbers numerically",
           "status": "passed",
-          "durationMs": 12
+          "durationMs": 13
         },
         {
           "name": "sortPlayerListRows breaks ties stably by athlete_code ascending",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "sortPlayerListRows does not mutate the input array",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 19
         },
         {
           "name": "buildPlayerListPdfRows, stats, and formatting outputs exact uppercase columns, #0040 IDs, uppercase statuses, dash for null price, and preserves arranged order",
           "status": "passed",
-          "durationMs": 59
+          "durationMs": 13
         },
         {
           "name": "buildPlayerListPdfRows, stats, and formatting computes stat card counts and shows totalSpent only when sold > 0",
@@ -1102,12 +1157,12 @@ export const testReport: TestReport = {
         {
           "name": "buildPlayerListPdfRows, stats, and formatting capitalizes stored status values cleanly for UI",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "buildPlayerListPdfRows, stats, and formatting formats null or non-finite bid prices as a dash",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "buildPlayerListPdfRows, stats, and formatting normalizes raw RPC rows including player_id and integer athlete_code and guarantees unique ids",
@@ -1127,7 +1182,7 @@ export const testReport: TestReport = {
         {
           "name": "exportPlayerListPdf falls back to Helvetica cleanly when /fonts fetch fails and renders all sport vectors",
           "status": "passed",
-          "durationMs": 317
+          "durationMs": 290
         }
       ]
     },
@@ -1157,7 +1212,7 @@ export const testReport: TestReport = {
         {
           "name": "query cache is fresh until the 60 second default ttl",
           "status": "passed",
-          "durationMs": 40
+          "durationMs": 1
         },
         {
           "name": "query cache respects a custom ttl, including 0",
@@ -1227,7 +1282,7 @@ export const testReport: TestReport = {
         {
           "name": "formatRelativeSentTime formats seconds, minutes, hours, and days cleanly",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         }
       ]
     },
@@ -1242,7 +1297,7 @@ export const testReport: TestReport = {
         {
           "name": "formatReelDateTime formats a valid date",
           "status": "passed",
-          "durationMs": 56
+          "durationMs": 26
         },
         {
           "name": "formatReelCountdown formats days and hours",
@@ -1352,7 +1407,7 @@ export const testReport: TestReport = {
         {
           "name": "isLoadMoreResultValid applies result when queryKey and offset match current state",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         },
         {
           "name": "isLoadMoreResultValid discards result when queryKey changed (filters, search, or sort changed)",
@@ -1387,7 +1442,7 @@ export const testReport: TestReport = {
         {
           "name": "mergeFirstPage replaces page 1 normally when user has only loaded the first page",
           "status": "passed",
-          "durationMs": 1
+          "durationMs": 0
         }
       ]
     },
@@ -1407,7 +1462,7 @@ export const testReport: TestReport = {
         {
           "name": "seoRoutes config has clean plain-text titles and descriptions with no emoji",
           "status": "passed",
-          "durationMs": 41
+          "durationMs": 3
         },
         {
           "name": "seoRoutes config has generated 600x600 PNG assets under 100 KB for every section icon",
@@ -1437,12 +1492,12 @@ export const testReport: TestReport = {
         {
           "name": "middleware dynamic OG previews injects player metadata from public_players and sets 5-minute CDN cache",
           "status": "passed",
-          "durationMs": 8
+          "durationMs": 38
         },
         {
           "name": "middleware dynamic OG previews injects team metadata from public_teams and sets 5-minute CDN cache",
           "status": "passed",
-          "durationMs": 2
+          "durationMs": 3
         },
         {
           "name": "middleware dynamic OG previews returns unchanged index.html on invalid params, Supabase error, timeout, or missing record",
@@ -1477,7 +1532,7 @@ export const testReport: TestReport = {
         {
           "name": "shareCreditsLayout lays out full graphic as 3-col core, 4-col organizers, 6-col contributors and omits empty sections",
           "status": "passed",
-          "durationMs": 5
+          "durationMs": 6
         },
         {
           "name": "shareCreditsLayout uses section title as main heading and 6 columns for solo Contributors export",
@@ -1487,7 +1542,7 @@ export const testReport: TestReport = {
         {
           "name": "shareCreditsLayout scales height with content and splits into numbered parts when exceeding 8000 px",
           "status": "passed",
-          "durationMs": 13
+          "durationMs": 20
         }
       ]
     },
@@ -1497,7 +1552,7 @@ export const testReport: TestReport = {
         {
           "name": "calculateAverage / calculatePercentile return -1 for empty input",
           "status": "passed",
-          "durationMs": 40
+          "durationMs": 3
         },
         {
           "name": "calculateAverage / calculatePercentile interpolates the percentile like cron-job.org",
@@ -1512,7 +1567,7 @@ export const testReport: TestReport = {
         {
           "name": "determineMonitorHealth is degraded on high latency",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "determineMonitorHealth is an outage on very low uptime",
@@ -1537,7 +1592,7 @@ export const testReport: TestReport = {
         {
           "name": "formatters formats uptime and latency",
           "status": "passed",
-          "durationMs": 25
+          "durationMs": 24
         }
       ]
     },
@@ -1572,12 +1627,12 @@ export const testReport: TestReport = {
         {
           "name": "getInitials returns an empty string for null, undefined and empty input",
           "status": "passed",
-          "durationMs": 0
+          "durationMs": 1
         },
         {
           "name": "formatPoints formats numbers with the locale formatter",
           "status": "passed",
-          "durationMs": 23
+          "durationMs": 36
         },
         {
           "name": "formatPoints treats null and undefined as 0",
@@ -1707,7 +1762,7 @@ export const testReport: TestReport = {
         {
           "name": "formatPlayingRoles joins distinct primary and secondary roles with a middle dot",
           "status": "passed",
-          "durationMs": 38
+          "durationMs": 0
         },
         {
           "name": "formatPlayingRoles handles missing primary gracefully",

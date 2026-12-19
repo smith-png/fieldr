@@ -352,7 +352,7 @@ The full-screen hall display lives at `/projector` (`src/pages/public/ProjectorP
 | `roster_auto` | Admin Projector Control | Auto-rotating slideshow of all franchises for a chosen sport (3-120s interval, `fade`/`slide`/`zoom` transition stored locally). |
 | `player` | Admin Projector Control | Single player spotlight looked up by sport and athlete code. |
 | `player_auto` | Admin Projector Control | Auto-rotating slideshow of players for a sport filtered by `all`, `available`, `sold`, or `unsold` (3-120s interval). |
-| `summary` | Admin Projector Control | Dot-matrix auction summary screen (`SummaryScene.tsx`) rotating stats every 4-20 seconds (default 7s). |
+| `summary` | Admin Projector Control | Dot-matrix auction summary screen (`SummaryScene.tsx`) rotating stats every 4-20 seconds (default 7s). Uses `projector_state.auto_sport` as an optional sport filter (`null` = all sports). |
 | `credits` | Admin Projector Control | Full-screen credits showcase (`CreditsScene.tsx`) displaying `credits_people` (`core` and `contributor` groups). |
 | `holo` | Admin Projector Control | Full-screen looping WebGPU holographic card and starfield (`HoloScene`, lazy-loaded on demand), configured via Admin Setup -> Display -> Effects (`holo_glitter`, `holo_pulsate`). |
 

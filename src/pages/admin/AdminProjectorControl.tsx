@@ -345,6 +345,21 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
     [availableSports]
   )
 
+  const summarySportOptions = useMemo(
+    () => [{ value: '', label: 'All sports' }, ...sportSegmentedOptions],
+    [sportSegmentedOptions]
+  )
+
+  const [summarySport, setSummarySport] = useState<string>(() => {
+    if (
+      projectorState.mode === PROJECTOR_MODES.SUMMARY &&
+      projectorState.auto_sport?.trim()
+    ) {
+      return resolveSportName(projectorState.auto_sport)
+    }
+    return ''
+  })
+
   // Card 1 (Idle Broadcast) & Summary Screen shared dot board settings
   const [idleStyle, setIdleStyle] = useState<ProjectorIdleStyle>(
     DEFAULT_PROJECTOR_IDLE_STYLE.style
@@ -995,7 +1010,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
   // Scene actions
   const performSwitchScene = async (
     mode: ProjectorMode,
-    options?: { playerId?: string | null; teamId?: string | null }
+    options?: { playerId?: string | null; teamId?: string | null; sport?: string | null }
   ) => {
     if (updatingInFlightRef.current) return
     if (!activeSeason) {
@@ -1011,7 +1026,8 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
         mode,
         player_id: mode === PROJECTOR_MODES.PLAYER ? options?.playerId ?? null : null,
         team_id: mode === PROJECTOR_MODES.ROSTER ? options?.teamId ?? null : null,
-        auto_sport: null,
+        auto_sport:
+          mode === PROJECTOR_MODES.SUMMARY ? options?.sport?.trim() || null : null,
         auto_started_at: null,
         updated_at: new Date().toISOString()
       }
@@ -1224,6 +1240,25 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
   const isSummaryLive = projectorState.mode === PROJECTOR_MODES.SUMMARY
   const isCreditsLive = projectorState.mode === PROJECTOR_MODES.CREDITS
   const isHoloLive = projectorState.mode === PROJECTOR_MODES.HOLO
+
+  useEffect(() => {
+    if (!isSummaryLive) return
+    const rawSport = (projectorState.auto_sport ?? '').trim()
+    if (!rawSport) {
+      setSummarySport('')
+      return
+    }
+    const matched = availableSports.find(
+      (s) => (s?.name || '').trim().toLowerCase() === rawSport.toLowerCase()
+    )
+    setSummarySport(matched ? matched.name : availableSports[0]?.name || 'Cricket')
+  }, [isSummaryLive, projectorState.auto_sport, availableSports])
+
+  const liveSummarySport =
+    isSummaryLive && projectorState.auto_sport?.trim()
+      ? resolveSportName(projectorState.auto_sport)
+      : ''
+  const isSummarySportChanged = summarySport !== liveSummarySport
 
   const isCard2Live =
     projectorState.mode === PROJECTOR_MODES.TEAMS ||
@@ -1726,7 +1761,7 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               </div>
               <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                 <h2
-                  title="Shows live season totals, top buy, last sold, sport progress, and top teams on the Dot Board."
+                  title="Shows live season totals, top buy, last sold, sport progress, and top teams for all sports or one chosen sport on the Dot Board."
                   className={`${ADMIN_CARD_TITLE} min-w-0`}
                 >
                   Summary screen
@@ -1759,19 +1794,33 @@ export const AdminProjectorControl: React.FC<AdminProjectorControlProps> = ({
               )}
               <Button
                 type="button"
-                variant={isSummaryLive ? 'secondary' : 'primary'}
+                variant={isSummaryLive && !isSummarySportChanged ? 'secondary' : 'primary'}
                 size="md"
-                disabled={isUpdating || isSummaryLive || !activeSeason}
+                disabled={
+                  isUpdating || !activeSeason || (isSummaryLive && !isSummarySportChanged)
+                }
                 onClick={() =>
                   executeOrConfirm('Summary screen', () =>
-                    performSwitchScene(PROJECTOR_MODES.SUMMARY)
+                    performSwitchScene(PROJECTOR_MODES.SUMMARY, {
+                      sport: summarySport || null
+                    })
                   )
                 }
                 className="rounded-full px-4 flex-1 whitespace-nowrap"
               >
-                Show summary
+                {isSummaryLive ? 'Update' : 'Show summary'}
               </Button>
             </div>
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <span className={ADMIN_LABEL}>Sport</span>
+            <PillRadioGroup
+              options={summarySportOptions}
+              value={summarySport}
+              onChange={setSummarySport}
+              ariaLabel="Summary screen sport"
+            />
           </div>
 
           <div className={`${ADMIN_WELL} p-4 space-y-2`}>

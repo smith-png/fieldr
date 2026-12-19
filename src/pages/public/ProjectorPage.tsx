@@ -2796,8 +2796,10 @@ export const ProjectorPage: React.FC = () => {
               className="flex flex-col items-center justify-center w-full my-auto"
             >
               <SummaryScene
+                key={projectorState.auto_sport || 'all'}
                 seasonName={activeSeason?.name}
                 secondsPerMessage={summarySeconds}
+                sport={projectorState.auto_sport || null}
               />
             </motion.div>
           )}
