@@ -3,7 +3,9 @@ import {
   AUCTION_CANCELLED_DEFAULT_MESSAGE,
   isAuctionCancelledPath,
   parseAuctionCancelled,
-  parseAuctionCancelledMessage
+  parseAuctionCancelledMessage,
+  parseAuctionCancelledSong,
+  parseYouTubeVideoId
 } from './auctionCancelled'
 
 describe('parseAuctionCancelled', () => {
@@ -61,5 +63,22 @@ describe('parseAuctionCancelledMessage', () => {
 
   it('collapses whitespace and keeps custom text', () => {
     expect(parseAuctionCancelledMessage('  Match   moved  ')).toBe('Match moved')
+  })
+})
+
+describe('parseYouTubeVideoId', () => {
+  it('reads common YouTube link shapes and bare ids', () => {
+    const id = 'dQw4w9WgXcQ'
+    expect(parseYouTubeVideoId(`https://www.youtube.com/watch?v=${id}&t=3`)).toBe(id)
+    expect(parseYouTubeVideoId(`https://youtu.be/${id}?si=abc`)).toBe(id)
+    expect(parseYouTubeVideoId(`https://music.youtube.com/watch?v=${id}`)).toBe(id)
+    expect(parseYouTubeVideoId(`youtube.com/shorts/${id}`)).toBe(id)
+    expect(parseYouTubeVideoId(id)).toBe(id)
+  })
+
+  it('rejects other links and empty values', () => {
+    expect(parseYouTubeVideoId('https://example.com/watch?v=dQw4w9WgXcQ')).toBeNull()
+    expect(parseYouTubeVideoId('')).toBeNull()
+    expect(parseAuctionCancelledSong('not a link')).toBe('')
   })
 })

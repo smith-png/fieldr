@@ -2,7 +2,12 @@ import React, { Suspense, useMemo, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { HeaderBar } from './HeaderBar'
 import { LazyNavigationMenu } from './LazyNavigationMenu'
-import { useAuctionCancelledActive, useAuctionCancelledMessage } from '../../lib/auctionCancelled'
+import {
+  useAuctionCancelledActive,
+  useAuctionCancelledMessage,
+  useAuctionCancelledSong
+} from '../../lib/auctionCancelled'
+import { AuctionCancelledSong } from './AuctionCancelledSong'
 import type { DotMatrixMessageInput } from '../public/DotMatrixBoard'
 
 const DotMatrixBoard = React.lazy(() => import('../public/DotMatrixBoard'))
@@ -12,6 +17,7 @@ const CANCELLED_HOLD_MS = 7000
 const AuctionCancelledScreen: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const message = useAuctionCancelledMessage()
+  const song = useAuctionCancelledSong()
   const messages = useMemo<DotMatrixMessageInput[]>(
     () => [{ headline: message, tone: 'red', compact: true }],
     [message]
@@ -20,6 +26,7 @@ const AuctionCancelledScreen: React.FC = () => {
   return (
     <div className="relative flex-1 flex flex-col bg-bg text-text">
       <div aria-hidden="true" className="fixed inset-0 z-[-1] bg-bg" />
+      {song && <AuctionCancelledSong link={song} />}
       <HeaderBar onOpenMenu={() => setIsMenuOpen(true)} />
       <LazyNavigationMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
