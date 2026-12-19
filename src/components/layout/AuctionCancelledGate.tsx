@@ -1,20 +1,21 @@
-import React, { Suspense, useState } from 'react'
+import React, { Suspense, useMemo, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { HeaderBar } from './HeaderBar'
 import { LazyNavigationMenu } from './LazyNavigationMenu'
-import { useAuctionCancelledActive } from '../../lib/auctionCancelled'
+import { useAuctionCancelledActive, useAuctionCancelledMessage } from '../../lib/auctionCancelled'
 import type { DotMatrixMessageInput } from '../public/DotMatrixBoard'
 
 const DotMatrixBoard = React.lazy(() => import('../public/DotMatrixBoard'))
 
-const CANCELLED_MESSAGES: DotMatrixMessageInput[] = [
-  { headline: 'AUCTION HAS BEEN CANCELLED!', tone: 'red' },
-  { headline: 'THANK YOU FOR YOUR COOPERATION!', tone: 'green' }
-]
-const CANCELLED_HOLD_MS = 6000
+const CANCELLED_HOLD_MS = 7000
 
 const AuctionCancelledScreen: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const message = useAuctionCancelledMessage()
+  const messages = useMemo<DotMatrixMessageInput[]>(
+    () => [{ headline: message, tone: 'red', compact: true }],
+    [message]
+  )
 
   return (
     <div className="relative flex-1 flex flex-col bg-bg text-text">
@@ -33,11 +34,13 @@ const AuctionCancelledScreen: React.FC = () => {
             }
           >
             <DotMatrixBoard
-              messages={CANCELLED_MESSAGES}
+              messages={messages}
               holdMs={CANCELLED_HOLD_MS}
+              variant="projector"
+              palette="page"
+              longTextMode="roll"
               loop={true}
-              longTextMode="pages"
-              ariaLabel="Auction has been cancelled. Thank you for your cooperation."
+              ariaLabel={message}
             />
           </Suspense>
         </div>

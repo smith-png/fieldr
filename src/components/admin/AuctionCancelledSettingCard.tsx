@@ -4,11 +4,22 @@ import { updateSiteSetting } from '../../lib/data/site'
 import { useAdminRealtimeTopics } from '../../hooks/useAdminRealtime'
 import { useToast } from '../../lib/ToastContext'
 import {
+  AUCTION_CANCELLED_DEFAULT_MESSAGE,
+  AUCTION_CANCELLED_MESSAGE_MAX_LENGTH,
+  AUCTION_CANCELLED_MESSAGE_SETTING_KEY,
   AUCTION_CANCELLED_SETTING_KEY,
-  fetchAuctionCancelled,
-  setAuctionCancelledLocal
+  fetchAuctionCancelledState,
+  setAuctionCancelledLocal,
+  setAuctionCancelledMessageLocal
 } from '../../lib/auctionCancelled'
-import { ADMIN_CARD, ADMIN_CARD_HEADER, ADMIN_CARD_TITLE, ADMIN_WELL } from './adminStyles'
+import {
+  ADMIN_CARD,
+  ADMIN_CARD_HEADER,
+  ADMIN_CARD_TITLE,
+  ADMIN_LABEL,
+  ADMIN_TEXTAREA,
+  ADMIN_WELL
+} from './adminStyles'
 
 export const AuctionCancelledSettingCard: React.FC = () => {
   const toast = useToast()
@@ -16,6 +27,10 @@ export const AuctionCancelledSettingCard: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [isConfirming, setIsConfirming] = useState<boolean>(false)
+  const [savedMessage, setSavedMessage] = useState<string>(AUCTION_CANCELLED_DEFAULT_MESSAGE)
+  const [draftMessage, setDraftMessage] = useState<string>(AUCTION_CANCELLED_DEFAULT_MESSAGE)
+  const [isSavingMessage, setIsSavingMessage] = useState<boolean>(false)
+  const draftDirtyRef = useRef(false)
   const isMountedRef = useRef(true)
   const savingRef = useRef(false)
 
@@ -27,11 +42,14 @@ export const AuctionCancelledSettingCard: React.FC = () => {
   }, [])
 
   const loadSetting = useCallback(async () => {
-    const value = await fetchAuctionCancelled()
+    const state = await fetchAuctionCancelledState()
     if (!isMountedRef.current) return
-    if (value !== null) {
-      setEnabled(value)
-      setAuctionCancelledLocal(value)
+    if (state) {
+      setEnabled(state.enabled)
+      setAuctionCancelledLocal(state.enabled)
+      setSavedMessage(state.message)
+      setAuctionCancelledMessageLocal(state.message)
+      if (!draftDirtyRef.current) setDraftMessage(state.message)
     }
     setIsLoading(false)
   }, [])
@@ -64,6 +82,32 @@ export const AuctionCancelledSettingCard: React.FC = () => {
     } finally {
       savingRef.current = false
       if (isMountedRef.current) setIsSaving(false)
+    }
+  }
+
+  const normalizedDraft = draftMessage.replace(/\s+/g, ' ').trim()
+  const canSaveMessage =
+    !isLoading && !isSavingMessage && normalizedDraft.length > 0 && normalizedDraft !== savedMessage
+
+  const handleDraftChange = (value: string) => {
+    draftDirtyRef.current = true
+    setDraftMessage(value)
+  }
+
+  const saveMessage = async (next: string) => {
+    if (isSavingMessage) return
+    setIsSavingMessage(true)
+    try {
+      await updateSiteSetting(AUCTION_CANCELLED_MESSAGE_SETTING_KEY, next)
+      setAuctionCancelledMessageLocal(next)
+      setSavedMessage(next)
+      setDraftMessage(next)
+      draftDirtyRef.current = false
+      toast.success('Cancelled message saved.')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the cancelled message.')
+    } finally {
+      if (isMountedRef.current) setIsSavingMessage(false)
     }
   }
 
@@ -128,6 +172,44 @@ export const AuctionCancelledSettingCard: React.FC = () => {
             )}
           </span>
         </button>
+      </div>
+
+      <div className={`${ADMIN_WELL} p-4 sm:p-5 space-y-3`}>
+        <label htmlFor="auction-cancelled-message" className={ADMIN_LABEL}>
+          Message
+        </label>
+        <textarea
+          id="auction-cancelled-message"
+          value={draftMessage}
+          onChange={(event) => handleDraftChange(event.target.value)}
+          maxLength={AUCTION_CANCELLED_MESSAGE_MAX_LENGTH}
+          rows={4}
+          disabled={isLoading}
+          className={ADMIN_TEXTAREA}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="font-mono text-[11px] text-muted">
+            {draftMessage.length}/{AUCTION_CANCELLED_MESSAGE_MAX_LENGTH}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isSavingMessage || savedMessage === AUCTION_CANCELLED_DEFAULT_MESSAGE}
+              onClick={() => void saveMessage(AUCTION_CANCELLED_DEFAULT_MESSAGE)}
+              className="h-9 px-4 rounded-full bg-surface-2 border border-border text-xs font-medium text-text hover:border-accent-bright transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              disabled={!canSaveMessage}
+              onClick={() => void saveMessage(normalizedDraft)}
+              className="h-9 px-4 rounded-full bg-btn-bg border border-btn-bg text-xs font-medium text-btn-fg hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSavingMessage ? 'Saving' : 'Save'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {isConfirming && (

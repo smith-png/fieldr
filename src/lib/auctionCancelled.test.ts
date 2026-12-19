@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { isAuctionCancelledPath, parseAuctionCancelled } from './auctionCancelled'
+import {
+  AUCTION_CANCELLED_DEFAULT_MESSAGE,
+  isAuctionCancelledPath,
+  parseAuctionCancelled,
+  parseAuctionCancelledMessage
+} from './auctionCancelled'
 
 describe('parseAuctionCancelled', () => {
   it('defaults to off', () => {
@@ -45,5 +50,16 @@ describe('isAuctionCancelledPath', () => {
     ]) {
       expect(isAuctionCancelledPath(path)).toBe(false)
     }
+  })
+})
+
+describe('parseAuctionCancelledMessage', () => {
+  it('falls back to the default for empty or non-string values', () => {
+    expect(parseAuctionCancelledMessage(undefined)).toBe(AUCTION_CANCELLED_DEFAULT_MESSAGE)
+    expect(parseAuctionCancelledMessage('   ')).toBe(AUCTION_CANCELLED_DEFAULT_MESSAGE)
+  })
+
+  it('collapses whitespace and keeps custom text', () => {
+    expect(parseAuctionCancelledMessage('  Match   moved  ')).toBe('Match moved')
   })
 })

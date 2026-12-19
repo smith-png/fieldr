@@ -27,6 +27,9 @@ const PROJECTOR_GREEN = 'rgb(40, 205, 150)'
 const BOARD_FONT_FAMILY = '"DM Sans", "Arial Black", system-ui, sans-serif'
 const BOARD_HEADLINE_WEIGHT = 700 as const
 const BOARD_LABEL_WEIGHT = 600 as const
+const BOARD_COMPACT_WEIGHT = 500 as const
+const COMPACT_MIN_CAP_DOTS = 8
+const COMPACT_CAP_ROWS_RATIO = 0.12
 const BOARD_HEADLINE_SPACING = '0.06em'
 const BOARD_LABEL_SPACING = '0.16em'
 
@@ -82,6 +85,8 @@ export interface DotMatrixMessageInput {
   secondary?: string
   tertiary?: string
   tone?: DotMatrixTone
+  /** Smaller, lighter text that rolls vertically when it is longer than the board (projector variant). */
+  compact?: boolean
 }
 
 interface DotMatrixBoardProps {
@@ -100,10 +105,11 @@ interface DotMatrixBoardProps {
 
 type Tone = DotMatrixTone
 type Grid = Uint8Array<ArrayBuffer>
-type FontSpec = { family: string; weight: 600 | 700 }
+type FontSpec = { family: string; weight: 500 | 600 | 700 }
 
 const BOARD_MAIN_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_HEADLINE_WEIGHT }
 const BOARD_LABEL_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_LABEL_WEIGHT }
+const BOARD_COMPACT_FONT: FontSpec = { family: BOARD_FONT_FAMILY, weight: BOARD_COMPACT_WEIGHT }
 
 const PAGE_TONE_COLORS: Record<Tone, string> = {
   amber: PROJECTOR_GREEN,
@@ -133,6 +139,7 @@ interface BoardMessage {
   ariaText: string
   noTruncate?: boolean
   roll?: boolean
+  compact?: boolean
   holdMs?: number
 }
 
@@ -1090,17 +1097,20 @@ function rasterizeProjectorRoll(
 
   const maxW = cols * 0.9
   const maxH = rows * 0.8
-  const mainCapRatio = measureCapRatio(rctx, BOARD_MAIN_FONT)
-  const visibleLines = getProjectorMaxLines(maxH, PROJECTOR_MIN_CAP_DOTS)
+  const compact = Boolean(message.compact)
+  const font = compact ? BOARD_COMPACT_FONT : BOARD_MAIN_FONT
+  const minCapDots = compact ? COMPACT_MIN_CAP_DOTS : PROJECTOR_MIN_CAP_DOTS
+  const mainCapRatio = measureCapRatio(rctx, font)
+  const visibleLines = getProjectorMaxLines(maxH, minCapDots)
   const maxCapByBlockH = maxH / (visibleLines + (visibleLines - 1) * PROJECTOR_LINE_GAP_RATIO)
   const maxCapByLineLimit =
     rows * (visibleLines === 1 ? PROJECTOR_MAX_SINGLE_LINE_RATIO : PROJECTOR_MAX_MULTI_LINE_RATIO)
   const targetRollCapH = Math.min(
     maxCapByBlockH,
     maxCapByLineLimit,
-    Math.max(PROJECTOR_MIN_CAP_DOTS, rows * 0.19)
+    Math.max(minCapDots, rows * (compact ? COMPACT_CAP_ROWS_RATIO : 0.19))
   )
-  const rollCapH = Math.max(Math.min(PROJECTOR_MIN_CAP_DOTS, maxH), targetRollCapH)
+  const rollCapH = Math.max(Math.min(minCapDots, maxH), targetRollCapH)
   const rollFontSize = rollCapH / mainCapRatio
 
   const lines = wrapProjectorRollLines(
@@ -1108,11 +1118,11 @@ function rasterizeProjectorRoll(
     message.primary,
     maxW,
     rollFontSize,
-    BOARD_MAIN_FONT,
+    font,
     BOARD_HEADLINE_SPACING
   )
 
-  if (lines.length <= 1) {
+  if (lines.length <= 1 && !compact) {
     return {
       firstFrame: rasterizeProjectorMessage(message, cols, rows, offCanvas),
       rollData: null
@@ -1150,7 +1160,7 @@ function rasterizeProjectorRoll(
         lines[i],
         cx * RASTER_SUPERSAMPLE,
         cy * RASTER_SUPERSAMPLE,
-        BOARD_MAIN_FONT,
+        font,
         rollFontSize * RASTER_SUPERSAMPLE,
         BOARD_HEADLINE_SPACING
       )
@@ -1183,7 +1193,7 @@ function rasterizeProjectorRoll(
       lines[i],
       cx * RASTER_SUPERSAMPLE,
       (lineTop + rollCapH / 2) * RASTER_SUPERSAMPLE,
-      BOARD_MAIN_FONT,
+      font,
       rollFontSize * RASTER_SUPERSAMPLE,
       BOARD_HEADLINE_SPACING
     )
@@ -1439,6 +1449,11 @@ function expandMessagesForGrid(
       }
 
       const availMainH = Math.max(PROJECTOR_MIN_CAP_DOTS, maxH - labelSpace)
+
+      if (longTextMode === 'roll' && !labelText && msg.compact && !reducedMotion) {
+        expanded.push({ ...msg, roll: true })
+        continue
+      }
 
       if (longTextMode === 'roll' && !labelText) {
         const clean = normalizeUpper(msg.primary)
@@ -2362,7 +2377,8 @@ function buildCustomMessages(inputs: DotMatrixMessageInput[]): BoardMessage[] {
     const primary = headline || value || label
     if (!primary) return
     const effectiveLabel = headline && label ? label : undefined
-    const sourceKey = `headline|${tone}|${effectiveLabel ?? ''}|${primary}`
+    const compact = item.compact === true
+    const sourceKey = `headline|${tone}|${effectiveLabel ?? ''}|${primary}${compact ? '|compact' : ''}`
     result.push({
       id: `custom-${idx}`,
       sourceKey,
@@ -2372,6 +2388,7 @@ function buildCustomMessages(inputs: DotMatrixMessageInput[]): BoardMessage[] {
       primary,
       ariaText: effectiveLabel ? `${effectiveLabel}: ${primary}` : primary,
       noTruncate: true,
+      compact: compact || undefined,
     })
   })
   return result

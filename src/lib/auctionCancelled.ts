@@ -5,7 +5,14 @@ import { supabase } from './data/client'
 /** site_settings key holding the on/off switch (boolean). */
 export const AUCTION_CANCELLED_SETTING_KEY = 'auction_cancelled'
 
+/** site_settings key holding the editable message text (string). */
+export const AUCTION_CANCELLED_MESSAGE_SETTING_KEY = 'auction_cancelled_message'
+export const AUCTION_CANCELLED_DEFAULT_MESSAGE =
+  'Auction has been cancelled! Thank you for your cooperation!'
+export const AUCTION_CANCELLED_MESSAGE_MAX_LENGTH = 600
+
 const STORAGE_KEY = 'fieldr_auction_cancelled_v1'
+const MESSAGE_STORAGE_KEY = 'fieldr_auction_cancelled_message_v1'
 const REFRESH_INTERVAL_MS = 60_000
 
 /**
@@ -25,6 +32,12 @@ export function parseAuctionCancelled(raw: unknown): boolean {
     if (typeof enabled === 'boolean') return enabled
   }
   return false
+}
+
+export function parseAuctionCancelledMessage(raw: unknown): string {
+  if (typeof raw !== 'string') return AUCTION_CANCELLED_DEFAULT_MESSAGE
+  const trimmed = raw.replace(/\s+/g, ' ').trim()
+  return trimmed ? trimmed.slice(0, AUCTION_CANCELLED_MESSAGE_MAX_LENGTH) : AUCTION_CANCELLED_DEFAULT_MESSAGE
 }
 
 export function isAuctionCancelledPath(pathname: string): boolean {
@@ -52,7 +65,27 @@ function writeStored(value: boolean): void {
   }
 }
 
+function readStoredMessage(): string {
+  try {
+    if (typeof window === 'undefined') return AUCTION_CANCELLED_DEFAULT_MESSAGE
+    return parseAuctionCancelledMessage(window.localStorage.getItem(MESSAGE_STORAGE_KEY))
+  } catch {
+    return AUCTION_CANCELLED_DEFAULT_MESSAGE
+  }
+}
+
+function writeStoredMessage(value: string): void {
+  try {
+    if (typeof window === 'undefined') return
+    if (value === AUCTION_CANCELLED_DEFAULT_MESSAGE) window.localStorage.removeItem(MESSAGE_STORAGE_KEY)
+    else window.localStorage.setItem(MESSAGE_STORAGE_KEY, value)
+  } catch {
+    // Storage can be blocked; the live value still works for this visit.
+  }
+}
+
 let current = readStored()
+let currentMessage = readStoredMessage()
 const listeners = new Set<() => void>()
 let inflight: Promise<void> | null = null
 let timer: number | null = null
@@ -69,28 +102,54 @@ export function setAuctionCancelledLocal(value: boolean): void {
   emit()
 }
 
-/** Reads only the one settings row. Returns null when the request fails. */
-export async function fetchAuctionCancelled(): Promise<boolean | null> {
+/** Updates the in-memory and on-device copy of the message text. */
+export function setAuctionCancelledMessageLocal(value: string): void {
+  const next = parseAuctionCancelledMessage(value)
+  writeStoredMessage(next)
+  if (next === currentMessage) return
+  currentMessage = next
+  emit()
+}
+
+export interface AuctionCancelledState {
+  enabled: boolean
+  message: string
+}
+
+/** Reads the two settings rows in one request. Returns null when the request fails. */
+export async function fetchAuctionCancelledState(): Promise<AuctionCancelledState | null> {
   try {
     if (!supabase) return null
     const { data, error } = await supabase
       .from('site_settings')
-      .select('value')
-      .eq('key', AUCTION_CANCELLED_SETTING_KEY)
-      .limit(1)
-      .maybeSingle()
-    if (error) return null
-    return parseAuctionCancelled(data?.value)
+      .select('key, value')
+      .in('key', [AUCTION_CANCELLED_SETTING_KEY, AUCTION_CANCELLED_MESSAGE_SETTING_KEY])
+    if (error || !data) return null
+    const rows = data as Array<{ key: string; value: unknown }>
+    const enabledRow = rows.find((row) => row.key === AUCTION_CANCELLED_SETTING_KEY)
+    const messageRow = rows.find((row) => row.key === AUCTION_CANCELLED_MESSAGE_SETTING_KEY)
+    return {
+      enabled: parseAuctionCancelled(enabledRow?.value),
+      message: parseAuctionCancelledMessage(messageRow?.value)
+    }
   } catch {
     return null
   }
 }
 
+/** Reads only the on/off switch. Returns null when the request fails. */
+export async function fetchAuctionCancelled(): Promise<boolean | null> {
+  const state = await fetchAuctionCancelledState()
+  return state ? state.enabled : null
+}
+
 function refreshAuctionCancelled(): Promise<void> {
   if (inflight) return inflight
-  inflight = fetchAuctionCancelled()
-    .then((value) => {
-      if (value !== null) setAuctionCancelledLocal(value)
+  inflight = fetchAuctionCancelledState()
+    .then((state) => {
+      if (!state) return
+      setAuctionCancelledMessageLocal(state.message)
+      setAuctionCancelledLocal(state.enabled)
     })
     .finally(() => {
       inflight = null
@@ -131,6 +190,15 @@ function useAuctionCancelled(): boolean {
     subscribe,
     () => current,
     () => false
+  )
+}
+
+/** The message shown on the cancelled screen. */
+export function useAuctionCancelledMessage(): string {
+  return useSyncExternalStore(
+    subscribe,
+    () => currentMessage,
+    () => AUCTION_CANCELLED_DEFAULT_MESSAGE
   )
 }
 
