@@ -22,6 +22,7 @@ const REDUCED_PAGE_MIN_HOLD_MS = 4000
 const ROLL_MAX_SUPERSAMPLED_HEIGHT = 12000
 
 const RED = '#FF5A4F'
+const RED_BOARD_OFF_DOT_ALPHA = 0.07
 const PROJECTOR_GREEN = 'rgb(40, 205, 150)'
 
 const BOARD_FONT_FAMILY = '"DM Sans", "Arial Black", system-ui, sans-serif'
@@ -2711,6 +2712,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
   }, [customMessagesProp, seasonName, rows])
 
   const stateRef = useRef({
+    redBoard: borderTone === 'red',
     rawMessages: [] as BoardMessage[],
     displayMessages: [] as BoardMessage[],
     isCustomMessages,
@@ -2758,8 +2760,8 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     staticGrid: new Uint8Array(0) as Grid,
     delayOut: new Float32Array(0),
     delayIn: new Float32Array(0),
-    fromTone: (palette === 'projector' ? 'green' : 'amber') as Tone,
-    toTone: (palette === 'projector' ? 'green' : 'amber') as Tone,
+    fromTone: (borderTone === 'red' ? 'red' : palette === 'projector' ? 'green' : 'amber') as Tone,
+    toTone: (borderTone === 'red' ? 'red' : palette === 'projector' ? 'green' : 'amber') as Tone,
     metrics: null as GridMetrics | null,
     bgCanvas: null as HTMLCanvasElement | null,
     bgKey: '',
@@ -2961,7 +2963,8 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
     const drawGrid = (lit: Grid, tone: Tone) => {
       const m = st.metrics
       if (!m) return
-      const color = getToneColor(st.palette, tone)
+      // A red board stays red in every frame, including the blank grid before the text arrives
+      const color = st.redBoard ? RED : getToneColor(st.palette, tone)
       if (st.palette === 'projector') {
         const dotDev = Math.max(1, Math.round(m.dot * m.dpr))
         const pitchDev = Math.max(1, Math.round(m.pitch * m.dpr))
@@ -3068,7 +3071,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
           octx.setTransform(m.dpr, 0, 0, m.dpr, 0, 0)
           octx.clearRect(0, 0, m.width, m.height)
           octx.fillStyle = color
-          octx.globalAlpha = 0.05
+          octx.globalAlpha = st.redBoard ? RED_BOARD_OFF_DOT_ALPHA : 0.05
           for (let r = 0; r < m.rows; r++) {
             const y = m.offsetY + r * m.pitch
             for (let c = 0; c < m.cols; c++) octx.fillRect(m.offsetX + c * m.pitch, y, m.dot, m.dot)
@@ -3912,7 +3915,7 @@ const DotMatrixBoard: React.FC<DotMatrixBoardProps> = ({
 
   const radiusClass =
     shape === 'strip' ? 'rounded-[12px]' : isProjectorVariant ? 'rounded-[16px]' : 'rounded-[14px]'
-  const panelClassName = `relative w-full ${shapeClass} ${radiusClass} ${borderClass} bg-[#0B100D] overflow-hidden`
+  const panelClassName = `relative w-full ${shapeClass} ${radiusClass} ${borderClass} ${borderTone === 'red' ? 'bg-[#160C0B]' : 'bg-[#0B100D]'} overflow-hidden`
 
   if (!powerAnimation) {
     return (

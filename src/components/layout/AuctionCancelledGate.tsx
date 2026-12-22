@@ -36,7 +36,7 @@ const AuctionCancelledScreen: React.FC = () => {
               fallback={
                 <div
                   aria-hidden="true"
-                  className="w-full h-full rounded-[14px] border-2 border-[rgba(255,90,79,0.55)] bg-[#0B100D]"
+                  className="w-full h-full rounded-[14px] border-2 border-[rgba(255,90,79,0.55)] bg-[#160C0B]"
                 />
               }
             >
