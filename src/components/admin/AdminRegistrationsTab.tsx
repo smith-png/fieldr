@@ -25,6 +25,7 @@ import {
   clearRegistrationHistory,
   deleteReviewedRegistrationEntry,
   getPendingPhotoSignedUrls,
+  getRosterSportsForAthletes,
   isValidRegistrationRollNo,
   listAdminRegistrations,
   purgeRejectedAndIncompleteRegistrations,
@@ -79,6 +80,10 @@ function sanitizeRollNo(value: string): string {
   return value.replace(/\D/g, '').slice(0, 5)
 }
 
+function normalizeName(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
 function formatDateTimeShort(iso?: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
@@ -102,6 +107,7 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
   const [currentPage, setCurrentPage] = useState(1)
   const [registrations, setRegistrations] = useState<AthleteRegistration[]>([])
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
+  const [rosterSports, setRosterSports] = useState<Record<string, string[]>>({})
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -173,6 +179,12 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
 
         const pendingRows = safeRows.filter((r) => r.status === 'pending')
         onPendingCountChange(pendingRows.length)
+
+        void getRosterSportsForAthletes(
+          pendingRows.map((r) => r.existing_athlete_id ?? '')
+        ).then((map) => {
+          if (isMountedRef.current && reqId === latestReqIdRef.current) setRosterSports(map)
+        })
 
         // Batch-fetch signed URLs for all pending photos & thumbnails in one storage request
         const pathsToSign: string[] = []
@@ -888,6 +900,28 @@ export const AdminRegistrationsTab: React.FC<AdminRegistrationsTabProps> = ({
                           Matches existing profile: <span className="text-text">{reg.existing_athlete_name}</span>
                         </p>
                       )}
+
+                      {reg.status === 'pending' &&
+                        rosterSports[`${reg.existing_athlete_id}:${reg.season_id}`] && (
+                          <p className="text-xs text-muted">
+                            Already in:{' '}
+                            <span className="text-text">
+                              {rosterSports[`${reg.existing_athlete_id}:${reg.season_id}`].join(', ')}
+                            </span>
+                          </p>
+                        )}
+
+                      {reg.status === 'pending' &&
+                        reg.existing_athlete_name &&
+                        normalizeName(reg.existing_athlete_name) !== normalizeName(reg.full_name) && (
+                          <p className="flex items-start gap-1.5 text-xs text-error">
+                            <WarningCircle size={14} weight="regular" className="shrink-0 mt-px" />
+                            <span>
+                              Name differs from the profile. Check the roll number; approving renames
+                              the athlete.
+                            </span>
+                          </p>
+                        )}
 
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
                         {reg.sport_entries.map((entry) => {

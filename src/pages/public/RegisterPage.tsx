@@ -794,7 +794,7 @@ export const RegisterPage: React.FC = () => {
                   <div>
                     <h2 className={PUBLIC_SECTION_TITLE}>Sports &amp; Playing Roles</h2>
                     <p className="text-xs text-muted mt-1">
-                      Add every sport you are registering for this season.
+                      Add every sport you are entering. Already registered this season? Select only your new sports.
                     </p>
                   </div>
                   {sportRows.length < acceptedSports.length && (

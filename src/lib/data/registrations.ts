@@ -588,6 +588,28 @@ export async function listAdminRegistrations(): Promise<AthleteRegistration[]> {
     .map(parseRegistrationRow)
 }
 
+/** Sports each athlete already has on a season roster, keyed by `athleteId:seasonId`. */
+export async function getRosterSportsForAthletes(
+  athleteIds: string[]
+): Promise<Record<string, string[]>> {
+  const ids = Array.from(new Set(athleteIds.filter(Boolean)))
+  if (!supabase || ids.length === 0) return {}
+
+  const { data, error } = await supabase
+    .from('players')
+    .select('athlete_id, season_id, sport')
+    .in('athlete_id', ids)
+
+  if (error || !Array.isArray(data)) return {}
+
+  const map: Record<string, string[]> = {}
+  for (const row of data) {
+    const key = `${row.athlete_id}:${row.season_id}`
+    ;(map[key] ??= []).push(String(row.sport))
+  }
+  return map
+}
+
 export async function getPendingPhotoSignedUrls(
   paths: string[]
 ): Promise<Record<string, string>> {
